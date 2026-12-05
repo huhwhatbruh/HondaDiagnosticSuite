@@ -3,6 +3,17 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.8.3]
+
+### Fixed
+- **`profile-from-capture` reads `hondascan --log` captures** (issue 17, by [@JeremieConstant](https://github.com/JeremieConstant)).
+  Before, a log made with `--log` gave an empty profile without a message; only the app's recordings worked. A capture with the ELM
+  adapter's dialogue in it is still read as an ELM capture, so requests that got no answer stay listed as silent.
+- **`hondascan adapter` shows the XHorse M-VCI's firmware version** (issue 16, by [@JeremieConstant](https://github.com/JeremieConstant)),
+  for example `MvciBus (raw CAN, hondascan ISO-TP): XHorse M-VCI J2534 MINIV1.03`.
+- The source tree now carries `rust-toolchain.toml`, so building from source uses the Rust version the release was built and checked with,
+  as the README and CONTRIBUTING.md already said.
+
 ## [0.8.2]
 
 ### Fixed

@@ -147,7 +147,10 @@ impl Adapter for RawCanAdapter {
     }
 
     fn describe(&self) -> String {
-        format!("{} (raw CAN, hondascan ISO-TP)", self.kind)
+        match self.bus.describe() {
+            Some(device) => format!("{} (raw CAN, hondascan ISO-TP): {device}", self.kind),
+            None => format!("{} (raw CAN, hondascan ISO-TP)", self.kind),
+        }
     }
 
     fn close(&self) {

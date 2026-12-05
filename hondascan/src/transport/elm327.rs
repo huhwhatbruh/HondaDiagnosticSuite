@@ -289,10 +289,7 @@ impl Inner {
             return Ok(false);
         }
         self.fc_step += 1;
-        if self.cmd(&format!("ATFCSD3000{:02X}", FC_STMIN[self.fc_step]), 2.0)?.contains('?') {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(!self.cmd(&format!("ATFCSD3000{:02X}", FC_STMIN[self.fc_step]), 2.0)?.contains('?'))
     }
 
     // -- serial ------------------------------------------------------------------------------------------------------------

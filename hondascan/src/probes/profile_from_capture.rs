@@ -198,7 +198,7 @@ pub fn build(text: &str, vin: &str) -> Value {
         v.sort();
         v
     };
-    json!({"source": "ELM capture, 2015 Accord on the GD101 (VIN masked)", "seconds": round3(t_end), "ecus": ecus.to_json(silent)})
+    json!({"source": "ELM capture (VIN masked)", "seconds": round3(t_end), "ecus": ecus.to_json(silent)})
 }
 
 /// A raw-CAN recording (frames.log, candump lines with `; TX` / `; RX`): each physical request (18DA<addr>F1) is paired with the
@@ -260,12 +260,15 @@ pub fn build_raw(text: &str, vin: &str, source: &str) -> Value {
     json!({"source": source, "seconds": round3(t_end), "ecus": ecus.to_json(silent)})
 }
 
-/// Build the profile for a capture's text: the raw-CAN kind starts with `# hondascan session`.
+/// Build the profile for a capture's text. An ELM capture is told apart by its adapter dialogue (`# ELM>` lines), not by its
+/// first line: a recording starts with `# hondascan session`, a `hondascan --log` file with the command line. The ELM backend
+/// also logs frame lines (`ID#DATA ; TX|RX`) next to the dialogue, so those alone do not make a capture raw; only the dialogue
+/// shows which requests went unanswered (`NO DATA`) and what a functional request got back.
 pub fn profile(text: &str, vin: &str) -> Value {
-    if text.lines().next().is_some_and(|l| l.starts_with("# hondascan session")) {
-        build_raw(text, vin, "J2534 recording, 2015 Accord on the GD101 (VIN masked)")
-    } else {
+    if text.lines().any(|l| l.starts_with("# ELM> ")) {
         build(text, vin)
+    } else {
+        build_raw(text, vin, "raw CAN capture (VIN masked)")
     }
 }
 
@@ -325,6 +328,28 @@ mod tests {
         assert_eq!(e["replies"]["22F187"], json!([[0.02, "62F18705"], [1.1, "62F18706"], [2.1, "62F18707"]]));
         assert_eq!(e["silent"], json!(["22F188"]));
         assert_eq!(p["seconds"], json!(2.1));
+    }
+
+    #[test]
+    fn a_cli_log_is_read_as_a_raw_capture() {
+        // `hondascan --log F ...` heads the file with the command line, not "# hondascan session"
+        let text = "# hondascan -a mvci --log F dtc\n(1.000) hondascan 18DA10F1#0322F18700 ; TX\n\
+                    (1.010) hondascan 18DAF110#0462F18705 ; RX\n";
+        let p = profile(text, "X");
+        assert_eq!(p["ecus"]["10"]["replies"]["22F187"], json!([[0.01, "62F18705"]]));
+        assert!(!p["source"].as_str().unwrap().contains("Accord"));
+    }
+
+    #[test]
+    fn an_elm_cli_log_with_frame_lines_stays_an_elm_capture() {
+        // the ELM backend logs frame lines next to its dialogue; the dialogue is what knows 22F187 went unanswered
+        let text = "# hondascan -a elm --log F scan\n# ELM> 22F190\n(1.000) hondascan 7DF#0322F190 ; TX\n\
+                    # ELM< 18DAF10E100A62F190313233\n# ELM< 18DAF10E2134353637000000\n\
+                    (1.010) hondascan 18DAF10E#100A62F190313233 ; RX\n# ELM> 22F187\n(2.000) hondascan 7DF#0322F187 ; TX\n\
+                    # ELM< NO DATA\n";
+        let p = profile(text, "1HGCR2F3XFA000000");
+        assert!(p["source"].as_str().unwrap().starts_with("ELM capture"));
+        assert_eq!(p["ecus"]["0E"]["silent"], json!(["22F187"]));
     }
 
     #[test]
