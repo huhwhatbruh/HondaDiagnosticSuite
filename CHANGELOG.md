@@ -3,6 +3,14 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.9.1]
+
+### Fixed
+- **After `clear`, the command line re-reads the system and says when a code is already back.** A module can accept the
+  clear and set the code again at once because the fault is still present (the IDAS camera code in issue 19); the output
+  now says so instead of leaving it looking like the clear failed, and the K-line clear path does the same. The list under
+  `dtc` is worded "self-tests not completed yet: not stored trouble codes".
+
 ## [0.9.0]
 
 ### Added

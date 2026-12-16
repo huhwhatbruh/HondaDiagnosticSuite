@@ -970,7 +970,7 @@ fn run(a: &Args, db: &Arc<Database>, adapter: &Arc<dyn crate::transport::Adapter
                 }
                 if !unfinished.is_empty() {
                     // by default only their codes; a --mask asks for records by status bits, so what it let through is shown in full
-                    let what = if unfinished.len() == 1 { "self-test not completed, not a trouble code" } else { "self-tests not completed, not trouble codes" };
+                    let what = if unfinished.len() == 1 { "self-test not completed yet: not a stored trouble code" } else { "self-tests not completed yet: not stored trouble codes" };
                     let more = if mask.is_none() { " (--mask 0xFF shows them in full)" } else { "" };
                     out!(io, "  {} {what}{more}:", unfinished.len());
                     if mask.is_none() {
@@ -1041,6 +1041,22 @@ fn run(a: &Args, db: &Arc<Database>, adapter: &Arc<dyn crate::transport::Adapter
             }
             hc.clear_dtcs(&e)?;
             out!(io, "{e}: DTCs cleared");
+            // Re-read at once: a module can accept the clear and set the code again immediately because the fault is
+            // still present (issue 19). Say so instead of leaving "cleared" next to the same code in the next command.
+            match hc.read_own_dtcs(&e, 0xFF, found(&ecus)) {
+                Ok((_, recs)) => {
+                    let codes: Vec<_> = recs.iter().filter(|(r, _)| r.kind() != "incomplete").collect();
+                    if codes.is_empty() {
+                        out!(io, "  re-read right after the clear: 0 trouble codes (a code can still return on a later drive if its cause is still present)");
+                    } else {
+                        out!(io, "  re-read right after the clear: {} trouble code(s) already back — the condition that set it is still present, and clearing codes does not repair it:", codes.len());
+                        for (r, info) in codes {
+                            out!(io, "{}", dtc_lines(r, info.as_ref()));
+                        }
+                    }
+                }
+                Err(x) => out!(io, "  could not re-read the codes after the clear: {x} (run `dtc` to check)"),
+            }
             Ok(0)
         }
         _ => unreachable!(),
@@ -1230,6 +1246,19 @@ fn kwp(adapter: &Arc<dyn crate::transport::Adapter>, db: &Arc<Database>, cmd: &C
             }
             c.clear_dtcs()?;
             out!(io, "{who}: DTCs cleared");
+            // As on CAN: re-read at once and say whether a code is already back (issue 19).
+            match c.read_dtcs(crate::kwp::ALL_GROUPS) {
+                Ok(recs) if recs.is_empty() => out!(io, "  re-read right after the clear: 0 trouble codes (a code can still return on a later drive if its cause is still present)"),
+                Ok(recs) => {
+                    out!(io, "  re-read right after the clear: {} trouble code(s) already back — the condition that set it is still present, and clearing codes does not repair it:", recs.len());
+                    let sys = system.as_ref().map(|s| s.to_uppercase()).unwrap_or_default();
+                    for r in &recs {
+                        let text = klineservice::kwp_description(db, r, &sys);
+                        out!(io, "  {}  {:9} {}  {}", r.code, r.kind(), r.flags().join(" "), text);
+                    }
+                }
+                Err(x) => out!(io, "  could not re-read the codes after the clear: {x} (run `kwp dtc` to check)"),
+            }
         }
     }
     Ok(0)

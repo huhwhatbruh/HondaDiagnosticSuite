@@ -15,7 +15,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 > **Confirmed on a 2015 Accord (K24W1, CVT).** Seven cars are on the tested list so far, and every report improves it. I still need more Hondas:
 > **[open a vehicle report](../../issues/new?template=vehicle_report.md)** · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles)
 
-[Download v0.9.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.9.1](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.1) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
@@ -38,13 +38,13 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ## Download
 
-**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.0)** — every archive has a `.sha256` file beside it.
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.1)** — every archive has a `.sha256` file beside it.
 
 | Platform | Archive | Notes |
 |---|---|---|
-| Linux x86_64 | [`hondascan-0.9.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.0/hondascan-0.9.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
-| Windows 64-bit | [`hondascan-0.9.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.0/hondascan-0.9.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
-| Windows 32-bit | [`hondascan-0.9.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.0/hondascan-0.9.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| Linux x86_64 | [`hondascan-0.9.1-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.1/hondascan-0.9.1-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.9.1-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.1/hondascan-0.9.1-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.9.1-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.1/hondascan-0.9.1-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
 | macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the previous release | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
@@ -54,7 +54,7 @@ the udev rule and, for the GD101's J2534 mode, install a C compiler once — bot
 ### Quick start
 
 ```
-tar xzf hondascan-0.9.0-linux-x86_64.tar.gz && cd hondascan-0.9.0-linux-x86_64
+tar xzf hondascan-0.9.1-linux-x86_64.tar.gz && cd hondascan-0.9.1-linux-x86_64
 ./hondascan -a sim scan                    # no car: the built-in simulated one
 ./hondascan -a socketcan:can0 scan         # on the car: find the control units
 ./hondascan -a socketcan:can0 dtc          # trouble codes, every system
@@ -102,8 +102,10 @@ older links. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticS
 - **Allowlisted.** The client sends a short list of diagnostic services and refuses everything else inside the program — never to
   "every control unit at once". The functions that change something (clearing codes, four actuator tests, ten writing functions)
   each need a confirmation, the car's VIN and the conditions Honda's own tool checks. **Only clearing codes has run on a real
-  car**; the actuator tests and writing functions have never been run on one, so do not use them on yours.
-  Details: [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety).
+  car**; the actuator tests and writing functions have never been run on one, so do not use them on yours. A clear removes the
+  stored code, not the cause: if the fault is still present the module can set it again at once, and the command line
+  re-reads the system right after a clear to tell you whether it came back. Details:
+  [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety).
 - **Private by default.** Nothing leaves your computer unless you choose to send a short, controlled report when something goes
   wrong; what it holds and what it never holds is in
   [Privacy](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Privacy).

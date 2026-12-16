@@ -119,6 +119,8 @@ pub struct SimEcu {
     pub values: Values,       // (did, offset) -> bytes written over the zero-filled DID data
     pub dtcs: Vec<[u8; 4]>,   // (hi, mid, failure_type, status)
     pub pending_on_clear: bool,
+    /// A fault that is still present: the clear is acknowledged (0x54) and the code is reported again at once (issue 19).
+    pub return_after_clear: bool,
     pub requests: Vec<Vec<u8>>,
     pub overlay: Option<Overlay>, // values that change over time
     pub offline: bool,        // the ECU stays silent, as with the ignition off
@@ -173,6 +175,7 @@ impl SimEcu {
             values: BTreeMap::new(),
             dtcs: dtcs.to_vec(),
             pending_on_clear: false,
+            return_after_clear: false,
             requests: vec![],
             overlay: None,
             offline: false,
@@ -562,7 +565,10 @@ impl SimEcu {
                 Reply::One(vec![0x59, 0x01, 0xFF, 0x01, (n >> 8) as u8, (n & 0xFF) as u8])
             }
             0x14 if req.len() == 4 => {
-                self.dtcs.clear();
+                // A fault that is still present: the module accepts the clear and reports the code again at once.
+                if !self.return_after_clear {
+                    self.dtcs.clear();
+                }
                 if self.pending_on_clear { Reply::Many(vec![vec![0x7F, 0x14, 0x78], vec![0x54]]) } else { Reply::One(vec![0x54]) }
             }
             _ => Reply::One(nrc(sid, 0x11)),
@@ -681,9 +687,9 @@ fn accord() -> Vec<SimEcu> {
 /// The recorded car on the J2534 path: which database systems the PCM (PGM-FI and CVT), the SRS and the meter are.
 const J2534_CAR: &[(u32, &[&str])] = &[(0x0E, &["CANFI", "CANCVT"]), (0x53, &["CANSRS"]), (0x60, &["CAN_METER"])];
 
-pub const PROFILE_NAMES: [&str; 15] = [
+pub const PROFILE_NAMES: [&str; 16] = [
     "accord2015", "accord2015-ram", "accord2015-ram-locked", "accord2015-io", "accord2015-write", "accord2015-write-cvt",
-    "accord2015-write-meter", "accord2015-write-pad", "accord2015-stored", "drive", "evps", "accord2015-gd101", "accord2015-gd101-j2534",
+    "accord2015-write-meter", "accord2015-write-pad", "accord2015-stored", "accord2015-sticky", "drive", "evps", "accord2015-gd101", "accord2015-gd101-j2534",
     "accord2015-gd101-j2534-drive-home", "empty",
 ];
 
@@ -792,6 +798,13 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
         // code means the ECU was faulted since the last clear, and the docs count stored in the exit code.
         "accord2015-stored" => {
             let e = SimEcu::new(0x30, "CANEPS", &[(0x4800, &[1])], &[[0x02, 0x03, 0x00, 0x20]]);
+            scripted(vec![e])
+        }
+        // The SRS with a fault that is still present: the clear is acknowledged and the code is back on the next read,
+        // as the IDAS camera code was after a clear (issue 19).
+        "accord2015-sticky" => {
+            let mut e = SimEcu::new(0x53, "CANSRS", &[(0x8000, &[1])], &[[0x80, 0x01, 0x13, 0x08]]);
+            e.return_after_clear = true;
             scripted(vec![e])
         }
         // two systems behind one address: engine and electric vacuum pump (brake booster). The controller has one code list: P0420
