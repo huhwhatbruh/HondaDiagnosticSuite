@@ -17,6 +17,8 @@ What you tried and where it stopped.
 Year / model / engine, and the adapter if it matters. A feature for one platform may not fit another.
 
 **Notes**
-This project's release only reads from the car. Requests to write to a car (clear codes, tests, resets) are welcome as ideas,
-but read [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety) first: that code has only run on simulators
-and is not in the release. The [Roadmap](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Roadmap) lists what is planned.
+Requests that change something in the car (clearing codes, actuator tests, writing functions) are welcome as ideas: read
+[Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety) first. Clearing codes has run on a real car; the
+actuator tests and writing functions are in the release behind a confirmation and a VIN check but have only been tested on
+simulators, so a new one needs a strict fake and a careful plan before any merge. The
+[Roadmap](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Roadmap) lists what is planned.

@@ -16,14 +16,15 @@ Thank you: a scan and a code read from a car we have not seen is the most useful
 - Market (US, EU, JDM, ...):
 
 **Adapter**
-- Name and model (e.g. GODIAG GD101 J2534, CANable, ELM327 clone):
+- Name and model (e.g. GODIAG GD101 J2534, XHorse M-VCI, CANable, ELM327 clone):
 - The `-a` spec you used:
+- Mode, if the adapter has more than one (J2534, ELM, raw CAN):
 
 **Software**
 - Version (`hondascan --version`, or the release you downloaded):
 - [ ] Release archive
 - [ ] Built from source (commit):
-- Linux distribution:
+- Operating system and version (Linux distribution / Windows / macOS):
 
 **What worked**
 - [ ] Scan found control units (which?)
@@ -33,7 +34,7 @@ Thank you: a scan and a code read from a car we have not seen is the most useful
 
 **What did not work**
 What you ran, what you expected, and what the tool printed. If a system never answered (ABS and power steering did
-not on the one tested car), say so: that is a result too.
+not on the one confirmed car), say so: that is a result too.
 
 **Attachments**
 The output of `hondascan scan` and `hondascan dtc` (remove the VIN first), and optionally a raw capture from

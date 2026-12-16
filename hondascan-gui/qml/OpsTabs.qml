@@ -19,7 +19,7 @@ Column {
         width: parent.width; wrapMode: Text.WordWrap
         text: root.items.length === 0 ? (root.info.none ? root.info.none : "") : (root.info.intro ? root.info.intro : "")
         color: Theme.mutedFg
-        font { family: Theme.sans; pixelSize: 13 }
+        font { family: Theme.sans; pixelSize: Theme.t14 }
     }
 
     Repeater {
@@ -29,16 +29,15 @@ Column {
             required property var modelData
             width: root.width
             height: col.implicitHeight + 32
-            gradient: Theme.cardFill
-            radius: Theme.rCard; border.color: Theme.edge; border.width: 1
+            color: Theme.card; border.color: Theme.edge; border.width: 1
             Column {
                 id: col
                 x: Theme.inset; y: 16; width: parent.width - 2 * Theme.inset; spacing: 6
                 Item {
                     width: parent.width; height: 32
-                    Text { id: name; anchors.verticalCenter: parent.verticalCenter; text: card.modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: 16; weight: Font.DemiBold } }
-                    Text { id: meta; anchors { left: name.right; leftMargin: 10; baseline: name.baseline } text: root.isTests ? card.modelData.did + " · " + card.modelData.hold : card.modelData.when; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 11 } }
-                    Text { visible: !root.isTests && !!card.modelData.no_stop; anchors { left: meta.right; leftMargin: 10; baseline: name.baseline } text: card.modelData.no_stop || ""; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 11 } }
+                    Text { id: name; anchors.verticalCenter: parent.verticalCenter; text: card.modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t18; weight: Font.DemiBold } }
+                    Text { id: meta; anchors { left: name.right; leftMargin: 10; baseline: name.baseline } text: root.isTests ? card.modelData.did + " · " + card.modelData.hold : card.modelData.when; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
+                    Text { visible: !root.isTests && !!card.modelData.no_stop; anchors { left: meta.right; leftMargin: 10; baseline: name.baseline } text: card.modelData.no_stop || ""; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
                     Row {
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                         spacing: 8
@@ -55,11 +54,11 @@ Column {
                 }
                 Caption { text: root.isTests ? "Must hold before it starts" : "HDS checks before it will write" }
                 Repeater { model: card.modelData.conditions; Row { required property string modelData; spacing: 8
-                    Text { text: "•"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                    Text { width: col.width - 16; text: parent.modelData; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } } } }
-                Text { visible: root.isTests && !!card.modelData.effect; text: card.modelData.effect || ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                Text { visible: !root.isTests; text: card.modelData.read_back || ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
-                Text { text: "Where this comes from: " + card.modelData.source; width: col.width; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 11 } }
+                    Text { text: "•"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                    Text { width: col.width - 16; text: parent.modelData; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } } } }
+                Text { visible: root.isTests && !!card.modelData.effect; text: card.modelData.effect || ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                Text { visible: !root.isTests; text: card.modelData.read_back || ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                Text { text: "Where this comes from: " + card.modelData.source; width: col.width; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
             }
         }
     }

@@ -10,10 +10,9 @@ C.TextArea {
     placeholderTextColor: Theme.mutedFg
     selectionColor: Theme.red
     selectedTextColor: Theme.redText
-    font { family: Theme.sans; pixelSize: 13 }
+    font { family: Theme.sans; pixelSize: Theme.t14 }
     background: Rectangle {
-        radius: Theme.rControl
-        color: Theme.secondary
+        color: Theme.card
         border.color: root.activeFocus ? Theme.focus : Theme.outline
         border.width: root.activeFocus ? 2 : 1
     }

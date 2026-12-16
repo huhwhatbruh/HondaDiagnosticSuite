@@ -1,14 +1,13 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Effects
 import QtQuick.Shapes
 import com.hondascan.app
 
-// A 240-degree gauge for one live figure (`fig` as the model publishes it: v, text, unit, min, max, tone), drawn as Apple's
-// gauges page describes one: a path for the range, an indicator where the value is, the range's two endpoints in text, and
-// the path filled with a gradient (gauges.md, Best practices) that brightens toward the indicator. The name sits between the
-// endpoints in the dial's opening, so the whole gauge is the dial and nothing hangs under it. No reading: no fill, a dash.
-// Built on Qt 6.8 (the release container), so the fill is a filled ring segment, not a stroke gradient (6.12).
+// A 240-degree gauge for one live figure (`fig` as the model publishes it: v, text, unit, min, max, tone): a flat track for the
+// range, a flat fill up to the value with square ends, a radial needle where the value is, the range's two endpoints in text.
+// Normal reads neutral (ink); only a warning or a fault colours the fill (ISA-101: if everything is coloured, nothing is).
+// The dial moves every frame; the figure in its centre changes at most four times a second (Latch), so it can be read.
+// The name sits between the endpoints in the dial's opening, so the whole gauge is the dial. No reading: no fill, a dash.
 Item {
     id: root
 
@@ -21,12 +20,12 @@ Item {
     readonly property real hi: fig.max !== undefined && fig.max !== null ? fig.max : fallbackMax
     readonly property bool has: fig.v !== undefined && fig.v !== null
     property real shown: has ? fig.v : lo
-    Behavior on shown { SmoothedAnimation { velocity: (root.hi - root.lo) * 2.5 } }
+    Behavior on shown { enabled: !Theme.reduceMotion; SmoothedAnimation { velocity: (root.hi - root.lo) * 2.5 } }
     readonly property real valueFraction: Math.max(0, Math.min(1, (shown - lo) / (hi - lo)))
     // key-on sweep: the first reading after the car comes on runs the dial to full scale and back to the value, once
     property real swept: -1                       // the sweep's own position while it runs, else -1
     readonly property real fraction: swept >= 0 ? swept : valueFraction
-    onHasChanged: if (has && Theme.ignition) keyOn.start()
+    onHasChanged: if (has && Theme.ignition && !Theme.reduceMotion) keyOn.start()
     SequentialAnimation {
         id: keyOn
         NumberAnimation { target: root; property: "swept"; from: 0; to: 1; duration: 520; easing.type: Easing.InOutCubic }
@@ -34,9 +33,10 @@ Item {
         NumberAnimation { target: root; property: "swept"; to: root.valueFraction; duration: 560; easing.type: Easing.OutCubic }
         ScriptAction { script: root.swept = -1 }
     }
-    readonly property color tone: Theme.tone(fig.tone === undefined ? 0 : fig.tone)
+    readonly property color tone: fig.tone ? Theme.tone(fig.tone) : Theme.mutedFg
     property color toneShown: tone
     Behavior on toneShown { ColorAnimation { duration: Theme.normal } }
+    Latch { id: words; input: root.fig.text !== undefined ? root.fig.text : "—" }
 
     // The height a gauge of width `w` needs: callers size their cells with it so no space is left over.
     function fitHeight(w) { const r = w / (2 + k); return Math.ceil(r * (1.5 + k) + gap + lineFor(r)) }
@@ -69,7 +69,7 @@ Item {
             strokeColor: Theme.secondary
             strokeWidth: root.stroke
             fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
+            capStyle: ShapePath.FlatCap
             PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: root.rad; radiusY: root.rad; startAngle: root.start; sweepAngle: root.sweep }
         }
     }
@@ -88,45 +88,27 @@ Item {
             color: major ? Theme.mutedFg : Theme.tick
         }
     }
-    Shape {   // up to the value: a ring segment with round ends, dim at the start of the range and full at the indicator
+    Shape {   // up to the value: one flat stroke, square at both ends
         anchors.fill: parent
         visible: root.has && root.fraction > 0.002
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
-            id: fill
-            readonly property real ro: root.rad + root.stroke / 2
-            readonly property real ri: root.rad - root.stroke / 2
-            readonly property real cap: root.stroke / 2
-            readonly property point outerEnd: root.at(root.start + root.fillSweep, ro)
-            readonly property point innerEnd: root.at(root.start + root.fillSweep, ri)
-            readonly property point outerStart: root.at(root.start, ro)
-            strokeColor: "transparent"
-            fillGradient: ConicalGradient {
-                // the conical gradient turns the other way round from the path: position 0 is the indicator and it rises
-                // back along the fill to the start of the range
-                centerX: root.cx; centerY: root.cy
-                angle: -(root.start + root.fillSweep)
-                GradientStop { position: 0; color: root.toneShown }
-                GradientStop { position: Math.max(0.001, root.fillSweep / 360); color: Qt.rgba(root.toneShown.r, root.toneShown.g, root.toneShown.b, 0.3) }
-                GradientStop { position: 1; color: root.toneShown }
-            }
-            startX: outerStart.x; startY: outerStart.y
-            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: fill.ro; radiusY: fill.ro; startAngle: root.start; sweepAngle: root.fillSweep; moveToStart: false }
-            PathArc { x: fill.innerEnd.x; y: fill.innerEnd.y; radiusX: fill.cap; radiusY: fill.cap }
-            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: fill.ri; radiusY: fill.ri; startAngle: root.start + root.fillSweep; sweepAngle: -root.fillSweep; moveToStart: false }
-            PathArc { x: fill.outerStart.x; y: fill.outerStart.y; radiusX: fill.cap; radiusY: fill.cap }
+            strokeColor: root.toneShown
+            strokeWidth: root.stroke
+            fillColor: "transparent"
+            capStyle: ShapePath.FlatCap
+            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: root.rad; radiusY: root.rad; startAngle: root.start; sweepAngle: root.fillSweep }
         }
     }
-    Rectangle {   // the indicator: a knob on the path, cut out of it by a ring in the card colour
-        readonly property point p: root.at(root.start + root.fillSweep, root.rad)
+    Rectangle {   // the needle: a radial bar across the track, past both its edges, in ink (in the state's colour when not normal)
+        readonly property real a: root.start + root.fillSweep
+        readonly property point p: root.at(a, root.rad)
         visible: root.has
-        width: root.stroke * 1.55; height: width; radius: width / 2
+        width: root.stroke * 2.1; height: Math.max(2, Math.round(root.stroke * 0.26))
         x: p.x - width / 2; y: p.y - height / 2
-        color: root.toneShown
-        border { color: Theme.card; width: Math.max(2, root.stroke * 0.28) }
-        // it stands on the path: a short soft shadow, rendered once (the knob's look does not change, only where it is)
-        layer.enabled: true
-        layer.effect: MultiEffect { shadowEnabled: true; shadowColor: Theme.background; shadowOpacity: 0.9; shadowBlur: 0.5; shadowVerticalOffset: 2; blurMax: 12 }
+        rotation: a
+        antialiasing: true
+        color: root.fig.tone ? root.toneShown : Theme.foreground
     }
 
     Column {   // the reading, on the dial's centre
@@ -139,9 +121,10 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 12
-            text: root.fig.text !== undefined ? root.fig.text : "—"
+            text: words.output
             color: root.fig.tone ? root.toneShown : Theme.foreground
-            font { family: Theme.display; pixelSize: Math.round(root.rad * 0.64); weight: Font.DemiBold; features: { "tnum": 1 } }
+            renderType: Text.CurveRendering   // a large figure: drawn from its curves on the GPU, sharp at any size
+            font { family: Theme.display; pixelSize: Math.round(root.rad * 0.64); weight: Font.DemiBold; features: Theme.figures }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -162,7 +145,7 @@ Item {
             x: p.x - width / 2; y: root.rowY
             text: root.abbrev(modelData === 0 ? root.lo : root.hi)
             color: Theme.mutedFg
-            font { family: Theme.sans; pixelSize: Math.max(11, Math.round(root.rad * 0.13)); features: { "tnum": 1 } }
+            font { family: Theme.mono; pixelSize: Math.max(11, Math.round(root.rad * 0.12)); features: Theme.figures }
         }
     }
     Text {

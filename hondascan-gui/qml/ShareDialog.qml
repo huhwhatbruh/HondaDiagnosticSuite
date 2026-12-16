@@ -16,12 +16,12 @@ Sheet {
 
     contentItem: Column {
         spacing: 10
-        Text { width: parent.width; text: "Help hondascan work on more cars?"; wrapMode: Text.WordWrap; color: Theme.foreground; font { family: Theme.sans; pixelSize: 16; weight: Font.DemiBold } }
+        Text { width: parent.width; text: "Help hondascan work on more cars?"; wrapMode: Text.WordWrap; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t18; weight: Font.DemiBold } }
         Text {
-            width: parent.width; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 }
+            width: parent.width; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 }
             text: "When something goes wrong, or a car works with hondascan for the first time, it can send a short report. That is how problems on other cars and computers get found and fixed."
         }
-        Text { width: parent.width; text: "What is sent"; color: Theme.foreground; font { family: Theme.sans; pixelSize: 12; weight: Font.DemiBold } }
+        Text { width: parent.width; text: "What is sent"; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t12; weight: Font.DemiBold } }
         Repeater {
             model: [
                 "Errors the app ran into (without your folders or port names)",
@@ -31,25 +31,25 @@ Sheet {
                 "App version and operating system"
             ]
             Row { required property string modelData; spacing: 8
-                Text { text: "•"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                Text { width: root.width - 56; text: parent.modelData; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } } }
+                Text { text: "•"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                Text { width: root.width - 56; text: parent.modelData; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } } }
         }
         Text {
-            width: parent.width; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 }
+            width: parent.width; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 }
             text: "Your VIN, name, address and driving data stay on this computer. A report goes out only when there is something new, at most five a day, and you can turn it off any time in the sidebar."
         }
         Text {
             visible: AppModel.shareText !== ""
             width: parent.width
             text: root.shown ? "Hide the exact report" : "See the exact report"
-            color: Theme.accent; font { family: Theme.sans; pixelSize: 12; underline: true }
+            color: Theme.accent; font { family: Theme.sans; pixelSize: Theme.t12; underline: true }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.shown = !root.shown }
         }
         Flickable {
             visible: root.shown && AppModel.shareText !== ""
             width: parent.width; height: 160; clip: true
             contentWidth: width; contentHeight: report.implicitHeight
-            Text { id: report; width: parent.width; text: AppModel.shareText; wrapMode: Text.WrapAnywhere; color: Theme.foreground; font { family: Theme.mono; pixelSize: 10 } }
+            Text { id: report; width: parent.width; text: AppModel.shareText; wrapMode: Text.WrapAnywhere; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t12 } }
             ScrollBar.vertical: ScrollBar {}
         }
         Row {

@@ -6,8 +6,7 @@ import com.hondascan.app
 // plain name. The rows are asked for (a long table) whenever the search changes or the tab opens (reference.rs).
 Rectangle {
     id: root
-    gradient: Theme.cardFill
-    radius: Theme.rCard; border.color: Theme.edge; border.width: 1
+    color: Theme.card; border.color: Theme.edge; border.width: 1
     implicitHeight: col.implicitHeight + 24
 
     property var ref: ({ loading: true })
@@ -24,18 +23,18 @@ Rectangle {
     Column {
         id: col
         x: Theme.inset; y: 12; width: parent.width - 2 * Theme.inset; spacing: 8
-        Text { visible: !!root.ref.loading; text: "Loading…"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+        Text { visible: !!root.ref.loading; text: "Loading…"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
         Row {
             visible: !root.ref.loading
             spacing: 12
             Field { id: search; width: 300; placeholderText: root.ref.hint ? root.ref.hint : ""; onTextEdited: root.refresh() }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: root.ref.counts ? root.ref.counts : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: root.ref.counts ? root.ref.counts : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         }
-        Text { visible: !root.ref.loading; width: parent.width; wrapMode: Text.WordWrap; text: root.ref.note ? root.ref.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+        Text { visible: !root.ref.loading; width: parent.width; wrapMode: Text.WordWrap; text: root.ref.note ? root.ref.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         Row {
             visible: !root.ref.loading
             spacing: 8
-            Repeater { model: root.ref.headers ? root.ref.headers : []; Text { required property int index; required property string modelData; width: root.widths[index]; text: modelData; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } } }
+            Repeater { model: root.ref.headers ? root.ref.headers : []; Text { required property int index; required property string modelData; width: root.widths[index]; text: modelData; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } } }
         }
         ListView {
             visible: !root.ref.loading
@@ -45,12 +44,12 @@ Rectangle {
             delegate: Row {
                 required property var modelData
                 height: 24; spacing: 8
-                Text { width: root.widths[0]; elide: Text.ElideRight; text: modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
-                Text { width: root.widths[1]; elide: Text.ElideRight; text: modelData.description; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
-                Text { width: root.widths[2]; elide: Text.ElideRight; text: modelData.about; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
-                Text { width: root.widths[3]; elide: Text.ElideRight; text: modelData.symbol; color: Theme.foreground; font { family: Theme.mono; pixelSize: 12 } }
-                Text { width: root.widths[4]; text: modelData.group; color: Theme.foreground; font { family: Theme.mono; pixelSize: 12 } }
-                Text { width: root.widths[5]; text: modelData.unit; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { width: root.widths[0]; elide: Text.ElideRight; text: modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                Text { width: root.widths[1]; elide: Text.ElideRight; text: modelData.description; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                Text { width: root.widths[2]; elide: Text.ElideRight; text: modelData.about; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                Text { width: root.widths[3]; elide: Text.ElideRight; text: modelData.symbol; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t12 } }
+                Text { width: root.widths[4]; text: modelData.group; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t12 } }
+                Text { width: root.widths[5]; text: modelData.unit; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             }
         }
     }

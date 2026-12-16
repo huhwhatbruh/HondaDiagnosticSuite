@@ -22,9 +22,9 @@ Run `hondascan -a sim scan`. If the bug shows there too, you need no car or adap
 - [ ] Built from source (commit):
 
 **Your computer**
-- Linux distribution and version:
+- Operating system and version (Linux distribution / Windows / macOS):
 - Desktop app or command line:
-- Wayland or X11 (desktop app only):
+- Wayland or X11 (desktop app on Linux only):
 
 **Your car and adapter** (if the car is involved)
 - Year / model / engine and transmission:

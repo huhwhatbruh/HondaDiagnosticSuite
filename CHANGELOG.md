@@ -3,6 +3,30 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.9.0]
+
+### Added
+- **Performance screen** in the app: 0-30, 0-60, 30-50 and 50-70 mph, eighth and quarter mile, and 60-0 braking distance, each
+  starting and stopping by itself; speed and engine-speed dials; a g-meter (ABS accelerometers where the car's ABS answers,
+  otherwise from the speed signal); a power and torque estimate from airflow; coolant, intake air and CVT fluid temperature.
+  Read only. Checked on the simulator, not yet on a car.
+- **A new look in the desktop app:** Day ("Championship White") and Night ("Crystal Black") themes, Night by default and an
+  Auto / Day / Night choice in the sidebar; square corners, 1 px rules, tabular figures, and Honda red as the one brand colour.
+  Every state is colour, shape and word, and contrast was measured to WCAG 2.2. The confirmation for tests and writes is now a
+  1.2-second hold (the tick box stays): holding fires nothing, releasing early cancels.
+- **Actuator tests stop when the engine computer refuses them.** Before the test and at every refresh it reads Honda's own
+  rejection signals (`PGM-FI,EXECMD` and `SDARJC`, DID `0x267F`), as HDS's `SftRejection` does; a car that does not answer them
+  gets no test. Still simulator only; nothing has been sent to a car.
+- Public docs: a new README with screenshots and tables for supported vehicles and adapters, `docs/ARCHITECTURE.md`, expanded
+  `CONTRIBUTING.md` (Qt 6.6+ steps), and `SECURITY.md` and `CODE_OF_CONDUCT.md` restored.
+
+### Fixed
+- **The recorded history keeps samples of what the app is showing.** Data the app was reading live was left out of the
+  session's samples for as long as it was on screen (statistics and the drive summary were not affected).
+- **J2534 on Windows loads a vendor DLL with its own folder on the dependency search path** (`LOAD_WITH_ALTERED_SEARCH_PATH`), so
+  a DLL whose companion DLLs sit beside it (Xhorse `HONDAJ2534.dll`, GODIAG `GODIAG_PT32.dll`) loads instead of failing with
+  "LoadLibraryExW failed".
+
 ## [0.8.3]
 
 ### Fixed

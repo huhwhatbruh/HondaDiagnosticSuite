@@ -2,8 +2,10 @@
 //! hondascan/recorder.py.
 //!
 //! Statistics (count, min, max, sum, last value) are kept in memory for every signal read, by anyone (the app's live view,
-//! the monitor's watch list, snapshots), and written to the store when the session flushes; samples of the watch list are
-//! stored at most once per SAMPLE_EVERY seconds per data group; snapshots are stored whole.
+//! the monitor's watch list, snapshots), and written to the store when the session flushes; samples of the watch list and of
+//! the app's own reads are stored at most once per SAMPLE_EVERY seconds per data group; snapshots are stored whole.
+//! The app's reads count because a group the app has just read is not read again by the monitor (monitor.rs): while a screen
+//! polls a group, its samples are the only ones there are.
 use crate::alerts::Alerts;
 use crate::journal::{py, Journal};
 use crate::condition::Condition;
@@ -228,7 +230,7 @@ impl Recorder {
             }
         }
         let jvals: Value = values.iter().map(val_json).collect();
-        if WHOLE.contains(&kind) || (kind == "watch" && t - self.last_sample.get(&(system.clone(), did)).copied().unwrap_or(0.0) >= SAMPLE_EVERY) {
+        if WHOLE.contains(&kind) || ((kind == "watch" || kind == "poll") && t - self.last_sample.get(&(system.clone(), did)).copied().unwrap_or(0.0) >= SAMPLE_EVERY) {
             self.last_sample.insert((system.clone(), did), t);
             self.store.sample(self.sid, t, &system, did, kind, &jvals);
         }

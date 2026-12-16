@@ -1,82 +1,99 @@
 pragma Singleton
 import QtQuick
+import com.hondascan.app
 
-// The look (owner, 2026-10-24: black, not grey): solid black, matte panes a shade above it with a quiet outline, square inside,
-// one red accent (Honda racing red, as on the Type R: the selection, the primary button, the dial's indicator). Greys are neutral.
+// The look: an instrument, not a poster. Two polarities from one set of names (the research behind it: positive polarity reads
+// small figures faster, so Day is the workshop default; Night is for a dark garage or the road):
+//   Day   "Championship White": a warm paper ground (never #FFFFFF) with charcoal ink and hairline rules.
+//   Night "Crystal Black": a matte olive-charcoal ground (never #000000) with bone ink.
+// Contrast (WCAG 2.2, measured on these values 2026-12-07): words at least 4.5:1 on what they sit on (ink 13-16:1, labels
+// 6.8-8.8:1, state colours 5.6-8.7:1 on a pane, words on red, amber and the fault band 4.9-9.5:1); a control's edge and a
+// pane's outline at least 3:1; the rules inside a pane are quieter on purpose (1.3-1.5:1), as `faint` is for disabled only
+// (4.1-4.2:1). Grounds and inks are the research palette's (APCA-checked there). Hard edges (no corner radius), flat
+// opaque surfaces (no gradient, no shadow, no blur), 1 px rules. Normal reads neutral; colour is kept for states (fault red,
+// caution amber, action blue, a quiet green), and every state also carries a shape and a word (StatusMark), so it never
+// rests on colour alone. Honda red is the one brand colour: where you are (the selection rail), the primary button, a tick.
 QtObject {
-    readonly property color background: "#000000"
-    readonly property color foreground: "#ebebeb"
-    readonly property color panel: "#0c0c0c"      // the top bar and the sidebar
-    readonly property color card: "#101010"       // panes and cards, a step above the bars
-    readonly property color popover: "#1a1a1a"    // menus, popups, toasts
-    readonly property color secondary: "#202020"  // a control's face, an idle title bar
-    readonly property color hover: "#2e2e2e"
-    readonly property color muted: "#161616"
-    readonly property color mutedFg: "#969696"
-    readonly property color accent: "#2a0d11"    // the selected row: black with a trace of the red
-    readonly property color red: "#c8102e"        // the brand accent
-    readonly property color redHot: "#e4283f"
-    readonly property color blue: "#2e62aa"       // only the maps card's "differs from history" outline
-    readonly property color outline: "#2e2e2e"    // the edge of a control
-    readonly property color edge: "#1c1c1c"       // the quiet edge of a pane: visible, not drawn on
-    readonly property color border: "#242424"     // a separator inside a pane
-    readonly property color ok: "#4bc680"
-    readonly property color warn: "#edb345"
-    readonly property color fault: "#f54748"
+    id: t
+    // "night" (the default, and what shows until gui.json is read), "day", or "auto": the desktop's own setting, Night unless the
+    // desktop says light. Saved in gui.json (settings.rs `look`).
+    readonly property bool dark: AppModel.theme !== "day" && !(AppModel.theme === "auto" && Qt.styleHints.colorScheme === Qt.ColorScheme.Light)
+    readonly property bool reduceMotion: AppModel.reduceMotion === true
 
-    readonly property color focus: "#e8e8e8"      // the keyboard focus ring
-    readonly property color redText: "#ffffff"      // text and marks on the red
-    readonly property color scrim: "#8c000000"    // what dims the app behind a dialog
+    // grounds
+    readonly property color background: dark ? "#13120e" : "#ede6d0"   // the window
+    readonly property color panel: dark ? "#181712" : "#e2dbc3"        // the top bar and the sidebar
+    readonly property color card: dark ? "#1c1b16" : "#f6f2e3"         // panes and cards
+    readonly property color popover: dark ? "#272520" : "#f6f2e3"      // menus, toasts, dialogs (with a strong rule)
+    readonly property color secondary: dark ? "#2a2822" : "#e2dbc3"    // a track or a resting face set into a pane
+    readonly property color muted: dark ? "#23211c" : "#ebe4cc"        // a row's hover on a pane
+    readonly property color hover: dark ? "#34322b" : "#d8d0b6"        // under the pointer (at least dL 0.034 from its ground)
+    readonly property color accent: dark ? "#2b2620" : "#e6dcc2"       // the chosen row, with the red rail beside it
 
-    // A control's face (ControlFace): its top and foot, resting, under the pointer and pressed, and its rim; the red one likewise.
-    readonly property color faceTop: "#383838"
-    readonly property color faceTopHot: "#444444"
-    readonly property color faceFoot: "#262626"
-    readonly property color faceFootHot: "#323232"
-    readonly property color facePressed: "#1c1c1c"
-    readonly property color faceRim: "#4a4a4a"
-    readonly property color faceRimHot: "#5e5e5e"
-    readonly property color redTop: "#d01632"
-    readonly property color redFoot: "#b00d27"
-    readonly property color redFootHot: red
-    readonly property color redPressed: "#a30c24"
-    readonly property color redRim: "#e0233c"
-    readonly property color redRimHot: "#f04a5e"
-    readonly property color lightZoom: "#28c840"   // the window's three lights
-    readonly property color lightMinimise: "#febc2e"
-    readonly property color lightClose: "#ff5f57"
-    readonly property color lightGlyph: "#4d0000"
-    readonly property color tick: "#4a4a4a"       // the dial's minor ticks
-    readonly property color disc: "#212121"       // a raised disc on the car (top, under the pointer, foot)
-    readonly property color discHot: "#2a2a2a"
+    // ink
+    readonly property color foreground: dark ? "#e5e0d0" : "#17150f"   // figures and titles (Lc 87 / 90)
+    readonly property color mutedFg: dark ? "#bab6a8" : "#49463d"      // labels, units, times (Lc 62 / 77)
+    readonly property color faint: dark ? "#7f7c72" : "#767369"        // disabled and offline only
 
-    // the one inset of everything inside a pane, in line with its title
-    readonly property int inset: 18
+    // rules
+    readonly property color edge: dark ? "#6c695f" : "#858074"         // a pane's outline (3:1 on a pane and on the ground)
+    readonly property color outline: dark ? "#908c7f" : "#302e25"      // a control's edge (Lc 40 / 85: crisp, never a shadow)
+    readonly property color border: dark ? "#33312a" : "#cfc7af"       // a rule inside a pane
+    readonly property color tick: dark ? "#403e37" : "#aea999"         // a dial's minor ticks, a grid
 
-    // Depth: a pane is lit from above, a shade lighter at its top edge than at its foot (averaging `card`), so it sits on the
-    // black instead of being cut out of it. Matte: no highlight line, no sheen. One instance, shared by every pane.
-    readonly property Gradient cardFill: Gradient {
-        GradientStop { position: 0; color: "#141414" }
-        GradientStop { position: 1; color: "#0d0d0d" }
-    }
+    // states (IEC 60073): red fault, amber caution, blue action, green normal. On a dark ground red text is for 18 px bold and
+    // marks only; smaller words in a fault go on `faultFill` instead.
+    readonly property color fault: dark ? "#ff605c" : "#b6131d"
+    readonly property color faultFill: dark ? "#bb151f" : "#b6131d"
+    readonly property color warn: dark ? "#f7a830" : "#8e501c"         // caution as ink
+    readonly property color warnFill: dark ? "#f7a830" : "#eea034"     // caution as a band
+    readonly property color onWarn: dark ? "#13120e" : "#17150f"       // words on that band
+    readonly property color link: dark ? "#4ec6ec" : "#155c86"         // an operator step, a bus in sync
+    readonly property color ok: dark ? "#74c58b" : "#2d693d"
+    readonly property color onFill: dark ? "#e5e0d0" : "#f6f2e3"       // words on red
 
-    // Shape and motion: corners only just softened (owner, 2026-10-30: "wayyy too rounded"), short eased transitions that
-    // answer the pointer or show something entering, never decoration
-    readonly property int rCard: 6
-    readonly property int rControl: 4
-    readonly property int rRow: 3
-    readonly property int rPopup: 6
-    readonly property int fast: 120
-    readonly property int normal: 220
+    // Honda red: the brand, never a state
+    readonly property color red: "#c8102e"
+    readonly property color redHot: "#d91a39"
+    readonly property color redPressed: "#a00c24"
+    readonly property color redText: "#f6f2e3"                          // 5.3:1 on the red in both looks
 
-    // Set by Main: the app's content (what a dialog blurs behind it), and the moment the car has just come on (the dials sweep
-    // once, as an instrument cluster does at key-on; only in this window, so revisiting a screen does not sweep again).
-    property Item backdrop: null
-    property bool ignition: false
+    readonly property color focus: foreground                          // the keyboard focus ring: 2 px of ink
+    readonly property color scrim: dark ? "#b30e0d0a" : "#8c17150f"      // dims the app behind a dialog: opaque matte, no blur
+    readonly property color wire: dark ? "#e5e0d0" : "#17150f"          // the car drawing's lines (at a fraction of opacity)
 
+    // Grid: a 4 px micro step and an 8 px macro step; every gap is one of these.
+    readonly property int inset: 16                // the one inset of everything inside a pane, in line with its title
+
+    // Type: a 1.2 (minor third) scale on 4 px line heights: 12/16 ids and units, 14/20 body, 18/24 headings, 20/28
+    // sub-figures, 24/32 live figures, 30/40 hero figures.
+    readonly property int t12: 12
+    readonly property int t14: 14
+    readonly property int t18: 18
+    readonly property int t20: 20
+    readonly property int t24: 24
+    readonly property int t30: 30
     readonly property string sans: "Noto Sans"
     readonly property string display: "Barlow Semi Condensed"   // the dials' big figures, like an instrument cluster's numerals
     readonly property string mono: "Noto Sans Mono"
+    readonly property var figures: ({ "tnum": 1, "zero": 1 })   // tabular digits that do not jitter, a zero unlike O
+
+    // Motion: critically damped (no bounce: a panel that overshoots makes the eye read its words twice), interruptible, and
+    // never in the way. `fast` is a colour crossfade under the pointer; a press inverts at once (0 ms). Springs for Qt's
+    // SpringAnimation, fitted to the closed-form curves (mass 1; Qt has no `stiffness`): a panel, 0.32 s.
+    // With reduce motion, spatial moves are off and what is left is a short fade.
+    readonly property int fast: reduceMotion ? 0 : 90
+    readonly property int normal: reduceMotion ? 100 : 220
+    readonly property int fade: 100
+    readonly property real panelSpring: 3.71
+    readonly property real panelDamping: 0.428
+    readonly property real pressScale: 0.985       // a pressed control, at once on pointer-down
+    readonly property real pressDuration: 0.18     // its recovery (CriticalSpring), seconds
+    readonly property int hold: 1200               // hold-to-confirm, ms
+
+    // Set by Main: the moment the car has just come on (the dials sweep once, as an instrument cluster does at key-on; only in
+    // this window, so revisiting a screen does not sweep again).
+    property bool ignition: false
 
     // a figure's tone from the backend: 0 normal, 1 warning, 2 fault
     function tone(t) { return t === 2 ? fault : t === 1 ? warn : foreground }

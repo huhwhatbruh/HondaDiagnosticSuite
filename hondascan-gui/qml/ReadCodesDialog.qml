@@ -17,9 +17,9 @@ Sheet {
         spacing: 0
         Item {
             width: parent.width; height: 44
-            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: "Read trouble codes"; color: Theme.foreground; font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold } }
+            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: "Read trouble codes"; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
         }
-        Text { x: 16; width: parent.width - 32; wrapMode: Text.WordWrap; text: "Choose the systems to ask. Reading codes changes nothing in the car."; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } bottomPadding: 10 }
+        Text { x: 16; width: parent.width - 32; wrapMode: Text.WordWrap; text: "Choose the systems to ask. Reading codes changes nothing in the car."; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } bottomPadding: 10 }
         Repeater {
             model: root.ecus
             Check {

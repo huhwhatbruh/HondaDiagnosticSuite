@@ -1,34 +1,121 @@
 # Honda Diagnostic Suite
 
-**A dealer-level diagnostic tool, built from real data. Free and open source.**
+[![Latest release](https://img.shields.io/github/v/release/huhwhatbruh/HondaDiagnosticSuite?color=e11d2e)](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases)
+[![Downloads](https://img.shields.io/github/downloads/huhwhatbruh/HondaDiagnosticSuite/total)](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-informational)](#download)
 
-HDS is the software Honda dealers use. It only runs on Windows. This does the reading side on a cheap USB adapter, and much faster. This works on Linux, Windows and macOS.
+**A dealer-level Honda diagnostic tool, built from Honda's own diagnostic data and checked against Honda's own code. Free and open source.**
 
-> **Confirmed on a 2015 Accord (K24W1, CVT); a 2019 and a 2021 Civic have been scanned over an ELM327 with partial results** (AND MUCH MORE see [TESTED vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles)). I still need more Hondas:
-> **[open a vehicle report](../../issues/new?template=vehicle_report.md)**
+HDS is the software Honda dealers use. It only runs on Windows. This tool reads and talks to the control units your Honda answers on, from
+a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscription, no dealer software.
 
-[Download v0.8.3](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.8.3) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+![Honda Diagnostic Suite desktop app: Overview](docs/screenshots/overview.png)
 
+> **Confirmed on a 2015 Accord (K24W1, CVT).** Seven cars are on the tested list so far, and every report improves it. I still need more Hondas:
+> **[open a vehicle report](../../issues/new?template=vehicle_report.md)** · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles)
 
-A generic OBD-II reader talks to the emissions computer and knows a few standard codes. A modern Honda carries a dozen or more
-control units (engine, CVT, airbags, instrument cluster, ABS, steering, tyre pressure and more), and each answers in Honda's own
-diagnostic language. This software speaks it.
+[Download v0.9.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
-## What is this?
+## What it does
 
-- **Every system.** It finds the car's control units by asking for them, the way Honda's own tool does, in
-  under a second: engine (PGM-FI), CVT, SRS airbags, instrument cluster and the rest of the 182 systems Honda knows about.
+- **Finds the car's control units, not just the emissions computer.** It asks for them the way Honda's own tool does, in under a
+  second, and runs Honda's own rule program to name them. 182 systems are catalogued; what answers depends on the car (see
+  [Supported vehicles](#supported-vehicles)).
 - **36,000 of Honda's own trouble codes** with Honda's descriptions and repair-help text, not just the standard P-codes.
   Stored, pending and history codes, freeze frame, emissions readiness.
 - **Live data a generic reader never shows.** Misfires counted per cylinder, knock retard in degrees, the valve-timing angle,
   fuel-learning trims, the CVT's shift state: 25,833 signal definitions, each converted with Honda's own formula. Gauges, plus an
   engine-map view built from what the car reports as you drive.
-- **Every drive recorded.** Codes that came and went, fuel economy, misfires, knock, and a health report against a saved baseline.
-- **Native Linux.** The GODIAG GD101 in J2534 mode runs through a small C driver written for this
-  project. SocketCAN, slcan, J2534, ELM327 and clones are supported too.
-- **Control units found without a lookup table.** HDS decides which ECU is which by running a small rule program against what the
-  car answers. That program is run here too, and the Rust version agrees with it.
+- **Every drive recorded.** Codes that came and went, fuel economy, misfires, knock, a health report against a saved baseline,
+  export to JSON and a `.tar.gz` backup.
+- **Performance screen.** 0-30, 0-60, 30-50 and 50-70 mph, eighth and quarter mile, 60-0 braking, a g-meter and a power estimate
+  from airflow. Runs start and stop by themselves; closed road or track only. Checked on the simulator, not yet on a car.
+- **Native Linux.** The GODIAG GD101 in J2534 mode runs through a small C driver written for this project. SocketCAN, slcan,
+  J2534, ELM327, XHorse M-VCI and clones are supported too.
+- **Phone gateway.** The backend can answer a phone over Wi-Fi or Bluetooth; it is off by default and the phone app is not
+  published. Read [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety#the-phone-gateway) first.
 
+## Download
+
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.0)** — every archive has a `.sha256` file beside it.
+
+| Platform | Archive | Notes |
+|---|---|---|
+| Linux x86_64 | [`hondascan-0.9.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.0/hondascan-0.9.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.9.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.0/hondascan-0.9.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.9.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.0/hondascan-0.9.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the previous release | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
+
+**Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
+the udev rule and, for the GD101's J2534 mode, install a C compiler once — both are in
+[Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started).
+
+### Quick start
+
+```
+tar xzf hondascan-0.9.0-linux-x86_64.tar.gz && cd hondascan-0.9.0-linux-x86_64
+./hondascan -a sim scan                    # no car: the built-in simulated one
+./hondascan -a socketcan:can0 scan         # on the car: find the control units
+./hondascan -a socketcan:can0 dtc          # trouble codes, every system
+./hondascan -a socketcan:can0 live PGM-FI  # live engine values with units
+```
+
+On Windows, unzip and run `hondascan-gui.exe` for the desktop app, or `hondascan.exe -a elm:COM5 scan` in a terminal. The desktop
+app wraps the same scanner. Adapter names and set-up: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters);
+per-OS install steps and troubleshooting: [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started).
+
+## Supported vehicles
+
+| Vehicle | Adapter | What works | Status |
+|---|---|---|---|
+| 2015 Honda Accord 2.4 L (K24W1), CVT | GODIAG GD101, J2534 | Engine/CVT, SRS, instrument cluster; codes, freeze frame, readiness, live data, recorded drives | **Confirmed** |
+| 2014 Honda Odyssey 3.5 L V6 | GODIAG GD101, J2534 | Engine, transmission, ACM, airbags, camera; ABS/VSA, power steering and meter did not answer | Partial |
+| 2015 Accord · 2018 CR-V · 2018 Fit/Jazz · 2022 Civic | ELM327 (macOS/Linux), XHorse M-VCI (macOS) | Engine, ABS, power steering, airbags, meter, gateway and more; codes and live data | Reported |
+| 2019 Civic Sport Plus 1.5 | ELM327 (Bluetooth) | Some data read; an ELM327 reply fix landed after that report and has not been re-tested | Partial |
+| 2021 Civic | ELM327 | Steering, airbags, meter, camera, gateway; engine/transmission/ABS hit `BUFFER FULL`; a retry was added and not re-tested | Partial |
+
+"Confirmed" means it was run on a real car and the results were checked; "Reported" is a user report whose values have not been
+checked; everything else is **untested, not unsupported**. Details, per-car notes and how to add yours:
+[Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles).
+
+## Adapters
+
+| Adapter | `-a` | Status |
+|---|---|---|
+| GODIAG GD101, J2534 mode | `gd101-j2534` | **Confirmed on a car** (Linux; Windows uses GODIAG's driver) |
+| XHorse M-VCI (Mini-VCI) | `mvci` | Run on a car on macOS by a contributor; Linux and Windows not tried |
+| ELM327 / OBDLink and clones | `elm:/dev/ttyUSB0` | Reported on several cars; clones vary |
+| Any SAE J2534 pass-through | `j2534:LIB`, `j2534:NAME` | Supported; 64-bit DLLs with the 64-bit archive, 32-bit with the 32-bit one |
+| SocketCAN / slcan | `socketcan:can0`, `slcan:DEV` | Supported; tested on the simulator |
+| Generic OBD-II on K-line (older cars) | `elm-obd:PORT` | Tested on the simulator only |
+
+Honda's own K-line (ISO 14230) and older DIAG-H links are in the source and simulator only; 113 of Honda's 182 systems use those
+older links. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
+
+## Safety and trust
+
+- **Checked by execution against Honda's own code, not against expectations written by hand.** The diagnostic bytecode was
+  decompiled and run next to Honda's own interpreter: 9,660 functions compared on 127,313 inputs, 0 mismatches. All 3,607 unit
+  converters were run against Honda's conversion code: 67,553 runs, 0 mismatches. The wire layer was read from the adapter
+  firmware, not guessed from captures.
+- **Allowlisted.** The client sends a short list of diagnostic services and refuses everything else inside the program — never to
+  "every control unit at once". The functions that change something (clearing codes, four actuator tests, ten writing functions)
+  each need a confirmation, the car's VIN and the conditions Honda's own tool checks. **Only clearing codes has run on a real
+  car**; the actuator tests and writing functions have never been run on one, so do not use them on yours.
+  Details: [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety).
+- **Private by default.** Nothing leaves your computer unless you choose to send a short, controlled report when something goes
+  wrong; what it holds and what it never holds is in
+  [Privacy](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Privacy).
+- **Open source.** GPL-3.0-or-later, with the vehicle database included, so a clean clone builds and runs.
+
+## Status
+
+| | |
+|---|---|
+| **Works on a real car** | Scan of engine/CVT, SRS and instrument cluster; trouble codes, live data, freeze frame, emissions readiness, recorded drives, health report, JSON export, `.tar.gz` backup; clearing trouble codes. Confirmed on a 2015 Accord with the GD101 in J2534 mode; ELM327 and M-VCI reports on other cars |
+| **Simulator only** | SocketCAN, slcan, K-line (ISO 14230), the four actuator tests and ten writing functions, the phone gateway |
+| **Not covered** | ABS and power steering stay silent on the confirmed car (they answered on a 2015 Accord over ELM327 in a user report). 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has only a session probe. This PCM refuses memory reads, so engine maps come from live data. Reflash, key and immobilizer functions are not built. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
 
 ## How it got here
 
@@ -43,78 +130,49 @@ I took HDS apart piece by piece, without installing Windows.
   device's 10-frame transmit queue.
 - **The simulators are stricter than the hardware**, so bugs show up on the bench and not on your car.
 
+Longer version, with field notes from the car: [How it was built](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/How-It-Was-Built).
 
-## Quick start
+## Screenshots
 
-```
-$ hondascan -a socketcan:can0 scan         # find the control units
-$ hondascan -a socketcan:can0 dtc          # trouble codes, every system
-$ hondascan -a socketcan:can0 live PGM-FI  # live engine values with units
-$ hondascan -a sim scan                    # no car? use the built-in simulated one
-```
+From the simulated car:
 
-The desktop app `hondascan-gui` wraps the same scanner.
+| | |
+|---|---|
+| ![Trouble codes](docs/screenshots/codes.png) | ![Live data](docs/screenshots/live.png) |
+| Trouble codes with Honda's descriptions | Live engine data with units |
 
-## Install and build
+## Build from source
 
-Each [release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.8.3) has three archives:
-`hondascan-0.8.3-linux-x86_64.tar.gz`, `hondascan-0.8.3-windows-x86_64.zip` (with the desktop app) and
-`hondascan-0.8.3-windows-i686.zip` (command line only, for 32-bit J2534 DLLs). This release has no macOS archive: on a Mac (Apple silicon) use the
-`-macos.tar.gz` of the one before it in the [release list](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases) (`Hondascan.app`; see the
-wiki's Getting started). There is nothing to install for the program
-itself: no Python, no Rust, no Wine. Which Linux, Windows and macOS versions run it, the udev rule, the C compiler the GD101's J2534 mode
-needs and the serial and CAN set-up are on [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started).
-
-From source, with `rustup` (it installs the version pinned in `rust-toolchain.toml`):
+With `rustup` (it installs the version pinned in `rust-toolchain.toml`):
 
 ```
 cd hondascan && cargo run --release --bin hondascan -- -a sim scan   # scanner, against the simulated car
-cd hondascan-gui && cargo run --release                               # the desktop app
+cd hondascan-gui && cargo run --release                              # desktop app: Qt 6.6+ and qmake6 (release uses Qt 6.8.3)
 ```
 
 To record your own car, run any command with `--log capture.log`; `profile-from-capture` turns the capture into a shareable
 simulator profile and replaces your VIN: [Contributing a vehicle](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Contributing-a-Vehicle).
-
-## Why should you trust it?
-
-- **Checked by execution** against Honda's own code, not against expectations written by hand.
-- **Allowlisted.** It sends a short list of diagnostic services, never to "every ECU at once", and refuses everything else inside the
-  program. The ones that change something (clearing codes, four actuator tests, ten writing functions) each need a confirmation. Clearing
-  codes has run successfully on a car; the actuator tests and the writing functions have never been run on one, so do not use them on yours. Details in [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety).
-- **Private by default.** Nothing leaves your computer unless you choose to send a short report when something goes wrong; what it holds,
-  and what it never holds, is on [Privacy](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Privacy).
-- **Open source.** GPL-3.0-or-later, with the vehicle database included, so a clean clone builds and runs.
-
-## Status
-
-| | |
-|---|---|
-| **Works on a real car** | Scan of the PCM (engine and CVT answer from one address), SRS and instrument cluster; trouble codes, live data, freeze frame, emissions readiness, recorded drives, health report, JSON export, `.tar.gz` backup. 2015 Accord, GD101 in J2534 mode. Clearing trouble codes has also run successfully on a car, from a build from source: it needs a confirmation. |
-| **Simulator only** | SocketCAN, slcan, ELM327 and clones, K-line (ISO 14230, with its own screen in the app). Four actuator tests (radiator fan, A/C compressor clutch, 12 V battery fan, EVAP purge solenoid) and 10 writing functions (VTC learn, first stage of the CVT inclination-sensor learn, cluster maintenance resets, brake pad maintenance mode), all allowlisted, confirmed and handing control back on error. **Never sent to a car.** In the release, behind a confirmation at each step. A phone gateway for an iPhone exists in the source, each action behind a confirmation; the app is not published. |
-| **Not covered** | ABS and power steering did not answer from the connector on this car. This PCM refuses direct memory reads (a permanent calibration bit), so engine maps come from live data, not stored tables. 113 of the 182 systems use the older K-line or Honda's own older protocol (the K-line client exists; for the older protocol there is only a session probe in the source, and an ELM327 cannot speak it). Reflash, key and immobilizer functions and the second CVT learn stage are not built. Linux is the best-tested platform; both Windows builds have run on a real Windows machine, one of them against a car. |
-
-Field notes from the car (the misfires with no code, the ABS that never answered, the memory-read wall) are in [How it was built](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/How-It-Was-Built). Details per vehicle: [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles).
+Checks, layout and how the pieces fit: [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Help wanted
 
 - **Other Hondas, any adapter.** A scan and a code read is already valuable: [Contributing a vehicle](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Contributing-a-Vehicle).
-- **Windows testing.** Both builds have run on real Windows, one against a car. A scan and a code read with the adapter you have, especially a 32-bit J2534 DLL with the 32-bit build, tells us what is left.
-- **macOS.** The archive has run on Macs with an XHorse M-VCI (see Contributors) and with ELM327 adapters, as reported by the people who ran it. More reports are welcome, especially from adapters that run above 230400 baud.
-- **Bugs and ideas:** the [issue tracker](../../issues).
-
-*We all have a right to repair. Nothing on a car should be proprietary.*
+- **Windows testing.** Both builds have run on a real Windows, one against a car. A scan and a code read with the adapter you have, especially a 32-bit J2534 DLL with the 32-bit build, tells us what is left.
+- **macOS.** The macOS archive has run on Macs with an XHorse M-VCI and with ELM327 adapters, as reported by the people who ran it. More reports are welcome.
+- **Bugs and ideas:** the [issue tracker](../../issues) and [Discussions](../../discussions).
 
 ## Contributors
 
 - [@Oddiesea](https://github.com/Oddiesea): macOS serial-port listing and the XHorse M-VCI adapter (`mvci:`), tested on a 2018 Fit/Jazz.
-- [@JeremieConstant](https://github.com/JeremieConstant): the M-VCI firmware version in `hondascan adapter`, and simulator profiles from
-  `--log` captures, tested on a 2011 CR-Z.
+- [@JeremieConstant](https://github.com/JeremieConstant): the M-VCI firmware version in `hondascan adapter`, and simulator profiles from `--log` captures, tested on a 2011 CR-Z.
 
 ## License and disclaimer
 
-Source: [GPL-3.0-or-later](LICENSE). The vehicle database is derived from Honda's diagnostic data and included for
-interoperability; the GPL covers this project's code, not Honda's rights in the original. `hondascan/release-key.txt` opens the
-release's encrypted copy of the same database. The binary releases are built from this source and carry the same license.
+Source: [GPL-3.0-or-later](LICENSE). The vehicle database is derived from Honda's diagnostic data and included for interoperability;
+the GPL covers this project's code, not Honda's rights in the original. `hondascan/release-key.txt` opens the release's encrypted copy
+of the same database. The binary releases are built from this source and carry the same license.
 
 Independent project, **not affiliated with or endorsed by Honda Motor Co.** "Honda" and "HDS" are trademarks of their owners.
 Provided as is, without warranty. Use it on your own vehicle, at your own risk.
+
+*We all have a right to repair. Nothing on a car should be proprietary.*

@@ -13,9 +13,10 @@ Column {
         property string text
         property string action
         signal pressed
-        width: root.width; height: 36
-        color: Theme.warn
-        Text { x: 16; width: parent.width - btn.width - 40; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: bar.text; color: Theme.background; font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold } }
+        width: root.width; height: 40
+        color: Theme.warnFill   // an amber band with a diamond: something is driving or changing the car right now
+        Rectangle { x: 16; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; rotation: 45; color: Theme.onWarn }
+        Text { x: 36; width: parent.width - btn.width - 60; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: bar.text; color: Theme.onWarn; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
         Button { id: btn; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: bar.action; primary: true; onClicked: bar.pressed() }
     }
 

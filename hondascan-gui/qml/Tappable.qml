@@ -8,7 +8,7 @@ import com.hondascan.app
 C.AbstractButton {
     id: root
     property string hint
-    property int radius: Theme.rRow
+    property real radius: 0   // square, as everything in the look is
 
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus

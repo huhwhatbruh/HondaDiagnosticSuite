@@ -49,13 +49,13 @@ Panel {
                 x: Theme.inset; anchors.verticalCenter: parent.verticalCenter
                 text: root.totalText
                 color: root.totalTone
-                font { family: Theme.sans; pixelSize: 20; weight: Font.DemiBold }
+                font { family: Theme.sans; pixelSize: Theme.t20; weight: Font.DemiBold }
             }
             Text {
                 anchors { right: parent.right; rightMargin: Theme.inset; verticalCenter: parent.verticalCenter }
                 text: root.totalBits
                 color: Theme.mutedFg
-                font { family: Theme.sans; pixelSize: 12 }
+                font { family: Theme.sans; pixelSize: Theme.t12 }
             }
         }
         Rectangle { width: parent.width; height: 1; color: Theme.border }
@@ -71,19 +71,17 @@ Panel {
                     required property var modelData
                     width: parent.cell
                     height: 52
-                    radius: Theme.rControl
                     color: hover.hovered ? Theme.secondary : Theme.muted
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                     Column {
                         anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                         spacing: 2
-                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13; weight: Font.Medium } }
-                        Text { width: parent.width; elide: Text.ElideRight; text: root.countsOf(modelData); color: root.rowColor(modelData); font { family: Theme.sans; pixelSize: 12 } }
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.Medium } }
+                        Text { width: parent.width; elide: Text.ElideRight; text: root.countsOf(modelData); color: root.rowColor(modelData); font { family: Theme.sans; pixelSize: Theme.t12 } }
                     }
                     Tappable {
                         id: hover
                         anchors.fill: parent
-                        radius: Theme.rControl
                         text: modelData.name + ": " + root.countsOf(modelData)
                         onClicked: root.open(modelData.key)
                     }

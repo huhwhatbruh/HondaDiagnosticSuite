@@ -4,7 +4,7 @@
 //! STATUS: tested against the strict fake ECU only; never run on a real car. The shape is HDS's (PGMFI_INSP rad_fan_act):
 //! confirm, check the conditions, enter the extended session, send the command, re-send it about once a second while the
 //! person watches, and on the way out `2F <id> 00` then back to the default session. The conditions are re-checked at every
-//! refresh, so starting the engine, rolling or losing the battery ends the test.
+//! refresh, so starting the engine, rolling, losing the battery or a refusal from the engine computer ends the test.
 use crate::actuator::{condition, IoPolicy, Test, RETURN_CONTROL, SHORT_TERM};
 use crate::honda::HondaCan;
 use crate::livedata::{LiveData, Reading, Signal};

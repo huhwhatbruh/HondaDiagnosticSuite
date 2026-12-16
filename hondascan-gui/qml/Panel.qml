@@ -1,7 +1,8 @@
 import QtQuick
 import com.hondascan.app
 
-// A pane: a title bar (title left, note right, an optional action) over a card. Content goes inside.
+// A pane: one hard box (things inside one outline belong together), a title strip (title left, note right, an optional
+// action) over the content. Flat and opaque: no rounding, no gradient, no shadow.
 Item {
     id: root
     property string title
@@ -9,12 +10,11 @@ Item {
     default property alias content: body.data
     property alias action: actionSlot.data
 
-    implicitHeight: bar.height + body.childrenRect.height + 2 + Theme.rCard / 2
+    implicitHeight: bar.height + body.childrenRect.height + 2
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.rCard
-        gradient: Theme.cardFill
+        color: Theme.card
         border.color: Theme.edge
         border.width: 1
     }
@@ -23,7 +23,8 @@ Item {
         x: 1; y: 1
         width: parent.width - 2
         height: 40
-        Caption { anchors { left: parent.left; leftMargin: Theme.inset; verticalCenter: parent.verticalCenter } text: root.title }
+        Rectangle { x: Theme.inset - 1; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 12; color: Theme.foreground; visible: root.title !== "" }
+        Caption { anchors { left: parent.left; leftMargin: Theme.inset + 8; verticalCenter: parent.verticalCenter } text: root.title }
         Row {
             id: actionSlot
             anchors { right: parent.right; rightMargin: Theme.inset; verticalCenter: parent.verticalCenter }
@@ -33,7 +34,7 @@ Item {
                 visible: root.note !== ""
                 text: root.note
                 color: Theme.mutedFg
-                font { family: Theme.sans; pixelSize: 12 }
+                font { family: Theme.sans; pixelSize: Theme.t12 }
             }
         }
     }

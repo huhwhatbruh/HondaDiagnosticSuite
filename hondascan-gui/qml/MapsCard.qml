@@ -18,20 +18,20 @@ Panel {
         spacing: 8
         topPadding: 12; bottomPadding: 12
 
-        Text { visible: !!m.waiting; x: Theme.inset; text: m.waiting ? m.waiting : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+        Text { visible: !!m.waiting; x: Theme.inset; text: m.waiting ? m.waiting : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
 
         Row {
             visible: !!m.headline
             x: Theme.inset; spacing: 16
-            Text { id: big; text: m.headline ? m.headline.big : ""; color: m.headline ? root.tone(m.headline.tone) : Theme.foreground; font { family: Theme.sans; pixelSize: 34; weight: Font.DemiBold; features: { "tnum": 1 } } }
+            Text { id: big; text: m.headline ? m.headline.big : ""; color: m.headline ? root.tone(m.headline.tone) : Theme.foreground; font { family: Theme.sans; pixelSize: 34; weight: Font.DemiBold; features: Theme.figures } }
             Column {
                 anchors.verticalCenter: big.verticalCenter
                 width: root.width - 2 * Theme.inset - big.implicitWidth - 16
-                Text { width: parent.width; wrapMode: Text.WordWrap; text: m.headline ? m.headline.text : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold } }
-                Text { width: parent.width; wrapMode: Text.WordWrap; text: m.headline ? m.headline.sub : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { width: parent.width; wrapMode: Text.WordWrap; text: m.headline ? m.headline.text : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                Text { width: parent.width; wrapMode: Text.WordWrap; text: m.headline ? m.headline.sub : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             }
         }
-        Text { visible: !!m.history; x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: m.history ? m.history.text : ""; color: m.history ? root.tone(m.history.tone) : Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+        Text { visible: !!m.history; x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: m.history ? m.history.text : ""; color: m.history ? root.tone(m.history.tone) : Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
 
         Flow {
             visible: !!(m.tabs && m.tabs.length > 0)
@@ -48,9 +48,9 @@ Panel {
             }
         }
 
-        Text { visible: !!(root.t && root.t.about); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t ? root.t.about : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-        Text { visible: !!m.empty; x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: m.empty ? m.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
-        Text { visible: !!(root.t && root.t.axes_error); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t && root.t.axes_error ? root.t.axes_error : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: 12 } }
+        Text { visible: !!(root.t && root.t.about); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t ? root.t.about : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+        Text { visible: !!m.empty; x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: m.empty ? m.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
+        Text { visible: !!(root.t && root.t.axes_error); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t && root.t.axes_error ? root.t.axes_error : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: Theme.t12 } }
 
         // the grid: engine speed down the side, load across the top
         Item {
@@ -69,12 +69,12 @@ Panel {
             Repeater {
                 model: grid.loads
                 Text { required property int index; required property real modelData; x: grid.labelW + index * grid.cw; width: grid.cw; horizontalAlignment: Text.AlignHCenter
-                       text: modelData.toFixed(2); color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 11 } }
+                       text: modelData.toFixed(2); color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
             }
             Repeater {
                 model: grid.rowCount
                 Text { required property int index; y: 22 + index * 26; height: 26; width: grid.labelW - 8; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
-                       text: Math.round(grid.rpms[grid.firstRow + index] || 0); color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 11 } }
+                       text: Math.round(grid.rpms[grid.firstRow + index] || 0); color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
             }
             Repeater {
                 model: grid.cells
@@ -87,8 +87,8 @@ Panel {
                     width: grid.cw - 1; height: 25
                     color: modelData.v === null ? "transparent" : Qt.tint(Theme.card, Qt.rgba(base.r, base.g, base.b, modelData.dev * 0.7))
                     opacity: modelData.thin ? 0.5 : 1
-                    border.color: modelData.outlined ? Theme.blue : "transparent"; border.width: 2
-                    Text { anchors.centerIn: parent; text: modelData.text; color: modelData.v === null ? Theme.border : Theme.foreground; font { family: Theme.mono; pixelSize: 12 } }
+                    border.color: modelData.outlined ? Theme.link : "transparent"; border.width: 2
+                    Text { anchors.centerIn: parent; text: modelData.text; color: modelData.v === null ? Theme.border : Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t12 } }
                     HoverHandler { id: ch }
                     ToolTip.visible: ch.hovered && modelData.v !== null
                     ToolTip.delay: 500
@@ -96,7 +96,7 @@ Panel {
                 }
             }
         }
-        Text { visible: !!(root.t && root.t.legend); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t && root.t.legend ? root.t.legend : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 11 } }
-        Text { visible: !!(root.t && root.t.note); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t && root.t.note ? root.t.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 11 } }
+        Text { visible: !!(root.t && root.t.legend); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t && root.t.legend ? root.t.legend : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+        Text { visible: !!(root.t && root.t.note); x: Theme.inset; width: root.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: root.t && root.t.note ? root.t.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
     }
 }

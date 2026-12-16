@@ -135,7 +135,19 @@ fn buf_text(b: &[c_char]) -> String {
 impl J2534Library {
     pub fn load(path: &str) -> Result<J2534Library, J2534Error> {
         unsafe {
-            let lib = libloading::Library::new(path).map_err(|e| J2534Error::other(format!("{path}: {e}{}", wrong_bitness_hint(&e))))?;
+            // A vendor J2534 DLL (Xhorse HONDAJ2534.dll, GODIAG_PT32.dll, ...) often depends on its own runtime DLLs
+            // in the same folder; a plain LoadLibraryExW (flag 0) resolves those dependencies only on the standard
+            // search path, so loading one from e.g. C:\ProgramData\Xhorse\Apps\HONDA\ fails with ERROR_MOD_NOT_FOUND,
+            // surfaced as "LoadLibraryExW failed". LOAD_WITH_ALTERED_SEARCH_PATH starts the dependency search in the
+            // loaded DLL's own directory, so its siblings resolve. On other platforms Library::new is the dlopen path.
+            #[cfg(windows)]
+            let lib = {
+                use libloading::os::windows::{Library as WinLib, LOAD_WITH_ALTERED_SEARCH_PATH};
+                WinLib::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH).map(libloading::Library::from)
+            };
+            #[cfg(not(windows))]
+            let lib = libloading::Library::new(path);
+            let lib = lib.map_err(|e| J2534Error::other(format!("{path}: {e}{}", wrong_bitness_hint(&e))))?;
             macro_rules! sym {
                 ($name:literal, $t:ty) => {
                     *lib.get::<$t>(concat!($name, "\0").as_bytes()).map_err(|e| J2534Error::other(format!("{path}: {e}")))?

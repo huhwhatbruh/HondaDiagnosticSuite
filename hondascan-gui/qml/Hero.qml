@@ -5,8 +5,7 @@ import com.hondascan.app
 // (engine speed, coolant, spark advance, knock).
 Rectangle {
     id: root
-    gradient: Theme.cardFill
-    radius: Theme.rCard
+    color: Theme.card
     border.color: Theme.edge
     border.width: 1
     implicitHeight: col.implicitHeight + 46
@@ -26,8 +25,8 @@ Rectangle {
     readonly property int unread: { const h = JSON.parse(AppModel.health); return h.unread ? h.unread.length : 0 }
     readonly property bool running: engine.NE !== undefined && engine.NE.v !== null && engine.NE.v > 400
 
-    readonly property color tone: alerts.length > 0 ? (alerts[0].level === "fault" ? Theme.fault : Theme.warn)
-        : confirmed > 0 ? Theme.fault : (codes.length > 0 || unread > 0) ? Theme.warn : Theme.ok
+    readonly property string mark: alerts.length > 0 ? (alerts[0].level === "fault" ? "fault" : "warn")
+        : reading ? "link" : confirmed > 0 ? "fault" : (codes.length > 0 || unread > 0) ? "warn" : "ok"
     readonly property var words: {
         if (alerts.length > 0) {
             const more = alerts.length > 1 ? " (" + (alerts.length - 1) + " more warning" + (alerts.length > 2 ? "s" : "") + " in the bar above.)" : ""
@@ -41,37 +40,37 @@ Rectangle {
         return ["Ignition on, engine off.", "Start it and these numbers come alive."]
     }
 
-    HexMesh { anchors.fill: parent }
+    Rectangle { width: parent.width; height: 4; color: Theme.red }   // the brand's stripe across the head of the first pane
 
     Column {
         id: col
-        x: 27; y: 22
-        width: parent.width - 51
+        x: 24; y: 28
+        width: parent.width - 48
         spacing: 4
 
         Row {
             spacing: 14
-            Item {   // the state as a lit point: its colour, a soft ring around it
-                width: 14; height: 14
+            StatusMark {   // the state as a shape as well as a colour
                 anchors.verticalCenter: parent.verticalCenter
-                Rectangle { anchors.centerIn: parent; width: 14; height: 14; radius: 7; color: root.tone; opacity: 0.22 }
-                Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: root.tone }
+                state: root.mark
+                size: 16
             }
             Text {
                 width: col.width - 28
                 elide: Text.ElideRight
                 text: root.words[0]
                 color: Theme.foreground
-                font { family: Theme.sans; pixelSize: 28; weight: Font.DemiBold; letterSpacing: -0.4 }
+                renderType: Text.CurveRendering
+                font { family: Theme.sans; pixelSize: Theme.t30; weight: Font.DemiBold; letterSpacing: -0.4 }
             }
         }
         Text {
-            x: 28
-            width: col.width - 28
+            x: 30
+            width: col.width - 30
             wrapMode: Text.WordWrap
             text: root.words[1]
             color: Theme.mutedFg
-            font { family: Theme.sans; pixelSize: 14 }
+            font { family: Theme.sans; pixelSize: Theme.t14 }
         }
         Item { width: 1; height: 24 }
 
@@ -111,7 +110,8 @@ Rectangle {
                 visible: !k.perCylinder
                 text: k.figs[0].text !== undefined ? k.figs[0].text + "°" : "—"
                 color: k.figs[0].v !== undefined && k.figs[0].v !== null ? k.colorOf(k.figs[0].v) : Theme.foreground
-                font { family: Theme.sans; pixelSize: 40; weight: Font.DemiBold; features: { "tnum": 1 } }
+                renderType: Text.CurveRendering
+                font { family: Theme.display; pixelSize: 40; weight: Font.DemiBold; features: Theme.figures }
             }
             Repeater {
                 model: k.figs.length
@@ -121,7 +121,7 @@ Rectangle {
                     readonly property var f: k.figs[index]
                     readonly property bool has: f.v !== undefined && f.v !== null
                     property real shown: has ? Math.max(0, f.v) : 0
-                    Behavior on shown { SmoothedAnimation { velocity: k.faultAt * 2.5 } }
+                    Behavior on shown { enabled: !Theme.reduceMotion; SmoothedAnimation { velocity: k.faultAt * 2.5 } }
                     width: parent.width; height: 16
                     Accessible.role: Accessible.Indicator
                     Accessible.name: (k.perCylinder ? "Cylinder " + (index + 1) : "Knock retard") + ": " + (has ? f.v.toFixed(1) + " degrees" : "no reading")
@@ -130,28 +130,28 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         text: meter.index + 1
                         color: Theme.mutedFg
-                        font { family: Theme.mono; pixelSize: 12 }
+                        font { family: Theme.mono; pixelSize: Theme.t12 }
                     }
                     Rectangle {   // the track, with the warning threshold marked on it
                         id: track
                         x: k.perCylinder ? 18 : 0
-                        width: parent.width - x - (k.perCylinder ? 52 : 0); height: 6; radius: 3
+                        width: parent.width - x - (k.perCylinder ? 52 : 0); height: 8
                         anchors.verticalCenter: parent.verticalCenter
                         color: Theme.secondary
                         Rectangle {
                             visible: meter.has && meter.shown > 0.01
-                            width: Math.max(height, parent.width * Math.min(1, meter.shown / k.faultAt)); height: parent.height; radius: 3
-                            color: k.colorOf(meter.shown)
+                            width: Math.max(2, parent.width * Math.min(1, meter.shown / k.faultAt)); height: parent.height
+                            color: meter.shown >= k.warnAt ? k.colorOf(meter.shown) : Theme.mutedFg
                             Behavior on color { ColorAnimation { duration: Theme.normal } }
                         }
-                        Rectangle { x: parent.width * k.warnAt / k.faultAt; y: -3; width: 1; height: 12; color: Theme.hover }
+                        Rectangle { x: parent.width * k.warnAt / k.faultAt; y: -4; width: 1; height: 16; color: Theme.outline }   // the caution line
                     }
                     Text {
                         visible: k.perCylinder
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                         text: meter.has ? meter.f.v.toFixed(1) + "°" : "—"
                         color: meter.has && meter.f.v >= k.warnAt ? k.colorOf(meter.f.v) : Theme.foreground
-                        font { family: Theme.mono; pixelSize: 13; weight: meter.has && meter.f.v >= k.warnAt ? Font.DemiBold : Font.Normal }
+                        font { family: Theme.mono; pixelSize: Theme.t14; weight: meter.has && meter.f.v >= k.warnAt ? Font.DemiBold : Font.Normal; features: Theme.figures }
                     }
                 }
             }
@@ -161,7 +161,7 @@ Rectangle {
             text: "Knock retard"
             color: Theme.foreground
             opacity: 0.8
-            font { family: Theme.sans; pixelSize: 13; weight: Font.Medium }
+            font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.Medium }
         }
     }
 }

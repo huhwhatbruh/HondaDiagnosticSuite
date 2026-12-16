@@ -24,7 +24,7 @@ Item {
         Repeater {
             model: root.headers
             Text { required property int index; required property string modelData; x: root.colX(index); width: root.colW(index); anchors.verticalCenter: parent.verticalCenter
-                   text: modelData; elide: Text.ElideRight; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                   text: modelData; elide: Text.ElideRight; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
     }
@@ -39,10 +39,10 @@ Item {
             Repeater {
                 model: row.modelData
                 Text { required property int index; required property var modelData; x: root.colX(index); width: root.colW(index); anchors.verticalCenter: parent.verticalCenter
-                       text: modelData.text; elide: Text.ElideRight; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: 13 } }
+                       text: modelData.text; elide: Text.ElideRight; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: Theme.t14 } }
             }
             Rectangle { visible: row.index < root.rows.length - 1; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
-            Tappable { id: tap; visible: root.tappable; anchors.fill: parent; radius: 0; text: row.modelData.map(c => c.text).join(", "); onClicked: root.rowTapped(row.index) }
+            Tappable { id: tap; visible: root.tappable; anchors.fill: parent; text: row.modelData.map(c => c.text).join(", "); onClicked: root.rowTapped(row.index) }
         }
     }
 }

@@ -11,12 +11,22 @@ in `wrangler.toml`. Cloudflare itself carries the connection, as it does for any
 This is the server side of `hondascan/src/share.rs`; what the app sends is described in the wiki's Privacy page, and
 `hondascan share preview` prints the exact text.
 
-Deploy (a free Cloudflare account is enough; nothing here has been deployed yet):
+**Deployed.** This Worker is live at `https://hondascan-collector.<account subdomain>.workers.dev` (deployed 2026-12-05, `wrangler deploy`,
+version f9f244d7), on the R2 bucket `openhonda` (created 2026-11-10) with the `expire-12-months` lifecycle rule (`reports/`,
+365 days) already set and the `[[ratelimits]]` binding accepted on the Workers Free plan. To update it after a change here:
 
 ```
 npm install -g wrangler
 wrangler login
-wrangler r2 bucket create openhonda    # skip if the bucket already exists
+wrangler deploy
+```
+
+First time on a fresh account instead:
+
+```
+npm install -g wrangler
+wrangler login
+wrangler r2 bucket create openhonda
 wrangler deploy
 ```
 

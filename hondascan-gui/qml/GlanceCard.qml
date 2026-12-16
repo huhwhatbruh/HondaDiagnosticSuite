@@ -53,18 +53,18 @@ Panel {
                 readonly property int row: Math.floor(index / root.cols)
                 x: col * root.cell; y: root.gaugesH + row * root.tileH
                 width: root.cell; height: root.tileH
-                Text { x: Theme.inset; y: 10; width: parent.width - Theme.inset - 8; elide: Text.ElideRight; text: modelData.name; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { x: Theme.inset; y: 10; width: parent.width - Theme.inset - 8; elide: Text.ElideRight; text: modelData.name; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 Row {
                     x: Theme.inset; y: 30; spacing: 6
                     Text {
                         id: val
                         text: tile.f.text || ""
                         color: tile.f.state === "on" ? Theme.ok : tile.f.state === "off" ? Theme.mutedFg : Theme.tone(tile.f.tone || 0)
-                        font { family: Theme.sans; pixelSize: 24; weight: Font.DemiBold; features: { "tnum": 1 } }
+                        font { family: Theme.sans; pixelSize: Theme.t24; weight: Font.DemiBold; features: Theme.figures }
                     }
-                    Text { text: tile.f.unit || ""; color: Theme.mutedFg; anchors.baseline: val.baseline; font { family: Theme.sans; pixelSize: 12 } }
+                    Text { text: tile.f.unit || ""; color: Theme.mutedFg; anchors.baseline: val.baseline; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 }
-                Text { x: Theme.inset; y: 66; width: parent.width - 2 * Theme.inset; elide: Text.ElideRight; visible: !!tile.f.note; text: tile.f.note ? tile.f.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 11 } }
+                Text { x: Theme.inset; y: 66; width: parent.width - 2 * Theme.inset; elide: Text.ElideRight; visible: !!tile.f.note; text: tile.f.note ? tile.f.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 Spark { x: Theme.inset; y: parent.height - 36; width: parent.width - 2 * Theme.inset; height: 26; values: tile.f.hist || [] }
                 Rectangle { visible: tile.col < root.cols - 1 && tile.index < root.tiles.length - 1; anchors.right: parent.right; y: 12; width: 1; height: parent.height - 24; color: Theme.border }
                 Rectangle { visible: tile.row < Math.ceil(root.tiles.length / root.cols) - 1; anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 1; color: Theme.border }

@@ -43,7 +43,7 @@ fn no_screen_text_carries_leftover_wording() {
         }
     }
     // the words most cards now get from Rust (the part before each file's own tests: strings in tests describe cases, not cards)
-    for name in ["actuator", "baseline", "drive", "glance", "history", "kline", "maps", "reference", "selfcheck", "selftests", "writes"] {
+    for name in ["actuator", "baseline", "drive", "glance", "history", "kline", "maps", "perf", "reference", "selfcheck", "selftests", "writes"] {
         let src = source(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), &format!("{name}.rs"));
         for (n, line) in src.split("#[cfg(test)]").next().unwrap_or("").lines().enumerate() {
             if line.trim_start().starts_with("//") || !line.contains('"') { continue; }

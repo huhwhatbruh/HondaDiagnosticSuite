@@ -14,7 +14,7 @@ Column {
         visible: !!h.loading || !!h.empty
         width: parent.width; wrapMode: Text.WordWrap
         text: h.loading ? "Loading…" : (h.empty ? h.empty : "")
-        color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 }
+        color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 }
     }
 
     Column {
@@ -33,7 +33,7 @@ Column {
                         Chip { required property var modelData; text: modelData.vin; on: modelData.selected; onClicked: AppModel.historySelect(modelData.vin) }
                     }
                 }
-                Text { visible: !!h.error; x: Theme.inset; width: parent.width - 2 * Theme.inset; bottomPadding: 10; wrapMode: Text.WordWrap; text: h.error ? h.error : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: 12 } }
+                Text { visible: !!h.error; x: Theme.inset; width: parent.width - 2 * Theme.inset; bottomPadding: 10; wrapMode: Text.WordWrap; text: h.error ? h.error : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: Theme.t12 } }
             }
         }
 
@@ -46,13 +46,13 @@ Column {
                 model: h.trends ? h.trends : []
                 Rectangle {
                     required property var modelData
-                    width: (tiles.width - (tiles.cols - 1) * tiles.spacing) / tiles.cols; height: 110; gradient: Theme.cardFill; radius: Theme.rCard; border.color: Theme.edge; border.width: 1
-                    Text { x: Theme.inset; y: 10; text: modelData.name; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                    width: (tiles.width - (tiles.cols - 1) * tiles.spacing) / tiles.cols; height: 110; color: Theme.card; border.color: Theme.edge; border.width: 1
+                    Text { x: Theme.inset; y: 10; text: modelData.name; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                     Row { x: Theme.inset; y: 28; spacing: 6
-                        Text { id: tv; text: modelData.value; color: Theme.foreground; font { family: Theme.sans; pixelSize: 22; weight: Font.DemiBold; features: { "tnum": 1 } } }
-                        Text { text: modelData.unit; color: Theme.mutedFg; anchors.baseline: tv.baseline; font { family: Theme.sans; pixelSize: 12 } } }
+                        Text { id: tv; text: modelData.value; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t20; weight: Font.DemiBold; features: Theme.figures } }
+                        Text { text: modelData.unit; color: Theme.mutedFg; anchors.baseline: tv.baseline; font { family: Theme.sans; pixelSize: Theme.t12 } } }
                     Spark { x: Theme.inset; y: 64; width: parent.width - 2 * Theme.inset; height: 24; values: modelData.values }
-                    Text { x: Theme.inset; y: 90; width: parent.width - 2 * Theme.inset; elide: Text.ElideRight; text: modelData.note; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 11 } }
+                    Text { x: Theme.inset; y: 90; width: parent.width - 2 * Theme.inset; elide: Text.ElideRight; text: modelData.note; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 }
             }
         }
@@ -75,9 +75,9 @@ Column {
                     visible: !!h.open
                     x: Theme.inset; width: parent.width - 2 * Theme.inset; spacing: 4; topPadding: 12; bottomPadding: 12
                     Row { spacing: 10
-                        Text { text: h.open ? h.open.title : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: 14; weight: Font.DemiBold } }
+                        Text { text: h.open ? h.open.title : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
                         Button { visible: !!(h.open && h.open.folder); text: "Open folder"; onClicked: AppModel.openPath(h.open.folder) } }
-                    Text { width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.MarkdownText; text: h.open ? h.open.summary : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.MarkdownText; text: h.open ? h.open.summary : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
                 }
             }
         }
@@ -93,16 +93,16 @@ Column {
             width: parent.width; title: "Service record"; note: h.markers ? h.markers.count : ""
             Column {
                 width: parent.width
-                Text { visible: !!(h.markers && h.markers.empty); x: Theme.inset; topPadding: 10; bottomPadding: 10; text: h.markers && h.markers.empty ? h.markers.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+                Text { visible: !!(h.markers && h.markers.empty); x: Theme.inset; topPadding: 10; bottomPadding: 10; text: h.markers && h.markers.empty ? h.markers.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
                 Repeater {
                     model: h.markers ? h.markers.rows : []
                     Rectangle {
                         required property var modelData
                         width: parent.width; height: 34; color: "transparent"
-                        Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: modelData.when; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                        Text { x: 190; anchors.verticalCenter: parent.verticalCenter; text: modelData.kind; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold } }
-                        Text { x: 280; width: parent.width - 530; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.note; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
-                        Text { anchors { right: rm.left; rightMargin: 16; verticalCenter: parent.verticalCenter } text: modelData.miles; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                        Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: modelData.when; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                        Text { x: 190; anchors.verticalCenter: parent.verticalCenter; text: modelData.kind; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                        Text { x: 280; width: parent.width - 530; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.note; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                        Text { anchors { right: rm.left; rightMargin: 16; verticalCenter: parent.verticalCenter } text: modelData.miles; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                         Button { id: rm; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "Remove"; onClicked: AppModel.removeMarker(modelData.id) }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                     }
@@ -115,7 +115,7 @@ Column {
             width: parent.width; title: "Reference snapshots"; note: h.baselines ? h.baselines.count : ""
             Column {
                 width: parent.width
-                Text { visible: !!(h.baselines && h.baselines.empty); x: Theme.inset; topPadding: 10; bottomPadding: 10; text: h.baselines && h.baselines.empty ? h.baselines.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+                Text { visible: !!(h.baselines && h.baselines.empty); x: Theme.inset; topPadding: 10; bottomPadding: 10; text: h.baselines && h.baselines.empty ? h.baselines.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
                 Table {
                     visible: !!(h.baselines && h.baselines.rows.length > 0)
                     width: parent.width
@@ -131,7 +131,7 @@ Column {
             width: parent.width; title: "Write audit"; note: h.audit ? h.audit.count : ""
             Column {
                 width: parent.width
-                Text { visible: !!(h.audit && h.audit.empty); x: Theme.inset; width: parent.width - 2 * Theme.inset; topPadding: 10; bottomPadding: 10; wrapMode: Text.WordWrap; text: h.audit && h.audit.empty ? h.audit.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+                Text { visible: !!(h.audit && h.audit.empty); x: Theme.inset; width: parent.width - 2 * Theme.inset; topPadding: 10; bottomPadding: 10; wrapMode: Text.WordWrap; text: h.audit && h.audit.empty ? h.audit.empty : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
                 Table {
                     visible: !!(h.audit && h.audit.rows.length > 0)
                     width: parent.width
@@ -147,8 +147,8 @@ Column {
             width: parent.width; title: h.report ? h.report.title : ""; note: h.report ? h.report.subtitle : ""
             Row {
                 x: Theme.inset; topPadding: 10; bottomPadding: 10; spacing: 10
-                Text { text: h.report ? h.report.verdict_text : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold } }
-                Text { text: h.report ? h.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { text: h.report ? h.report.verdict_text : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                Text { text: h.report ? h.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 Button { visible: !!(h.report && h.report.path); text: "Open"; onClicked: AppModel.openPath(h.report.path) }
             }
         }
@@ -158,17 +158,17 @@ Column {
             width: parent.width; title: h.backup ? h.backup.title : ""; note: h.backup ? h.backup.subtitle : ""
             Column {
                 width: parent.width; spacing: 8; topPadding: 10; bottomPadding: 12
-                Text { x: Theme.inset; width: parent.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: h.backup ? h.backup.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { x: Theme.inset; width: parent.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: h.backup ? h.backup.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 Row { x: Theme.inset; spacing: 8
                     Button { text: "Back up and export"; onClicked: AppModel.exportData() } }
                 Repeater {
                     model: h.backup && h.backup.paths ? h.backup.paths : []
                     Row { required property var modelData; x: Theme.inset; spacing: 8
-                        Text { text: modelData.label + ":"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                        Text { text: modelData.path; color: Theme.foreground; font { family: Theme.mono; pixelSize: 11 } }
+                        Text { text: modelData.label + ":"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                        Text { text: modelData.path; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t12 } }
                         Button { text: "Open"; onClicked: AppModel.openPath(modelData.path) } }
                 }
-                Text { visible: !!(h.backup && h.backup.stats); x: Theme.inset; text: h.backup && h.backup.stats ? h.backup.stats : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { visible: !!(h.backup && h.backup.stats); x: Theme.inset; text: h.backup && h.backup.stats ? h.backup.stats : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             }
         }
     }

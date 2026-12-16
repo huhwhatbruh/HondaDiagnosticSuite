@@ -14,10 +14,9 @@ C.CheckBox {
     indicator: Rectangle {
         x: 0; y: root.wrap ? 2 : (root.height - height) / 2
         width: 16; height: 16
-        radius: 4
-        color: root.checked ? Theme.red : "transparent"
+        color: root.checked ? Theme.red : Theme.card
         Behavior on color { ColorAnimation { duration: Theme.fast } }
-        border.color: root.visualFocus ? Theme.focus : root.checked ? Theme.red : root.hovered ? Theme.mutedFg : Theme.outline
+        border.color: root.visualFocus ? Theme.focus : root.checked ? Theme.redPressed : Theme.outline
         border.width: root.visualFocus ? 2 : 1
         Glyph { anchors.centerIn: parent; width: 12; height: 12; visible: root.checked; kind: "check"; color: Theme.redText }
     }
@@ -27,7 +26,7 @@ C.CheckBox {
         wrapMode: root.wrap ? Text.WordWrap : Text.NoWrap
         verticalAlignment: Text.AlignVCenter
         color: Theme.foreground
-        font { family: Theme.sans; pixelSize: root.wrap ? 12 : 13 }
+        font { family: Theme.sans; pixelSize: Theme.t14 }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 }

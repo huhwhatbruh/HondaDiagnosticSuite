@@ -23,23 +23,23 @@ Item {
         Row {
             spacing: 10
             Caption { text: "Reference snapshot" }
-            Text { text: root.c.hint_connect ? root.c.hint_connect : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+            Text { text: root.c.hint_connect ? root.c.hint_connect : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         }
-        Text { visible: !!root.c.err; width: parent.width; wrapMode: Text.WordWrap; text: root.c.err ? root.c.err : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: 12 } }
+        Text { visible: !!root.c.err; width: parent.width; wrapMode: Text.WordWrap; text: root.c.err ? root.c.err : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: Theme.t12 } }
 
-        Text { visible: !root.snap; width: parent.width; wrapMode: Text.WordWrap; text: root.c.none_text ? root.c.none_text : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+        Text { visible: !root.snap; width: parent.width; wrapMode: Text.WordWrap; text: root.c.none_text ? root.c.none_text : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
 
         Column {
             visible: !!root.snap
             width: parent.width; spacing: 4
             Row {
                 spacing: 10
-                Text { text: root.snap ? "Saved " + root.when(root.snap.created) : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: 14; weight: Font.DemiBold } }
-                Text { visible: !!(root.snap && root.snap.label); text: root.snap ? "“" + root.snap.label + "”" : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
-                Text { text: root.snap ? root.snap.counts : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { text: root.snap ? "Saved " + root.when(root.snap.created) : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                Text { visible: !!(root.snap && root.snap.label); text: root.snap ? "“" + root.snap.label + "”" : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                Text { text: root.snap ? root.snap.counts : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             }
-            Text { visible: !!(root.snap && root.snap.tampered); width: parent.width; wrapMode: Text.WordWrap; text: root.snap ? root.snap.tampered_text : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: 12 } }
-            Text { visible: !!(root.snap && root.snap.no_change); text: root.snap ? root.snap.no_change_text : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+            Text { visible: !!(root.snap && root.snap.tampered); width: parent.width; wrapMode: Text.WordWrap; text: root.snap ? root.snap.tampered_text : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: Theme.t12 } }
+            Text { visible: !!(root.snap && root.snap.no_change); text: root.snap ? root.snap.no_change_text : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
             Flow {
                 width: parent.width; spacing: 8
                 Repeater {
@@ -49,12 +49,12 @@ Item {
                         required property var modelData
                         spacing: 8
                         Text {
-                            text: modelData.text; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: 13 }
+                            text: modelData.text; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: Theme.t14 }
                             HoverHandler { id: dh }
                             ToolTip.visible: dh.hovered && modelData.tip !== ""
                             ToolTip.text: modelData.tip
                         }
-                        Text { visible: index < root.snap.diff.length - 1; text: "·"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 } }
+                        Text { visible: index < root.snap.diff.length - 1; text: "·"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
                     }
                 }
             }
@@ -70,8 +70,8 @@ Item {
         Row {
             visible: !!root.c.report
             spacing: 10
-            Text { text: root.c.report ? root.c.report.text : ""; color: root.c.report ? root.toneColor(root.c.report.tone) : Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-            Text { text: root.c.report ? root.c.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+            Text { text: root.c.report ? root.c.report.text : ""; color: root.c.report ? root.toneColor(root.c.report.tone) : Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+            Text { text: root.c.report ? root.c.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             Button { visible: !!(root.c.report && root.c.report.path); text: "Open"; onClicked: AppModel.openPath(root.c.report.path) }
         }
     }

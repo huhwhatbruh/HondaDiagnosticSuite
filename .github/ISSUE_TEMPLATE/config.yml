@@ -6,3 +6,6 @@ contact_links:
   - name: FAQ
     url: https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ
     about: Does it need Windows, what can it write, which cars, which adapters.
+  - name: Questions and ideas
+    url: https://github.com/huhwhatbruh/HondaDiagnosticSuite/discussions
+    about: Ask a question or share a result in Discussions instead of opening an issue.

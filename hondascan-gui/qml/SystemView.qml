@@ -28,18 +28,17 @@ Column {
 
     Rectangle {
         width: parent.width; height: 64
-        gradient: Theme.cardFill
-        radius: Theme.rCard; border.color: Theme.edge; border.width: 1
+        color: Theme.card; border.color: Theme.edge; border.width: 1
         Column {
             x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-            Text { text: root.ecu ? root.ecu.name : "System"; color: Theme.foreground; font { family: Theme.sans; pixelSize: 18; weight: Font.DemiBold } }
-            Text { text: root.ecu ? root.ecu.blurb : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+            Text { text: root.ecu ? root.ecu.name : "System"; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t18; weight: Font.DemiBold } }
+            Text { text: root.ecu ? root.ecu.blurb : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         }
         Text {
             anchors { right: parent.right; rightMargin: Theme.inset; verticalCenter: parent.verticalCenter }
             text: root.ecu ? root.ecu.system_type + " · address 0x" + root.ecu.address.toString(16).toUpperCase() : ""
             color: Theme.mutedFg
-            font { family: Theme.mono; pixelSize: 12 }
+            font { family: Theme.mono; pixelSize: Theme.t12 }
         }
     }
 
@@ -51,7 +50,6 @@ Column {
         Rectangle {
             y: tabs.height / 2
             width: parent.width; height: parent.height - y
-            radius: Theme.rCard
             color: "transparent"
             border { color: Theme.edge; width: 1 }
         }
@@ -80,7 +78,7 @@ Column {
                         visible: !root.d || (!root.d.loading && !root.d.dtcs)
                         text: root.d && root.d.error ? "Could not read: " + root.d.error : "Codes not read yet. Press Read codes."
                         color: root.d && root.d.error ? Theme.fault : Theme.mutedFg
-                        font { family: Theme.sans; pixelSize: 12 }
+                        font { family: Theme.sans; pixelSize: Theme.t12 }
                     }
                     Repeater {
                         model: root.d && root.d.dtcs ? root.d.dtcs : []
@@ -90,10 +88,10 @@ Column {
                             width: pane.width - 2
                             height: 40 + desc.implicitHeight
                             color: "transparent"
-                            Rectangle { x: Theme.inset + 1; y: 17; width: 6; height: 6; radius: 3; color: modelData.kind === "confirmed" ? Theme.fault : Theme.warn }
-                            Text { x: Theme.inset + 18; y: 8; text: modelData.full; color: Theme.foreground; font { family: Theme.mono; pixelSize: 13; weight: Font.DemiBold } }
-                            Text { x: Theme.inset + 18 + 110; y: 9; text: modelData.kind; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                            Text { id: desc; x: Theme.inset + 18; y: 30; width: parent.width - 2 * Theme.inset - 18; text: modelData.text; color: Theme.mutedFg; wrapMode: Text.WordWrap; font { family: Theme.sans; pixelSize: 13 } }
+                            StatusMark { x: Theme.inset; y: 15; size: 9; state: modelData.kind === "confirmed" ? "fault" : "warn" }
+                            Text { x: Theme.inset + 18; y: 8; text: modelData.full; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                            Text { x: Theme.inset + 18 + 110; y: 9; text: modelData.kind; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                            Text { id: desc; x: Theme.inset + 18; y: 30; width: parent.width - 2 * Theme.inset - 18; text: modelData.text; color: Theme.mutedFg; wrapMode: Text.WordWrap; font { family: Theme.sans; pixelSize: Theme.t14 } }
                             Rectangle { visible: index < root.d.dtcs.length - 1; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                         }
                     }
@@ -102,7 +100,7 @@ Column {
                         x: Theme.inset; topPadding: 12; bottomPadding: 12
                         text: "No stored or pending codes."
                         color: Theme.mutedFg
-                        font { family: Theme.sans; pixelSize: 12 }
+                        font { family: Theme.sans; pixelSize: Theme.t12 }
                     }
                 }
             }
@@ -115,8 +113,8 @@ Column {
                 title: "Self-tests"
                 Column {
                     width: parent.width; topPadding: 8; bottomPadding: 10; spacing: 4
-                    Text { x: Theme.inset; text: selftests.st ? selftests.st.headline : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
-                    Text { x: Theme.inset; width: parent.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: selftests.st ? selftests.st.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                    Text { x: Theme.inset; text: selftests.st ? selftests.st.headline : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                    Text { x: Theme.inset; width: parent.width - 2 * Theme.inset; wrapMode: Text.WordWrap; text: selftests.st ? selftests.st.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                     Repeater {
                         model: selftests.st ? selftests.st.lists : []
                         Column {
@@ -129,8 +127,8 @@ Column {
                                 Row {
                                     required property var modelData
                                     spacing: 12
-                                    Text { text: modelData.code; color: list.modelData.passed ? Theme.ok : Theme.mutedFg; font { family: Theme.mono; pixelSize: 12 } }
-                                    Text { text: modelData.text; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
+                                    Text { text: modelData.code; color: list.modelData.passed ? Theme.ok : Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
+                                    Text { text: modelData.text; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
                                 }
                             }
                         }

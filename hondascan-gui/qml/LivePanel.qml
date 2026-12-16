@@ -21,8 +21,7 @@ Column {
         visible: root.pins.length > 0
         width: parent.width
         height: Math.ceil(root.pins.length / cols) * rowH + 16
-        gradient: Theme.cardFill
-        radius: Theme.rCard
+        color: Theme.card
         border.color: Theme.edge
         border.width: 1
         readonly property int cols: Math.max(1, Math.min(root.pins.length, Math.floor(width / 200)))
@@ -51,7 +50,7 @@ Column {
                 Tappable {   // 24 x 24, above the HIG's 20-point floor for a macOS control; quiet until the gauge is pointed at
                     id: unpin
                     x: g.x + g.width - width / 2; y: g.y
-                    width: 24; height: 24; radius: 12
+                    width: 24; height: 24
                     text: "Unpin " + modelData.name
                     hint: "Unpin"
                     opacity: cellHover.hovered || unpin.visualFocus ? 1 : 0.35
@@ -79,7 +78,7 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             text: root.sv.polled + " group" + (root.sv.polled === 1 ? "" : "s") + " · " + (root.lv.ms || 0) + " ms per update"
             color: Theme.mutedFg
-            font { family: Theme.sans; pixelSize: 12 }
+            font { family: Theme.sans; pixelSize: Theme.t12 }
         }
     }
 
@@ -92,21 +91,20 @@ Column {
 
             Rectangle {
                 width: parent.width; height: 32
-                radius: Theme.rRow
                 color: ghover.hovered ? Theme.secondary : Theme.muted
                 Glyph { x: 12; anchors.verticalCenter: parent.verticalCenter; kind: group.modelData.open ? "down" : "right"; color: Theme.mutedFg }
                 Row {
                     x: 30; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    Text { text: "Data group"; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold } }
-                    Text { text: group.modelData.hex; color: Theme.foreground; font { family: Theme.mono; pixelSize: 13; weight: Font.DemiBold } }
-                    Text { text: group.modelData.count + (group.modelData.count === 1 ? " signal" : " signals"); color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                    Text { text: "Data group"; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                    Text { text: group.modelData.hex; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                    Text { text: group.modelData.count + (group.modelData.count === 1 ? " signal" : " signals"); color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 }
                 Text {
                     visible: !!(root.lv.err && root.lv.err[group.modelData.did])
                     anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                     text: (root.lv.err && root.lv.err[group.modelData.did]) || ""
                     color: Theme.fault
-                    font { family: Theme.sans; pixelSize: 12 }
+                    font { family: Theme.sans; pixelSize: Theme.t12 }
                 }
                 Tappable {
                     id: ghover
@@ -127,12 +125,12 @@ Column {
                     Column {
                         x: Theme.inset; anchors.verticalCenter: parent.verticalCenter
                         width: spark.x - Theme.inset - 12
-                        Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
+                        Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
                         Text {
                             visible: !!row.f.note
                             text: row.f.note ? row.f.note : ""
                             color: Theme.mutedFg
-                            font { family: Theme.sans; pixelSize: 11 }
+                            font { family: Theme.sans; pixelSize: Theme.t12 }
                         }
                     }
                     // the trace sits against the value it draws; the values line up on the right in one column
@@ -147,14 +145,14 @@ Column {
                         anchors { right: reading.right; rightMargin: 54; verticalCenter: parent.verticalCenter }
                         text: row.f.text || ""
                         color: row.f.state === "on" ? Theme.ok : row.f.state === "off" ? Theme.mutedFg : Theme.tone(row.f.tone || 0)
-                        font { family: Theme.mono; pixelSize: 14; weight: Font.DemiBold }
+                        font { family: Theme.mono; pixelSize: Theme.t14; weight: Font.DemiBold }
                     }
                     Text {
                         anchors { left: figure.right; leftMargin: 6; baseline: figure.baseline }
                         width: 48; elide: Text.ElideRight
                         text: row.f.unit || ""
                         color: Theme.mutedFg
-                        font { family: Theme.sans; pixelSize: 12 }
+                        font { family: Theme.sans; pixelSize: Theme.t12 }
                     }
                     Tappable {
                         id: pin
@@ -170,7 +168,7 @@ Column {
                             anchors.verticalCenterOffset: pin.down ? 1 : 0
                             text: "Pin"
                             color: Theme.foreground
-                            font { family: Theme.sans; pixelSize: 12 }
+                            font { family: Theme.sans; pixelSize: Theme.t12 }
                         }
                     }
                     HoverHandler { id: rhover }

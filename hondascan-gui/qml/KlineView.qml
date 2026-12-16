@@ -14,7 +14,7 @@ Item {
         x: Theme.inset; width: parent.width - 2 * Theme.inset; topPadding: 12; bottomPadding: 12
         wrapMode: Text.WordWrap
         color: Theme.mutedFg
-        font { family: Theme.sans; pixelSize: 12 }
+        font { family: Theme.sans; pixelSize: Theme.t12 }
     }
 
     Column {
@@ -42,10 +42,10 @@ Item {
                         readonly property bool chosen: root.open !== null && root.open.address === modelData.address && root.open.system === modelData.system
                         width: parent.width; height: 34
                         color: chosen ? Theme.accent : tap.hovered ? Theme.muted : "transparent"
-                        Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
-                        Text { anchors { right: parent.right; rightMargin: Theme.inset; verticalCenter: parent.verticalCenter } text: modelData.system; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 12 } }
+                        Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                        Text { anchors { right: parent.right; rightMargin: Theme.inset; verticalCenter: parent.verticalCenter } text: modelData.system; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
-                        Tappable { id: tap; anchors.fill: parent; radius: 0; enabled: !root.busy; text: modelData.label; onClicked: AppModel.klineOpen(modelData.address, modelData.system) }
+                        Tappable { id: tap; anchors.fill: parent; enabled: !root.busy; text: modelData.label; onClicked: AppModel.klineOpen(modelData.address, modelData.system) }
                     }
                 }
             }
@@ -83,9 +83,9 @@ Item {
                 width: parent.width
                 Repeater {
                     model: root.kl.obd ? root.kl.obd.lights : []
-                    Text { required property string modelData; x: Theme.inset; height: 34; verticalAlignment: Text.AlignVCenter; text: modelData; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
+                    Text { required property string modelData; x: Theme.inset; height: 34; verticalAlignment: Text.AlignVCenter; text: modelData; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
                 }
-                Text { visible: root.kl.obd && root.kl.obd.vin !== ""; x: Theme.inset; height: 34; verticalAlignment: Text.AlignVCenter; text: root.kl.obd ? "VIN " + root.kl.obd.vin : ""; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 13 } }
+                Text { visible: root.kl.obd && root.kl.obd.vin !== ""; x: Theme.inset; height: 34; verticalAlignment: Text.AlignVCenter; text: root.kl.obd ? "VIN " + root.kl.obd.vin : ""; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t14 } }
                 Note { visible: root.kl.obd && root.kl.obd.lights.length === 0 && !root.busy; text: "No ECU answered. Check that the ignition is ON and the adapter is on the car’s diagnostic port." }
             }
         }

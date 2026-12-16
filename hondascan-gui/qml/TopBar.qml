@@ -7,9 +7,7 @@ Rectangle {
     id: root
     color: Theme.panel
     implicitHeight: 48
-    // the window is drawn by the app (rounded, with its own lights at the right end): empty space drags it, double click zooms it
-    property real corner: 8
-    topLeftRadius: corner; topRightRadius: corner
+    // the window is drawn by the app (square, with its own controls at the right end): empty space drags it, double click zooms it
     signal closeRequested
     signal minimizeRequested
     signal zoomRequested
@@ -54,17 +52,17 @@ Rectangle {
         spacing: 10
 
         Tappable {   // show / hide the sidebar (Ctrl+B): the HIG asks that people can hide it
-            width: 28; height: 28; radius: Theme.rControl
+            width: 32; height: 32
             text: root.sidebarShown ? "Hide sidebar" : "Show sidebar"
             hint: text + "  Ctrl+B"
             onClicked: root.sidebarToggled()
             anchors.verticalCenter: parent.verticalCenter
             Rectangle {   // a window with its sidebar: an outline and a rule a third of the way across
                 anchors.centerIn: parent
-                width: 16; height: 12; radius: 3
+                width: 16; height: 12
                 color: "transparent"
                 border { width: 1.5; color: parent.hovered ? Theme.foreground : Theme.mutedFg }
-                Rectangle { x: 5; y: 0; width: 1.5; height: parent.height; color: parent.border.color }
+                Rectangle { x: 5; y: 0; width: 1.5; height: parent.height; color: parent.border.color; visible: root.sidebarShown }
             }
         }
 
@@ -80,22 +78,26 @@ Rectangle {
             onModelChanged: currentIndex = Qt.binding(() => root.choice)
             onActivated:i => { root.choice = i; root.picked = root.list[i].spec }
             hoverEnabled: true
-            background: ControlFace { enabled: combo.enabled; hovered: combo.hovered; down: combo.pressed || combo.popup.visible; focusRing: combo.visualFocus }
+            background: ControlFace { id: comboFace; enabled: combo.enabled; hovered: combo.hovered; down: combo.pressed || combo.popup.visible; focusRing: combo.visualFocus }
             contentItem: Text {
                 leftPadding: 12
+                rightPadding: 32
                 text: combo.displayText
-                color: Theme.foreground
-                font { family: Theme.sans; pixelSize: 13 }
+                color: comboFace.inverted ? Theme.background : Theme.foreground
+                font { family: Theme.sans; pixelSize: Theme.t14 }
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
             }
-            indicator: Glyph { x: combo.width - width - 12; anchors.verticalCenter: parent.verticalCenter; kind: "down"; color: Theme.mutedFg }
+            indicator: Glyph { x: combo.width - width - 12; anchors.verticalCenter: parent.verticalCenter; kind: "down"; color: comboFace.inverted ? Theme.background : Theme.mutedFg }
             delegate: ItemDelegate {
                 width: combo.width
-                height: 30
+                height: 36
                 highlighted: combo.highlightedIndex === index
-                contentItem: Text { text: modelData.label; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } verticalAlignment: Text.AlignVCenter; leftPadding: 4 }
-                background: Rectangle { color: parent.highlighted ? Theme.hover : Theme.popover }
+                contentItem: Text { text: modelData.label; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } verticalAlignment: Text.AlignVCenter; leftPadding: 4 }
+                background: Rectangle {
+                    color: parent.highlighted ? Theme.hover : Theme.popover
+                    Rectangle { width: 3; height: parent.height; color: Theme.red; visible: combo.currentIndex === index }
+                }
             }
             popup: Popup {
                 onAboutToShow: AppModel.refreshAdapters()   // an adapter plugged in since the last look is listed
@@ -104,7 +106,7 @@ Rectangle {
                 implicitHeight: Math.min(contentItem.implicitHeight, 360)
                 padding: 0
                 contentItem: ListView { clip: true; implicitHeight: contentHeight; model: combo.popup.visible ? combo.delegateModel : null; currentIndex: combo.highlightedIndex }
-                background: Rectangle { radius: Theme.rControl; color: Theme.popover; border.color: Theme.outline; border.width: 1 }
+                background: Rectangle { color: Theme.popover; border.color: Theme.outline; border.width: 1 }
             }
         }
 
@@ -113,7 +115,7 @@ Rectangle {
             width: 260
             text: root.custom
             onTextEdited: { root.custom = text; root.picked = "custom" }
-            font { family: Theme.mono; pixelSize: 12 }
+            font { family: Theme.mono; pixelSize: Theme.t12 }
         }
 
         Button {
@@ -134,57 +136,58 @@ Rectangle {
         id: status
         anchors { right: lights.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
         spacing: 14
-        Rectangle {   // a simulated car is on the other end: nothing shown or recorded is the person's car
+        Rectangle {   // a simulated car is on the other end: nothing shown or recorded is the person's car (an amber band, a diamond, words)
             visible: AppModel.link > 0 && (AppModel.adapter === "sim" || AppModel.adapter.indexOf("sim:") === 0)
             anchors.verticalCenter: parent.verticalCenter
-            width: simLabel.implicitWidth + 20; height: 22; radius: Theme.rControl
-            color: Theme.warn
+            width: simRow.implicitWidth + 20; height: 24
+            color: Theme.warnFill
             Accessible.role: Accessible.StaticText
             Accessible.name: "Simulated car: the readings are made up"
-            Text { id: simLabel; anchors.centerIn: parent; text: "SIMULATED CAR"; color: "#000000"; font { family: Theme.sans; pixelSize: 11; bold: true; letterSpacing: 0.6 } }
+            Row {
+                id: simRow
+                anchors.centerIn: parent
+                spacing: 6
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; rotation: 45; color: Theme.onWarn }
+                Text { text: "SIMULATED CAR"; color: Theme.onWarn; font { family: Theme.mono; pixelSize: Theme.t12; weight: Font.DemiBold; letterSpacing: 0.8 } }
+            }
         }
         Text {
             visible: AppModel.vin !== ""
             anchors.verticalCenter: parent.verticalCenter
             text: AppModel.vin
             color: Theme.mutedFg
-            font { family: Theme.mono; pixelSize: 12 }
+            font { family: Theme.mono; pixelSize: Theme.t12; features: Theme.figures }
         }
-        Row {
+        StatusMark {   // the link: a solid square connected, a circle while connecting (a step in progress), hollow when not
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
-            Rectangle {
-                width: 8; height: 8; radius: 4
-                anchors.verticalCenter: parent.verticalCenter
-                color: root.connected ? Theme.ok : AppModel.link === 1 ? Theme.warn : Theme.mutedFg
-            }
-            Text {
-                text: root.connected ? "Connected" : AppModel.link === 1 ? "Connecting" : "Not connected"
-                color: Theme.mutedFg
-                font { family: Theme.sans; pixelSize: 12 }
-            }
+            state: root.connected ? "ok" : AppModel.link === 1 ? "link" : "off"
+            label: root.connected ? "Connected" : AppModel.link === 1 ? "Connecting" : "Not connected"
+            size: 9
         }
     }
-    // close, minimise and zoom as a Mac window has them: three round lights at the right end, their glyphs shown while the pointer is over the group
+    // minimise, zoom and close: three square cells at the right end, full height of the bar; close turns fault red under the pointer
     Row {
         id: lights
-        anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: 1 }
         spacing: 0
-        HoverHandler { id: group }
         Repeater {
-            model: [ { color: Theme.lightZoom, glyph: "+", name: "Zoom window", sig: 2 }, { color: Theme.lightMinimise, glyph: "−", name: "Minimise window", sig: 1 }, { color: Theme.lightClose, glyph: "×", name: "Close window", sig: 0 } ]
-            Tappable {   // the light is 13 points; its hit area is 20 x 20, the HIG's smallest macOS control
+            model: [ { kind: "min", name: "Minimise window", sig: 1 }, { kind: "zoom", name: "Zoom window", sig: 2 }, { kind: "close", name: "Close window", sig: 0 } ]
+            Tappable {
+                id: wc
                 required property var modelData
-                width: 20; height: 20; radius: 10
+                width: 44; height: parent.height
                 text: modelData.name
                 hint: modelData.name
                 onClicked: modelData.sig === 0 ? root.closeRequested() : modelData.sig === 1 ? root.minimizeRequested() : root.zoomRequested()
+                readonly property color ink: hovered && modelData.kind === "close" ? Theme.onFill : hovered ? Theme.foreground : Theme.mutedFg
                 Rectangle {
-                    anchors.centerIn: parent
-                    width: 13; height: 13; radius: 6.5
-                    color: root.Window.window && !root.Window.window.active && !group.hovered ? Theme.secondary : modelData.color
-                    Text { anchors.centerIn: parent; visible: group.hovered; text: modelData.glyph; color: Theme.lightGlyph; font { family: Theme.sans; pixelSize: 11; weight: Font.Bold } }
+                    anchors.fill: parent
+                    color: wc.down ? Theme.foreground : wc.hovered ? (wc.modelData.kind === "close" ? Theme.faultFill : Theme.hover) : "transparent"
+                    Behavior on color { enabled: !wc.down; ColorAnimation { duration: Theme.fast } }
                 }
+                Rectangle { visible: wc.modelData.kind === "min"; anchors.centerIn: parent; width: 10; height: 1.5; color: wc.down ? Theme.background : wc.ink }
+                Rectangle { visible: wc.modelData.kind === "zoom"; anchors.centerIn: parent; width: 10; height: 10; color: "transparent"; border { width: 1.5; color: wc.down ? Theme.background : wc.ink } }
+                Glyph { visible: wc.modelData.kind === "close"; anchors.centerIn: parent; width: 12; height: 12; kind: "cross"; color: wc.down ? Theme.background : wc.ink }
             }
         }
     }

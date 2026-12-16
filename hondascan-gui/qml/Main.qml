@@ -9,15 +9,15 @@ Window {
     minimumWidth: 960
     minimumHeight: 600
     visible: true
-    color: "transparent"
+    color: Theme.background   // the ground is the window's own clear colour: square, opaque, one pass
     flags: Qt.Window | Qt.FramelessWindowHint
     title: "Hondascan"
-    readonly property real corner: visibility === Window.Maximized || visibility === Window.FullScreen ? 0 : 8
 
     property bool sidebarShown: true
-    property string view: "overview"   // "overview", "history" or a system key
+    property string view: "overview"   // "overview", "history", "perf" or a system key
     onViewChanged: {
         if (view === "history") AppModel.historyOpen()
+        AppModel.perfOpen(view === "perf")
         swap.restart()
     }
     // the app's own fonts (build.rs embeds them), so it looks the same on a machine that has none of them
@@ -27,7 +27,7 @@ Window {
     FontLoader { source: "qrc:/assets/fonts/NotoSansMono-Medium.ttf" }
     FontLoader { source: "qrc:/assets/fonts/BarlowSemiCondensed-SemiBold.ttf" }
 
-    Component.onCompleted: { Theme.backdrop = app; AppModel.start() }
+    Component.onCompleted: AppModel.start()
     Timer { id: keyOn; interval: 2500; onTriggered: Theme.ignition = false }
     Connections {
         target: AppModel
@@ -42,18 +42,18 @@ Window {
         function onEcusChanged() {
             const [hint, tab] = AppModel.openHint().split("/")   // "PGM-FI" or "PGM-FI/codes": a system, and which tab
             const e = hint === "" ? undefined : JSON.parse(AppModel.ecus).find(x => x.system_type === hint)
-            if (hint === "history") win.view = "history"
+            if (hint === "history" || hint === "perf") win.view = hint
             else if (hint === "read-codes" && !readDialog.opened) readDialog.open()
             else if (e && win.view !== e.key) { win.view = e.key; if (tab) system.tab = tab }
         }
     }
 
-    Item {   // everything but the dialogs and notices: what a dialog blurs behind it (Sheet)
+    Item {   // everything but the dialogs and notices
         id: app
         anchors.fill: parent
-        Rectangle { anchors.fill: parent; color: Theme.background; radius: win.corner }
+        Rectangle { anchors.fill: parent; color: Theme.background }   // the window's colour too, but a grab of the window needs it drawn
         TopBar {
-            id: top; width: parent.width; height: 48; corner: win.corner
+            id: top; width: parent.width; height: 48
             onCloseRequested: win.close()
             onMinimizeRequested: win.showMinimized()
             onZoomRequested: win.visibility === Window.Maximized ? win.showNormal() : win.showMaximized()
@@ -70,9 +70,8 @@ Window {
             width: win.sidebarShown ? 240 : 0; height: parent.height - y
             visible: width > 0
             clip: true
-            Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: !Theme.reduceMotion; SpringAnimation { spring: Theme.panelSpring; damping: Theme.panelDamping; mass: 1; epsilon: 0.25 } }
             selected: win.view
-            corner: win.corner
             onPick: key => win.view = key
         }
 
@@ -86,17 +85,18 @@ Window {
             boundsBehavior: Flickable.StopAtBounds
             interactive: AppModel.shotPath() === ""   // a screenshot run ignores stray input
 
-            // a new screen settles in: a short fade and a rise of a few points
+            // a new screen settles in: a short fade and a rise of 8 px on a critically damped spring (no overshoot, so the words
+            // are read once); with reduce motion, the fade alone
             ParallelAnimation {
                 id: swap
                 NumberAnimation { target: content; property: "opacity"; from: 0; to: 1; duration: Theme.normal; easing.type: Easing.OutCubic }
-                NumberAnimation { target: content; property: "y"; from: 28; to: 16; duration: Theme.normal; easing.type: Easing.OutCubic }
+                SpringAnimation { target: content; property: "y"; from: Theme.reduceMotion ? 16 : 24; to: 16; spring: Theme.panelSpring; damping: Theme.panelDamping; mass: 1; epsilon: 0.25 }
             }
             Item {
                 id: content
                 x: 16; y: 16
                 width: page.width - 32
-                height: win.view === "overview" ? overview.implicitHeight : win.view === "history" ? history.implicitHeight : system.implicitHeight
+                height: win.view === "overview" ? overview.implicitHeight : win.view === "history" ? history.implicitHeight : win.view === "perf" ? perf.implicitHeight : system.implicitHeight
 
                 Overview {
                     id: overview
@@ -106,9 +106,10 @@ Window {
                     onReadRequested: readDialog.open()
                 }
                 HistoryView { id: history; visible: win.view === "history"; width: parent.width }
+                PerfView { id: perf; visible: win.view === "perf"; width: parent.width }
                 SystemView {
                     id: system
-                    visible: win.view !== "overview" && win.view !== "history"
+                    visible: win.view !== "overview" && win.view !== "history" && win.view !== "perf"
                     width: parent.width
                     key: win.view
                 }

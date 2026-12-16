@@ -22,13 +22,13 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Let’s look at your car"
             color: Theme.foreground
-            font { family: Theme.sans; pixelSize: 22; weight: Font.DemiBold }
+            font { family: Theme.sans; pixelSize: Theme.t20; weight: Font.DemiBold }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Honda diagnostics: every system, its trouble codes and all live data."
             color: Theme.mutedFg
-            font { family: Theme.sans; pixelSize: 13 }
+            font { family: Theme.sans; pixelSize: Theme.t14 }
         }
         Item { width: 1; height: 8 }
         Row {
@@ -48,8 +48,7 @@ Item {
                     readonly property real need: card.implicitHeight + 28
                     width: (col.width - 24) / 3
                     height: stepsRow.tall
-                    gradient: Theme.cardFill
-                    radius: Theme.rCard
+                    color: Theme.card
                     border.color: Theme.edge
                     border.width: 1
                     Column {
@@ -59,10 +58,10 @@ Item {
                         spacing: 6
                         Row {
                             spacing: 8
-                            Text { text: "0" + (index + 1); color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 12 } }
-                            Text { text: modelData.t; color: Theme.foreground; font { family: Theme.sans; pixelSize: 14; weight: Font.DemiBold } }
+                            Text { text: "0" + (index + 1); color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
+                            Text { text: modelData.t; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
                         }
-                        Text { width: parent.width; text: modelData.d; color: Theme.mutedFg; wrapMode: Text.WordWrap; font { family: Theme.sans; pixelSize: 12 } }
+                        Text { width: parent.width; text: modelData.d; color: Theme.mutedFg; wrapMode: Text.WordWrap; font { family: Theme.sans; pixelSize: Theme.t12 } }
                     }
                 }
             }

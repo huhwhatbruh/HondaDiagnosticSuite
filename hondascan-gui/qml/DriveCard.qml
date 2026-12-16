@@ -20,7 +20,7 @@ Panel {
             x: Theme.inset; anchors.verticalCenter: parent.verticalCenter
             text: root.d.message ? root.d.message : ""
             color: Theme.mutedFg
-            font { family: Theme.sans; pixelSize: 13 }
+            font { family: Theme.sans; pixelSize: Theme.t14 }
         }
         Repeater {
             model: root.stats
@@ -33,11 +33,11 @@ Panel {
                 x: (index % root.cols) * cw
                 y: Math.floor(index / root.cols) * 66
                 width: cw; height: 66
-                Text { x: Theme.inset; y: 12; width: parent.width - Theme.inset - 8; elide: Text.ElideRight; text: modelData.label; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+                Text { x: Theme.inset; y: 12; width: parent.width - Theme.inset - 8; elide: Text.ElideRight; text: modelData.label; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 Row {
                     x: Theme.inset; y: 30; spacing: 6
-                    Text { id: val; text: modelData.text; color: Theme.foreground; font { family: Theme.sans; pixelSize: 21; weight: Font.DemiBold; features: { "tnum": 1 } } }
-                    Text { text: modelData.unit; color: Theme.mutedFg; anchors.baseline: val.baseline; font { family: Theme.sans; pixelSize: 12 } }
+                    Text { id: val; text: modelData.text; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t20; weight: Font.DemiBold; features: Theme.figures } }
+                    Text { text: modelData.unit; color: Theme.mutedFg; anchors.baseline: val.baseline; font { family: Theme.sans; pixelSize: Theme.t12 } }
                 }
                 Rectangle { visible: !lastCol; anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
                 Rectangle { visible: !lastRow; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }

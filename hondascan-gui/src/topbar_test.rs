@@ -2,9 +2,6 @@
 //! `refreshAdapters` answers as the app's does (later, and only a changed list is announced). It is QML behaviour, which no Rust
 //! test sees: a list replaced under a ComboBox puts it back on its first row while the Connect button keeps the old choice.
 //! Needs the `qmltestrunner` of the Qt the app is built with (`qmake -query QT_INSTALL_BINS`) and its QtTest module.
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const APP_MODEL: &str = r#"
 pragma Singleton
@@ -17,6 +14,8 @@ QtObject {
     property string adapters: "[]"
     property string lastAdapter: ""
     property string kline: "{}"
+    property string theme: ""
+    property bool reduceMotion: false
     property string plugged: "[]"   // what the next look at the ports finds
     function refreshAdapters() { Qt.callLater(() => { adapters = plugged }) }
 }
@@ -132,41 +131,7 @@ Item {
 }
 "#;
 
-/// Where the build's Qt keeps its tools.
-fn qt_runner() -> PathBuf {
-    let qmakes = std::env::var("QMAKE").ok().into_iter().chain(["qmake6".to_string(), "qmake".to_string()]);
-    for qmake in qmakes {
-        let Ok(out) = Command::new(&qmake).args(["-query", "QT_INSTALL_BINS"]).output() else { continue };
-        let runner = Path::new(String::from_utf8_lossy(&out.stdout).trim()).join(if cfg!(windows) { "qmltestrunner.exe" } else { "qmltestrunner" });
-        if out.status.success() && runner.is_file() {
-            return runner;
-        }
-    }
-    panic!("no qmltestrunner beside Qt's tools (set QMAKE to the qmake of the Qt the app is built with)");
-}
-
 #[test]
 fn the_adapter_list_looks_again_when_opened_and_keeps_the_choice() {
-    let dir = std::env::temp_dir().join(format!("hondascan-gui-{}-topbar", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    let module = dir.join("com/hondascan/app");
-    fs::create_dir_all(&module).unwrap();
-    let mut qmldir = "module com.hondascan.app\nsingleton AppModel 1.0 AppModel.qml\n".to_string();
-    for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/qml")).unwrap() {
-        let path = entry.unwrap().path();
-        let file = path.file_name().unwrap().to_string_lossy().into_owned();
-        let Some(name) = file.strip_suffix(".qml") else { continue };
-        fs::copy(&path, module.join(&file)).unwrap();
-        qmldir += &format!("{}{name} 1.0 {file}\n", if name == "Theme" { "singleton " } else { "" });
-    }
-    fs::write(module.join("qmldir"), qmldir).unwrap();
-    fs::write(module.join("AppModel.qml"), APP_MODEL).unwrap();
-    let cases = dir.join("tst_adapter_list.qml");
-    fs::write(&cases, CASES).unwrap();
-    let out = Command::new(qt_runner())
-        .arg("-import").arg(&dir).arg("-input").arg(&cases).args(["-o", "-,txt"])
-        .env("QT_QPA_PLATFORM", "offscreen").env("QT_FORCE_STDERR_LOGGING", "1").env("QML_DISABLE_DISK_CACHE", "1")
-        .output().expect("qmltestrunner starts");
-    let _ = fs::remove_dir_all(&dir);
-    assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    crate::qmltest::run("topbar", APP_MODEL, CASES);
 }

@@ -14,6 +14,16 @@ pub struct Settings {
     pub self_check_at: f64,
     /// Whether that check found everything in order (backend version, settings folder writable).
     pub self_check_ok: bool,
+    /// The look: "night" (dark ground), "day" (light ground) or "auto" (the desktop's setting); "" (never chosen) is Night.
+    pub theme: String,
+    /// Slides, scales and sweeps become short fades (the person's choice; Qt has no portable reduce-motion setting to read).
+    pub reduce_motion: bool,
+}
+
+/// The look to show: one of the three names; never chosen, or anything else (an old or hand-edited file), is Night, the
+/// app's look since it began.
+pub fn look(theme: &str) -> &'static str {
+    match theme { "day" => "day", "auto" => "auto", _ => "night" }
 }
 
 /// The adapter to offer at the next start: the one just connected, except a simulated car, which is never remembered (the
@@ -87,6 +97,12 @@ mod tests {
         s.save(&want);
         assert_eq!(std::fs::metadata(dir.join("gui.json")).unwrap().modified().unwrap(), t0);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn night_unless_day_or_auto_was_chosen() {
+        assert_eq!((look("day"), look("auto"), look("night")), ("day", "auto", "night"));
+        assert_eq!((look(""), look("Day"), look("blue")), ("night", "night", "night"), "never chosen or unknown: Night");
     }
 
     #[test]

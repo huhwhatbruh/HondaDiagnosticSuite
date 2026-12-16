@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Shapes
 import com.hondascan.app
 
@@ -21,14 +20,16 @@ Panel {
 
     function stateOf(key) {
         const d = codes[key]
-        if (!d || d.loading || d.dtcs === null || d.dtcs === undefined) return { n: 0, color: Theme.mutedFg }
+        if (!d || d.loading || d.dtcs === null || d.dtcs === undefined) return { n: 0, mark: "off", color: Theme.faint }
         const n = d.dtcs.length
-        return { n: n, color: d.dtcs.some(c => c.kind === "confirmed") ? Theme.fault : n > 0 ? Theme.warn : Theme.ok }
+        // normal reads neutral (ink); only a system with codes takes a state's colour (ISA-101)
+        return { n: n, mark: d.dtcs.some(c => c.kind === "confirmed") ? "fault" : n > 0 ? "warn" : "ok",
+                 color: d.dtcs.some(c => c.kind === "confirmed") ? Theme.fault : n > 0 ? Theme.warn : Theme.foreground }
     }
 
     // the pane's height with the drawing alone (Panel: the 40-point bar, its rule, the body, the foot); Overview makes the pane
     // as tall as the codes beside it, and the drawing is centred in what is left
-    readonly property real naturalHeight: 41 + (width - 2) * 0.468 + 2 + Theme.rCard / 2
+    readonly property real naturalHeight: 41 + (width - 2) * 0.468 + 2
 
     Item {
         width: parent.width
@@ -50,7 +51,7 @@ Panel {
                 transformOrigin: Item.TopLeft
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
-                    strokeColor: Qt.rgba(1, 1, 1, 0.35); strokeWidth: 1.4 / ((root.body.a || 1) * root.sc)
+                    strokeColor: Qt.rgba(Theme.wire.r, Theme.wire.g, Theme.wire.b, 0.4); strokeWidth: 1.4 / ((root.body.a || 1) * root.sc)
                     fillColor: Theme.card
                     PathSvg { path: root.body.path || "" }
                 }
@@ -62,8 +63,8 @@ Panel {
                     anchors.fill: parent
                     preferredRendererType: Shape.CurveRenderer   // anti-aliased by its own coverage at any scale
                     ShapePath {
-                        // plain light grey (0.85), the group's baked strength halved, lines 0.75 px thin
-                        strokeColor: Qt.rgba(0.85, 0.85, 0.85, Math.min(1, modelData.strength * 0.4))
+                        // the ink colour at the group's baked strength (less on the light ground, where ink carries more), 0.75 px thin
+                        strokeColor: Qt.rgba(Theme.wire.r, Theme.wire.g, Theme.wire.b, Math.min(1, modelData.strength * (Theme.dark ? 0.4 : 0.3)))
                         strokeWidth: 0.75 / root.sc
                         fillColor: "transparent"
                         PathSvg { path: modelData.path }
@@ -81,61 +82,49 @@ Panel {
                     x: modelData.x - root.side / 2; y: modelData.y - root.side / 2
                     width: root.side; height: root.side
 
-                    // a raised disc over the drawing: lit from above, a soft shadow under it, lifted a little under the pointer;
-                    // the system's symbol on it in the colour of its code state
-                    Item {
+                    // a module box over the drawing (a schematic's subsystem): flat, a 1 px edge in the state's colour, the
+                    // system's symbol in it. Under the pointer the fill crossfades; pressed it inverts at once.
+                    Rectangle {
                         id: disc
                         anchors.centerIn: parent
-                        width: root.side * 0.8; height: width
-                        scale: tap.down ? 0.96 : key.hot ? 1.06 : 1
-                        Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
-                        Rectangle {
-                            id: face
-                            anchors.fill: parent
-                            radius: width / 2
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: tap.down ? Theme.secondary : key.hot ? Theme.discHot : Theme.disc }
-                                GradientStop { position: 1; color: tap.down ? Theme.accent : Theme.panel }
-                            }
-                            border.color: key.hot ? Qt.rgba(1, 1, 1, 0.45) : Qt.rgba(1, 1, 1, 0.10); border.width: 1 / root.sc
-                            layer.enabled: true
-                            layer.effect: MultiEffect {
-                                shadowEnabled: true
-                                shadowColor: Theme.background
-                                shadowOpacity: key.hot ? 0.95 : 0.8
-                                shadowBlur: 0.6
-                                shadowVerticalOffset: (key.hot ? 5 : 3) / root.sc
-                                blurMax: 24
-                            }
-                        }
+                        width: root.side * 0.72; height: width
+                        color: tap.down ? Theme.foreground : key.hot ? Theme.hover : Theme.card
+                        Behavior on color { enabled: !tap.down; ColorAnimation { duration: Theme.fast } }
+                        border { color: key.st.n > 0 ? key.st.color : key.hot ? Theme.outline : Theme.edge; width: (key.st.n > 0 || key.hot ? 1.5 : 1) / root.sc }
                         SystemIcon {
                             anchors.centerIn: parent
                             width: parent.width * 0.56; height: width
                             zone: key.modelData.zone
-                            color: key.st.color
+                            color: tap.down ? Theme.background : key.st.n > 0 ? key.st.color : Theme.mutedFg
                         }
                     }
-                    Rectangle {
+                    Rectangle {   // the count, on a block in the state's colour with its shape beside it
                         visible: key.st.n > 0
-                        x: parent.width * 0.6; y: parent.height * 0.04
-                        width: Math.max(17 / root.sc, cnt.implicitWidth + 8 / root.sc); height: 17 / root.sc; radius: height / 2
-                        color: key.st.color
-                        border { color: Theme.card; width: 2 / root.sc }
-                        Text { id: cnt; anchors.centerIn: parent; text: key.st.n; color: Theme.background; font { family: Theme.sans; pixelSize: Math.round(11 / root.sc); weight: Font.Bold } }
+                        x: disc.x + disc.width - width / 2; y: disc.y - height / 2
+                        width: cntRow.implicitWidth + 8 / root.sc; height: 18 / root.sc
+                        color: key.st.mark === "fault" ? Theme.faultFill : Theme.warnFill
+                        Row {
+                            id: cntRow
+                            anchors.centerIn: parent
+                            spacing: 3 / root.sc
+                            Rectangle { visible: key.st.mark === "warn"; anchors.verticalCenter: parent.verticalCenter; width: 6 / root.sc; height: width; rotation: 45; color: cnt.color }
+                            Text { visible: key.st.mark === "fault"; anchors.verticalCenter: parent.verticalCenter; text: "▼"; color: cnt.color; font { family: Theme.sans; pixelSize: Math.round(8 / root.sc) } }
+                            Text { id: cnt; text: key.st.n; color: key.st.mark === "fault" ? Theme.onFill : Theme.onWarn; font { family: Theme.mono; pixelSize: Math.round(12 / root.sc); weight: Font.Bold } }
+                        }
                     }
                     Rectangle {   // the name, under the pointer
                         visible: key.hot
                         x: (parent.width - width) / 2
                         y: key.modelData.y > 300 ? -height - 4 : parent.height + 4   // above the disc where there is no room below it
                         width: nm.implicitWidth + 14; height: nm.implicitHeight + 8
-                        radius: Theme.rControl; color: Theme.popover; border.color: Theme.outline; border.width: 1
+                        color: Theme.popover; border.color: Theme.outline; border.width: 1 / root.sc
                         z: 10
                         Text { id: nm; anchors.centerIn: parent; text: key.modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: Math.round(13 / root.sc) } }
                     }
                     Tappable {
                         id: tap
                         anchors.centerIn: parent
-                        width: root.side * 0.8; height: width; radius: width / 2
+                        width: root.side * 0.8; height: width
                         text: key.modelData.name + (key.st.n > 0 ? ", " + key.st.n + (key.st.n === 1 ? " code" : " codes") : "")
                         onClicked: root.open(key.modelData.key)
                     }

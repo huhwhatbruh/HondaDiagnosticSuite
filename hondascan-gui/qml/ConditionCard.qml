@@ -19,21 +19,21 @@ Item {
         Row {
             spacing: 10
             Caption { text: "Engine condition" }
-            Text { visible: root.c.state === "ok"; text: root.c.earlier + " earlier drives · idle " + root.c.idle_min + " min · cruise " + root.c.cruise_min + " min"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+            Text { visible: root.c.state === "ok"; text: root.c.earlier + " earlier drives · idle " + root.c.idle_min + " min · cruise " + root.c.cruise_min + " min"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         }
         Text {
             visible: root.c.state === "ok"
             width: parent.width; wrapMode: Text.WordWrap
             text: root.c.headline ? root.c.headline : ""
-            color: root.toneColor(root.c.tone); font { family: Theme.sans; pixelSize: 14; weight: Font.DemiBold }
+            color: root.toneColor(root.c.tone); font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold }
         }
         Text {
             visible: root.c.state === "none" || root.c.state === "loading"
             width: parent.width; wrapMode: Text.WordWrap
             text: root.c.state === "loading" ? "Reading the recorded drives…" : (root.c.text ? root.c.text : "")
-            color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 13 }
+            color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 }
         }
-        Text { width: parent.width; wrapMode: Text.WordWrap; text: root.c.gate ? root.c.gate : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
+        Text { width: parent.width; wrapMode: Text.WordWrap; text: root.c.gate ? root.c.gate : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
 
         Repeater {
             model: root.findings
@@ -42,13 +42,13 @@ Item {
                 width: col.width; spacing: 2
                 Row {
                     spacing: 10
-                    Text { text: modelData.title; color: Theme.foreground; font { family: Theme.sans; pixelSize: 14; weight: Font.DemiBold } }
-                    Text { text: modelData.verdict + (modelData.hypothesis ? " · hypothesis" : "") + " · " + modelData.confidence + " confidence"; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: 12 } }
+                    Text { text: modelData.title; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                    Text { text: modelData.verdict + (modelData.hypothesis ? " · hypothesis" : "") + " · " + modelData.confidence + " confidence"; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: Theme.t12 } }
                 }
-                Text { width: parent.width; wrapMode: Text.WordWrap; text: "Saw: " + modelData.saw; color: Theme.foreground; font { family: Theme.sans; pixelSize: 13 } }
-                Text { visible: modelData.tone === 1 || modelData.tone === 2; width: parent.width; wrapMode: Text.WordWrap; text: "Why it matters: " + modelData.why; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                Text { visible: modelData.tone === 1 || modelData.tone === 2; width: parent.width; wrapMode: Text.WordWrap; text: "What to do: " + modelData.action; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                Text { width: parent.width; wrapMode: Text.WordWrap; text: "Source: " + modelData.source; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: 11 } }
+                Text { width: parent.width; wrapMode: Text.WordWrap; text: "Saw: " + modelData.saw; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                Text { visible: modelData.tone === 1 || modelData.tone === 2; width: parent.width; wrapMode: Text.WordWrap; text: "Why it matters: " + modelData.why; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                Text { visible: modelData.tone === 1 || modelData.tone === 2; width: parent.width; wrapMode: Text.WordWrap; text: "What to do: " + modelData.action; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                Text { width: parent.width; wrapMode: Text.WordWrap; text: "Source: " + modelData.source; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
             }
         }
     }

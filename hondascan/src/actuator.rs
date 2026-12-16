@@ -31,19 +31,35 @@ fn refuse<T>(s: String) -> Result<T, IoRefused> {
     Err(IoRefused(s))
 }
 
-/// What a condition reads from the live signals: raw equals a number, or the value lies in a range.
+/// What a condition reads from the live signals: raw equals a number, the value lies in a range, or the engine computer is
+/// not refusing forced control.
 #[derive(Debug, Clone, Copy)]
 pub enum Check {
     Eq(&'static str, u64),
     Between(&'static str, f64, f64),
+    NoSftRejection,
+}
+
+/// The SDARJC codes HDS stops a test for (PGM_FI_UTILS.SftRjctIgnoreList's switch, entry 0x362e); it ignores every other one.
+pub fn sft_rejects(code: u64) -> bool {
+    matches!(code, 1..=15 | 32 | 33 | 35..=38 | 63..=67 | 127)
 }
 
 impl Check {
     /// readings: {symbol: Reading}
     pub fn holds(&self, rs: &HashMap<String, Reading>) -> bool {
+        let raw = |sym: &str| match rs.get(sym).and_then(|r| r.raw.as_ref()) {
+            Some(Raw::One(b)) => b.as_u64(),
+            _ => None,
+        };
         match *self {
-            Check::Eq(sym, want) => rs.get(sym).is_some_and(|r| matches!(&r.raw, Some(Raw::One(b)) if b.as_u64() == Some(want))),
+            Check::Eq(sym, want) => raw(sym) == Some(want),
             Check::Between(sym, lo, hi) => rs.get(sym).and_then(|r| r.value).is_some_and(|v| lo <= v && v <= hi),
+            // A non-zero EXECMD means forced control is accepted and HDS does not look at the code. Either signal unread fails.
+            Check::NoSftRejection => match (raw("EXECMD"), raw("SDARJC")) {
+                (Some(command), Some(code)) => command != 0 || !sft_rejects(code),
+                _ => false,
+            },
         }
     }
 }
@@ -60,7 +76,8 @@ pub struct Condition {
 // ATNP signal reads 1 (park/neutral), else HDS asks the person to put the car in park; BattVltgChk(lo, hi): battery in millivolts.
 // The CVT checks are CVT_ISL's own (`sub_ab41`/`sub_aa62`, EAT_SOL_TST 4198-4268): on CAN it reads CVT,ATPP (not ATNP) and
 // CVT,NEW (engine speed) instead of PGM-FI,NE.
-pub const CONDITIONS: [Condition; 14] = [
+pub const CONDITIONS: [Condition; 15] = [
+    Condition { name: "not_rejected", symbols: &["EXECMD", "SDARJC"], text: "the engine computer is not refusing the test (HDS SftRejection: PGM-FI,EXECMD and SDARJC)", check: Check::NoSftRejection },
     Condition { name: "engine_off", symbols: &["NE"], text: "engine not running (HDS EngNotRun: engine speed 0, ignition on)", check: Check::Between("NE", 0.0, 0.0) },
     Condition { name: "stationary", symbols: &["VSP"], text: "vehicle speed 0", check: Check::Between("VSP", 0.0, 0.0) },
     Condition { name: "park", symbols: &["ATNP"], text: "transmission in park (HDS ShiftCheck: ATNP = 1)", check: Check::Eq("ATNP", 1) },
@@ -100,19 +117,19 @@ pub struct Test {
 pub const TESTS: [Test; 4] = [
     Test {
         key: "radiator_fan", system: "CANFI", name: "Radiator fan", did: 0x013C, values: &[0, 1],
-        conditions: &["engine_off", "park", "battery_10_5", "ac_off", "stationary"], hold_s: 30.0,
+        conditions: &["engine_off", "park", "battery_10_5", "ac_off", "stationary", "not_rejected"], hold_s: 30.0,
         source: "PGMFI_INSP rad_fan_act (sub_290 loop, sub_616 checks): CM.IOControlByIdentifier(0x13C, 3, 0|1), release (0x13C, 0, 0)",
         state: &["FANH", "FANC", "DRFC"],
     },
     Test {
         key: "ac_clutch", system: "CANFI", name: "A/C compressor clutch", did: 0x014A, values: &[0, 1],
-        conditions: &["engine_off", "park", "battery_8", "stationary"], hold_s: 30.0,
+        conditions: &["engine_off", "park", "battery_8", "stationary", "not_rejected"], hold_s: 30.0,
         source: "PGMFI_INSP ac_comp_sw_act (sub_5925f loop, sub_59561 checks): CM.IOControlByIdentifier(0x14A, 3, 0|1), release (0x14A, 0, 0)",
         state: &["ACC"],
     },
     Test {
         key: "battery_fan", system: "CANFI", name: "12 V battery fan", did: 0x0163, values: &[0, 1],
-        conditions: &["engine_off", "park", "battery_8", "stationary"], hold_s: 30.0,
+        conditions: &["engine_off", "park", "battery_8", "stationary", "not_rejected"], hold_s: 30.0,
         source: "PGMFI_INSP batt_fan_test (batt_fan_test.$CODE loop, BATT_FAN_TEST.TestMode checks): CM.IOControlByIdentifier(0x163, 3, 1 - BFAN), release (0x163, 0, 0)",
         state: &["BFAN", "BFANR"],
     },
@@ -121,7 +138,7 @@ pub const TESTS: [Test; 4] = [
     // ShiftCheck, BattVltgChk(0x2904, 0x4E20), then a wait until PGM-FI,VSP reads 0. The ON button sends 1, OFF sends 0.
     Test {
         key: "purge_solenoid", system: "CANFI", name: "EVAP purge control solenoid", did: 0x0137, values: &[0, 1],
-        conditions: &["engine_off", "park", "battery_10_5", "stationary"], hold_s: 30.0,
+        conditions: &["engine_off", "park", "battery_10_5", "stationary", "not_rejected"], hold_s: 30.0,
         source: "PGMFI_INSP CLEVAP.PCSTest (loop 13199-13244, sub_2144a(1) checks): CM.IOControlByIdentifier(0x137, 3, 0|1), release (0x137, 0, 0)",
         state: &["DPCS"],
     },

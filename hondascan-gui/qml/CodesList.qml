@@ -35,13 +35,13 @@ Panel {
         width: parent.width
         Item {
             width: parent.width; height: 48
-            Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: root.headline; color: root.tone; font { family: Theme.sans; pixelSize: 20; weight: Font.DemiBold } }
+            Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: root.headline; color: root.tone; font { family: Theme.sans; pixelSize: Theme.t20; weight: Font.DemiBold } }
             Text {
                 anchors { right: parent.right; rightMargin: Theme.inset; verticalCenter: parent.verticalCenter }
                 visible: root.rows.length > 0
                 text: root.confirmed + " confirmed · " + (root.rows.length - root.confirmed) + " pending"
                 color: Theme.mutedFg
-                font { family: Theme.sans; pixelSize: 12 }
+                font { family: Theme.sans; pixelSize: Theme.t12 }
             }
         }
         Rectangle { width: parent.width; height: 1; color: Theme.border }
@@ -52,12 +52,12 @@ Panel {
                 width: root.width - 2
                 height: 34 + desc.implicitHeight
                 color: tap.hovered ? Theme.muted : "transparent"
-                Rectangle { x: Theme.inset + 1; y: 17; width: 6; height: 6; radius: 3; color: modelData.c.kind === "confirmed" ? Theme.fault : Theme.warn }
-                Text { x: Theme.inset + 18; y: 8; text: modelData.c.full; color: Theme.foreground; font { family: Theme.mono; pixelSize: 13; weight: Font.DemiBold } }
-                Text { anchors.right: parent.right; anchors.rightMargin: Theme.inset; y: 9; text: modelData.e.name; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: 12 } }
-                Text { id: desc; x: Theme.inset + 18; y: 30; width: parent.width - 2 * Theme.inset - 18; text: modelData.c.text; color: Theme.mutedFg; wrapMode: Text.WordWrap; font { family: Theme.sans; pixelSize: 13 } }
+                StatusMark { x: Theme.inset; y: 15; size: 9; state: modelData.c.kind === "confirmed" ? "fault" : "warn" }
+                Text { x: Theme.inset + 18; y: 8; text: modelData.c.full; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                Text { anchors.right: parent.right; anchors.rightMargin: Theme.inset; y: 9; text: modelData.e.name; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                Text { id: desc; x: Theme.inset + 18; y: 30; width: parent.width - 2 * Theme.inset - 18; text: modelData.c.text; color: Theme.mutedFg; wrapMode: Text.WordWrap; font { family: Theme.sans; pixelSize: Theme.t14 } }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
-                Tappable { id: tap; anchors.fill: parent; radius: 0; text: modelData.c.full + ", " + modelData.e.name; onClicked: root.open(modelData.e.key) }
+                Tappable { id: tap; anchors.fill: parent; text: modelData.c.full + ", " + modelData.e.name; onClicked: root.open(modelData.e.key) }
             }
         }
         Text {
@@ -66,14 +66,14 @@ Panel {
             wrapMode: Text.WordWrap
             text: "Codes not read yet: " + root.unreadNames.join(", ") + ". Nothing is read until you choose the systems."
             color: Theme.mutedFg
-            font { family: Theme.sans; pixelSize: 12 }
+            font { family: Theme.sans; pixelSize: Theme.t12 }
         }
         Text {
             visible: root.rows.length === 0 && root.unreadNames.length === 0 && !root.reading
             x: Theme.inset; topPadding: 12
             text: "No stored or pending codes in any system."
             color: Theme.mutedFg
-            font { family: Theme.sans; pixelSize: 12 }
+            font { family: Theme.sans; pixelSize: Theme.t12 }
         }
         Item { width: 1; height: 12 }
     }

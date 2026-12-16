@@ -22,6 +22,7 @@ mod maintenance;
 mod maps;
 mod model;
 mod names;
+mod perf;
 mod ranges;
 mod reference;
 mod scannote;
@@ -34,6 +35,10 @@ mod sysview;
 mod text_audit;
 #[cfg(test)]
 mod topbar_test;
+#[cfg(test)]
+mod hold_test;
+#[cfg(test)]
+mod qmltest;
 mod vehicle;
 mod writes;
 

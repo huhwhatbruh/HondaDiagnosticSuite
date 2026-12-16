@@ -26,7 +26,10 @@ fn main() {
                 QmlFile::from("qml/Overview.qml"),
                 QmlFile::from("qml/Welcome.qml"),
                 QmlFile::from("qml/Hero.qml"),
-                QmlFile::from("qml/HexMesh.qml"),
+                QmlFile::from("qml/StatusMark.qml"),
+                QmlFile::from("qml/CriticalSpring.qml"),
+                QmlFile::from("qml/HoldButton.qml"),
+                QmlFile::from("qml/Latch.qml"),
                 QmlFile::from("qml/Health.qml"),
                 QmlFile::from("qml/CodesList.qml"),
                 QmlFile::from("qml/Toasts.qml"),
@@ -51,6 +54,8 @@ fn main() {
                 QmlFile::from("qml/ReferenceTab.qml"),
                 QmlFile::from("qml/SelfCheck.qml"),
                 QmlFile::from("qml/DriveCard.qml"),
+                QmlFile::from("qml/GMeter.qml"),
+                QmlFile::from("qml/PerfView.qml"),
             ])
             .depend("QtQuick")
             .depend("QtQuick.Shapes")

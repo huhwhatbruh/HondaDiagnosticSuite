@@ -3,7 +3,8 @@ import QtQuick.Controls.Basic as C
 import com.hondascan.app
 
 // Tabs as a segmented control: a real Controls TabBar (arrow keys move between segments, Tab reaches it, the screen reader
-// reads it) drawn as one track with one highlight that slides to the chosen segment. `items` is [{id, label}], `current` the id.
+// reads it) drawn as one sunk track with one block that slides to the chosen segment on a critically damped spring (no
+// overshoot), marked by Honda red along its foot. `items` is [{id, label}], `current` the id.
 C.TabBar {
     id: root
     property var items: []
@@ -27,15 +28,17 @@ C.TabBar {
     }
 
     background: Rectangle {
-        radius: Theme.rControl + 2
-        color: Theme.panel   // a track set into the pane, darker than it
+        color: Theme.secondary   // a track set into the pane
         border.color: Theme.outline
         border.width: 1
-        ControlFace {   // the chosen segment stands up out of the track
-            y: 2; height: parent.height - 5
+        Rectangle {   // the chosen segment
+            y: 2; height: parent.height - 4
             width: root.cell
             x: 2 + root.currentIndex * root.cell
-            Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+            color: Theme.card
+            border { color: Theme.outline; width: 1 }
+            Behavior on x { enabled: !Theme.reduceMotion; SpringAnimation { spring: Theme.panelSpring; damping: Theme.panelDamping; mass: 1; epsilon: 0.25 } }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.red }
         }
     }
     contentItem: ListView {
@@ -58,13 +61,11 @@ C.TabBar {
             hoverEnabled: true
             onClicked: root.picked(modelData.id)
             background: Rectangle {
-                radius: Theme.rControl
                 color: Theme.hover
                 opacity: seg.hovered && !seg.on ? 0.55 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.rControl
                     color: "transparent"
                     border { color: Theme.focus; width: 2 }
                     visible: seg.visualFocus
@@ -76,7 +77,7 @@ C.TabBar {
                 verticalAlignment: Text.AlignVCenter
                 color: seg.on ? Theme.foreground : Theme.mutedFg
                 Behavior on color { ColorAnimation { duration: Theme.fast } }
-                font { family: Theme.sans; pixelSize: 13; weight: seg.on ? Font.DemiBold : Font.Normal }
+                font { family: Theme.sans; pixelSize: Theme.t14; weight: seg.on ? Font.DemiBold : Font.Normal }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
