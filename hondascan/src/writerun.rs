@@ -6,13 +6,14 @@
 //!   start routine 0x0218, wait 10 s, read EVTCZPEND, and leave the session. HDS's normal path does not send the stop
 //!   after a success; this runner matches that and sends `31 02 02 18 02` only when it aborts or the read-back does not
 //!   confirm the learn.
-//! - CVT_ISL stage one (`sub_af69`/`sub_abf4`): check the CVT DTCs and conditions (`ATPP == 1`, `NEW == 0`), read
-//!   SLPLMOD/SLPLERR, enter session 3, start routine 0x1148, then poll SLPLMOD every 100 ms for up to 8 s. HDS sends no
-//!   stop for this procedure, so none is sent here. The ignition-cycle continuation is not reproduced (write.rs).
-//! - Meter US smart maintenance resets, items A and 1-5 (`sub_65f9`): no DTC or session checks. Item A has no
-//!   condition (HDS always offers it); items 1-5 require their enable bit (`OUT_USS_ITnEN = 1`, read like HDS's
+//! - CVT_ISL (`sub_af69`/`sub_abf4`): check the CVT DTCs and conditions (`ATPP == 1`, `NEW == 0`), read
+//!   SLPLMOD/SLPLERR, enter session 3, start routine 0x1148 (stage one) or 0x1149 (stage two part 1/2), then poll
+//!   SLPLMOD every 100 ms for up to 8 s. HDS sends no stop for this procedure, so none is sent here. The
+//!   ignition-cycle step between stages is prompted, not automated (write.rs).
+//! - Meter US smart maintenance resets, items A and 1-7 (`sub_65f9`): no DTC or session checks. Item A has no
+//!   condition (HDS always offers it); items 1-7 require their enable bit (`OUT_USS_ITnEN = 1`, read like HDS's
 //!   USM_Item menu build). Read the item's old value in DID 0x7068, start its routine (0x7021 for item A,
-//!   0x7022-0x7026 for items 1-5), then issue `31 03 70 2x` until the routine status is 0x7F no more; 0 is
+//!   0x7022-0x7028 for items 1-7), then issue `31 03 70 2x` until the routine status is 0x7F no more; 0 is
 //!   complete. There is no stop. The VIN comes from the PCM's F190 because the meter refuses F190 (the car answered
 //!   `7F 22 31`). hondascan's 10 s timeout is a safety bound: HDS's loop has none.
 use crate::actuator::{condition, Condition};

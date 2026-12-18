@@ -3,9 +3,9 @@
 //! retried), HDS's learning-mode command and ignition/key prompt order, final status/count checks, frame log and
 //! audit/pending trail.
 //!
-//! STATUS: offline only. Built against the decompiled HDS app (spec: `hds-xref/analysis/immobilizer-spec-2026-12-16.md`)
-//! and the strict `immobisim` fake; nothing here has been sent to a car. The reply byte layouts for status/count/type
-//! and the seed type word are INFERRED and marked in `immobi.rs`; a real-car capture can change them.
+//! STATUS: offline only. Built against the decompiled HDS app and the strict `immobisim` fake; nothing here has been
+//! sent to a car. The reply byte layouts for status/count/type and the seed type word are INFERRED and marked in
+//! `immobi.rs`; a real-car capture can change them.
 //!
 //! Policy gates: confirm + a ticked confirmation (CLI `--yes`), the owner's VIN matched against the PCM's F190 before
 //! any DIAG-H traffic, an owner-supplied password/PCM code (required input; HDS's local password check is not
@@ -149,11 +149,13 @@ pub struct Request {
     pub num_keys: Option<u8>,
     pub audit_root: Option<PathBuf>,
     pub frame_log: Option<PathBuf>,
+    /// True when the link is the offline `ImmobiSim` (CLI `--port sim`), so the result note does not claim nothing was sent.
+    pub sim: bool,
 }
 
 impl Request {
     pub fn new(key: ImmobiKey) -> Request {
-        Request { key, vin: String::new(), confirm: false, code: None, num_keys: None, audit_root: None, frame_log: None }
+        Request { key, vin: String::new(), confirm: false, code: None, num_keys: None, audit_root: None, frame_log: None, sim: false }
     }
 }
 
@@ -492,7 +494,11 @@ fn write_body<L: DiagHLink>(
         "old": ctx.old,
         "new": ctx.new,
         "password_gate": "owner-supplied code required; HDS's local password check is not implemented in this build",
-        "note": "offline simulator run; nothing was sent to a car",
+        "note": if req.sim {
+            "offline simulator run; nothing was sent to a car"
+        } else {
+            "frames were sent on the selected DIAG-H link; never run on a car without the owner's explicit request"
+        },
     }))
 }
 

@@ -463,7 +463,7 @@ impl CanBus for J2534CanBus {
 /// - `PassThruConnect(0x800B, ISO9141_NO_CHECKSUM, 9600)`: HDS's own support probe `V.CheckSupport(0)` (`test.dll`
 ///   FUN_10016a5a) is exactly that call, and the VCM's `DiagHConnect` (0x080F23E8) sets 9600 baud;
 /// - `SET_CONFIG J1962_PINS` = pin << 8: the VCM's `SetConfigData` (0x080EB572) accepts pin 1 or 14 only, and no read or
-///   write works before it (measured in `hds-xref/tools/vcm_boot.py`, `--vsub-config 0x8001=0x0100`);
+///   write works before it (measured against Honda's VCM firmware, `--vsub-config 0x8001=0x0100`);
 /// - a pass filter with a one-byte mask 00 / pattern 00: without a filter the VCM's `ReadMsgs` never returns a frame
 ///   (same harness, `--vsub-filter`).
 ///
@@ -521,7 +521,8 @@ impl DiagHLink for J2534DiagHLink {
         let seconds = if timeout.is_nan() { 0.0 } else { timeout.clamp(0.0, 3600.0) };
         let deadline = Instant::now() + Duration::from_secs_f64(seconds);
         loop {
-            let left = deadline.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000).min(c_ulong::MAX as u128) as c_ulong;
+            // Some vendor DLLs treat 0 ms as "wait forever"; never pass 0 (the CAN path clamps the same way).
+            let left = deadline.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000).min(c_ulong::MAX as u128).max(1) as c_ulong;
             let mut msg = PassThruMsg::empty();
             match self.api.read_msgs(self.channel, &mut msg, left) {
                 // A library that returns at once with nothing must not turn this loop into a busy wait.
@@ -540,7 +541,7 @@ impl DiagHLink for J2534DiagHLink {
                 Err(e) if e.code == ERR_TIMEOUT || e.code == ERR_BUFFER_EMPTY => {}
                 Err(e) => return Err(DiagHError::Error(e.to_string())),
             }
-            if left == 0 {
+            if Instant::now() >= deadline {
                 return Ok(None);
             }
         }

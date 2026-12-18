@@ -3,6 +3,47 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.10.0]
+
+### Added
+- **Read-only PAT (A/T) probe over the K-line (Honda DIAG-H row 133).** `pat-session PORT [--ppid 00,21,B5,B6] [--all]
+  [--baud 10400] [--cycles N] [--interval-ms MS] [--log FILE] [--json]` wakes the transmission computer at HDS's 10400-baud
+  ISO_K rate, sends only `45 05 71 <ppid> <checksum>` INFO71 reads, decodes the HDS EAT-P018 (`28030*0100`) signals on
+  PPIDs `0xB5`/`0xB6` and the observed `0x21` ATF temperature fields, then stops the link. Text output prints
+  `ATF temperature: ... degC (sensor ... V)`, and `--cycles`/`--interval-ms` poll it for warm-up checks, sending the
+  row's keep-awake between cycles (and re-waking if it goes unanswered). `0x21` matched the three thermal captures in
+  issue 20 (16, 49 and 67 °C) but has no independent thermometer reference yet; `0x71` and `0xE2` stay marked
+  unverified, `0xC5` is raw-only, and valid empty replies are reported as empty. 10400 baud is implemented on Linux
+  through `termios2` `BOTHER` (other systems refuse 10400 instead of silently keeping another speed). Tested against
+  captured frames and strict fakes; never run on a car.
+- **Two more CVT inclination-sensor learn steps and two more meter maintenance resets**, bringing the writing functions
+  from ten to fourteen: `cvt_isl_learn_two_1` and `cvt_isl_learn_two_2` (stage two, routine `0x1149`, across an ignition
+  cycle) and `meter_maint_6`/`meter_maint_7` (US smart-maintenance items 6 and 7, routines `0x7027`/`0x7028`, refused by
+  the car unless its enable bit is set). **Never run on a car.**
+- **Immobilizer/key functions in the source, offline only.** `hondascan immobi list|read|run` and `diagh-session` row 17
+  cover the IMM3 immobilizer (`0xD8`) reads and the Add 1 Key / Rewrite Keys / All Keys Lost learning flow through a
+  serial K-line cable or a J2534-2 `HONDA_DIAGH` (`0x800B`) device, with a strict simulator for tests. The public source
+  does not include the seed/key calculation, so real-car unlocking is unavailable in a build from this source (the
+  offline simulator uses the already-unlocked type 3 seed instead); the runner is tested against the simulator/fake
+  only and has never run on a car.
+
+### Fixed
+- **A CAN-bus scan failure on an older K-line car now says so.** The command line's ELM327 error names the
+  `-a elm-obd:PORT obd` K-line hint, and the app shows a clearer "No CAN bus answered" banner for 15 seconds. The adapter
+  search also keeps the first informative reply when later baud rates answer with NUL or nothing, instead of reporting
+  the last empty attempt.
+- **Trouble-code descriptions prefer the matching system's entry** instead of a generic "Do not diagnose, proceed to
+  troubleshoot DTCs or symptoms" placeholder from another system (for example CANEPS `P0203` now describes the injector
+  circuit).
+- **Expected condition-screen errors no longer fill the error log**: checking conditions before a recorded session exists
+  or without the car's VIN still shows its message but is not recorded as a fault.
+
+### Changed
+- `diagh-session` accepts protocol rows 17 (immobilizer) and 133 (PAT), and the `immobi` command uses the same DIAG-H
+  line through a serial K-line cable or a J2534-2 `HONDA_DIAGH` (`0x800B`) device.
+- A write or immobilizer run is refused before anything is sent when the `--log` frame capture is detached or already
+  at its size cap; the error now says which.
+
 ## [0.9.1]
 
 ### Fixed

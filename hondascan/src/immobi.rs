@@ -1,17 +1,16 @@
 //! Honda 3rd/4th-generation immobilizer (HDS `IMMOB3_app`, `immobi_comms`): the fixed DIAG-H command set for the
 //! immobilizer unit at module address 0xD8 (HDS protocol row 17, 9600 baud, DLC pin 14).
 //!
-//! STATUS: wire framing only. Nothing here has run on a car or an ECU, and nothing in this module is reachable from a
-//! CLI, RPC or the GUI. The request bytes are HDS's own (`IMMOB3_app` SPEC strings and `immobi_comms.LearningMode` /
-//! `GetImmobiSeed` / `SetImm08Key`, cited at each frame); the reply *data* layout behind the DIAG-H framing is only
-//! partly resolved (`immobi_comms.GetImmobiSeed` parses length/type 3, 4 or 6; the status/key-count parse sits in
-//! `sub_4235`'s caller), so `exchange` returns the reply `(command, data)` as it came and no status or key-count
-//! decode is guessed here.
+//! STATUS: offline only. Nothing here has run on a car or an ECU; `immobirun.rs` and the CLI's `hondascan immobi`
+//! command drive the fixed commands, with the execution policy (confirm, VIN gate, owner code, old-value reads,
+//! ignition/key prompts, frame log, audit). The request bytes are HDS's own (`IMMOB3_app` SPEC strings and
+//! `immobi_comms.LearningMode` / `GetImmobiSeed` / `SetImm08Key`, cited at each frame); the reply *data* layout behind
+//! the DIAG-H framing is only partly resolved (`immobi_comms.GetImmobiSeed` parses length/type 3, 4 or 6; the
+//! status/key-count parse sits in `sub_4235`'s caller), so `exchange` returns the reply `(command, data)` as it came
+//! and no status or key-count decode is guessed here. The reply value decoders below mark what is inferred.
 //!
 //! There is deliberately no byte-blob sender: `Command` is the closed set below, and `frame` can only build one of
-//! those. The learning/security commands exist as builders for the runner and its strict simulator; their execution
-//! policy (HDS password/PCM code, confirm, VIN, old-value read, old-key count, ignition prompts, audit) is not built
-//! yet, and `DiagHClient::request` refuses 0xD8 generically (see `diagh.rs`).
+//! those. `DiagHClient::request` refuses 0xD8 generically (see `diagh.rs`).
 use crate::diagh::{self, DiagHError, DiagHLink};
 
 /// The immobilizer unit's DIAG-H module address (`CB_IMMOBI`, protocol rows 17/156).

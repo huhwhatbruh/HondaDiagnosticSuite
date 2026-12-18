@@ -5,7 +5,7 @@
 //! interface sends first (the pulse timings are the interface's defaults, not in the database), so an H/99 ECU may stay silent;
 //! the DIAG-H line is DLC pin 14 by default.
 //!
-//!   diagh-session PORT ROW [--log FILE]   (ROW: 1, 2, 3, 14 or 17; row 13 is refused, one command byte there both reads and clears;
+//!   diagh-session PORT ROW [--log FILE]   (ROW: 1, 2, 3, 14, 17 or 133; row 13 is refused, one command byte there both reads and clears;
 //!                                          --log writes every byte with a timestamp)
 use crate::diagh::{profile, DiagHClient, DiagHError, DiagHLink, HalfDuplexLink, RawLine, PROFILES};
 use crate::hexfmt::hex_spaced_upper;

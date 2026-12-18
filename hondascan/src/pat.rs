@@ -232,6 +232,19 @@ impl<L: DiagHLink> PatClient<L> {
         }
     }
 
+    /// Send HDS row 133's keep-awake (`45 05 71 00 45`, the same read as PPID 0x00) and require a PAT reply.
+    pub fn keep_awake(&mut self) -> Result<(), DiagHError> {
+        let p = pat_profile();
+        self.link.send(p.keep_awake)?;
+        match self.link.recv(self.p2)? {
+            Some(r) => {
+                diagh::parse(&r)?;
+                Ok(())
+            }
+            None => Err(DiagHError::NoResponse("no PAT reply to keep-awake".into())),
+        }
+    }
+
     /// Send HDS row 133's stop message (`2E 04 F1 DD`) and wait for any reply, ignoring its contents.
     pub fn stop(&mut self) -> Result<(), DiagHError> {
         let p = pat_profile();

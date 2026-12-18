@@ -3,9 +3,9 @@
 //! rules (comms, unlocked seed/key before a learning mode, key count 0..6, ignition-key learning, partial sets on
 //! an interrupted mode) and the reply byte shape that `immobi::reply_value` / `seed_from_reply` decode.
 //!
-//! The reply byte layout is INFERRED (spec §5.2): the simulator is what pins our decoder until a real HDS capture
-//! settles it. The seed/key rules use the real private `seedkey::calc_key_immobi_08` (type 6); the 01-07MY type 4
-//! path is refused because its wire frame is not decoded.
+//! The reply byte layout is INFERRED: the simulator is what pins our decoder until a real HDS capture settles it.
+//! The seed/key rules use `seedkey::calc_key_immobi_08` (type 6); the 01-07MY type 4 path is refused because its wire
+//! frame is not decoded. A type 3 seed value 1 means "already unlocked" (as `immobirun::unlock` reads it).
 use crate::diagh::{self, DiagHError, DiagHLink};
 use crate::immobi::{self, Command, MODULE};
 use crate::seedkey;
@@ -246,7 +246,13 @@ impl ImmobiSim {
                 if !matches!(kind, 3 | 4 | 6) {
                     return Err(DiagHError::Error("sim: seed_kind must be 3, 4 or 6".into()));
                 }
-                self.seed_sent = Some(seed);
+                if kind == 3 && seed == 1 {
+                    // Type 3 seed 1 is the HDS "already unlocked" answer: the runner sends no SetKey for it.
+                    self.seed_sent = None;
+                    self.unlocked = true;
+                } else {
+                    self.seed_sent = Some(seed);
+                }
                 self.reply_seed(kind, seed);
                 Ok(())
             }

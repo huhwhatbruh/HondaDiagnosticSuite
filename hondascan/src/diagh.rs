@@ -5,7 +5,8 @@
 //! (hds-xref/decoded/protocol_properties.csv, rows 1, 2, 3, 13, 14, 17 and 133; row 17 is the immobilizer unit at module
 //! 0xD8, kept for its own fixed frames in `immobi.rs` — `request()` refuses 0xD8 generically; row 133 is PAT, whose
 //! INFO71 requests/replies are in `pat.rs`). NOT known, and not guessed here: the bus-level initialisation, the baud rate,
-//! the meaning of the data bytes of a readout / inforead, and what an ECU answers. No adapter in the repo can drive this line.
+//! the meaning of the data bytes of a readout / inforead, and what an ECU answers. Serial K-line (`transport/diagh_serial.rs`)
+//! and J2534-2 HONDA_DIAGH (`transport/j2534.rs`) can drive this line in the probes and `immobi` runner.
 //!
 //! Message: [command, length, data..., checksum]. `length` counts every byte of the message; the checksum makes all bytes sum to
 //! 0 modulo 256. Examples from HDS: wake-up `FE 04 91 6D`, stop `AD 04 F1 5E`, keep-awake `A0 05 70 01 EA`.

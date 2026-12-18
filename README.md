@@ -15,7 +15,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 > **Confirmed on a 2015 Accord (K24W1, CVT).** Seven cars are on the tested list so far, and every report improves it. I still need more Hondas:
 > **[open a vehicle report](../../issues/new?template=vehicle_report.md)** · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles)
 
-[Download v0.9.1](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.1) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.10.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.10.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
@@ -38,13 +38,13 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ## Download
 
-**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.9.1)** — every archive has a `.sha256` file beside it.
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.10.0)** — every archive has a `.sha256` file beside it.
 
 | Platform | Archive | Notes |
 |---|---|---|
-| Linux x86_64 | [`hondascan-0.9.1-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.1/hondascan-0.9.1-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
-| Windows 64-bit | [`hondascan-0.9.1-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.1/hondascan-0.9.1-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
-| Windows 32-bit | [`hondascan-0.9.1-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.9.1/hondascan-0.9.1-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| Linux x86_64 | [`hondascan-0.10.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.10.0/hondascan-0.10.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.10.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.10.0/hondascan-0.10.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.10.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.10.0/hondascan-0.10.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
 | macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the previous release | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
@@ -54,7 +54,7 @@ the udev rule and, for the GD101's J2534 mode, install a C compiler once — bot
 ### Quick start
 
 ```
-tar xzf hondascan-0.9.1-linux-x86_64.tar.gz && cd hondascan-0.9.1-linux-x86_64
+tar xzf hondascan-0.10.0-linux-x86_64.tar.gz && cd hondascan-0.10.0-linux-x86_64
 ./hondascan -a sim scan                    # no car: the built-in simulated one
 ./hondascan -a socketcan:can0 scan         # on the car: find the control units
 ./hondascan -a socketcan:can0 dtc          # trouble codes, every system
@@ -92,7 +92,8 @@ checked; everything else is **untested, not unsupported**. Details, per-car note
 
 Honda's own K-line (ISO 14230) and older DIAG-H links are in the source and simulator only; 113 of Honda's 182 systems use those
 older links. A read-only probe for PAT (A/T, DIAG-H row 133) decodes the EAT-P018 packets and the observed ATF temperature
-packet (PPID `0x21`) from captured frames; it has never run on a car. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
+packet (PPID `0x21`) from captured frames, and `hondascan immobi` speaks DIAG-H to the immobilizer/key functions; both have
+only run against fakes/captures, never on a car. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
 
 ## Safety and trust
 
@@ -102,8 +103,10 @@ packet (PPID `0x21`) from captured frames; it has never run on a car. Details: [
   firmware, not guessed from captures.
 - **Allowlisted.** The client sends a short list of diagnostic services and refuses everything else inside the program — never to
   "every control unit at once". The functions that change something (clearing codes, four actuator tests, fourteen writing functions)
-  each need a confirmation, the car's VIN and the conditions Honda's own tool checks. **Only clearing codes has run on a real
-  car**; the actuator tests and writing functions have never been run on one, so do not use them on yours. A clear removes the
+  each need a confirmation, the car's VIN and the conditions Honda's own tool checks. The immobilizer/key functions also
+  require confirmation and the car's VIN, and the public source has no seed/key calculation for them. **Only clearing codes
+  has run on a real car**; the actuator tests, writing functions and immobilizer writes have never been run on one, so do
+  not use them on yours. A clear removes the
   stored code, not the cause: if the fault is still present the module can set it again at once, and the command line
   re-reads the system right after a clear to tell you whether it came back. Details:
   [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety).
@@ -118,7 +121,7 @@ packet (PPID `0x21`) from captured frames; it has never run on a car. Details: [
 |---|---|
 | **Works on a real car** | Scan of engine/CVT, SRS and instrument cluster; trouble codes, live data, freeze frame, emissions readiness, recorded drives, health report, JSON export, `.tar.gz` backup; clearing trouble codes. Confirmed on a 2015 Accord with the GD101 in J2534 mode; ELM327 and M-VCI reports on other cars |
 | **Simulator only** | SocketCAN, slcan, K-line (ISO 14230), the four actuator tests and fourteen writing functions, the phone gateway |
-| **Not covered** | ABS and power steering stay silent on the confirmed car (they answered on a 2015 Accord over ELM327 in a user report). 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash, key and immobilizer functions are not built. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
+| **Not covered** | ABS and power steering stay silent on the confirmed car (they answered on a 2015 Accord over ELM327 in a user report). 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
 
 ## How it got here
 

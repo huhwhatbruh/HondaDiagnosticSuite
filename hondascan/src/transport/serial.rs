@@ -73,10 +73,10 @@ mod sys {
             #[cfg(target_os = "linux")]
             2000000 => libc::B2000000,
             // Linux termios has no B10400; open() uses termios2 BOTHER for it. The BSDs and macOS have no B constants
-            // above 230400: there speed_t is the baud rate itself. Not tried on a Mac: macOS may want the IOSSIOSPEED
-            // ioctl for these instead of termios.
+            // above 230400: there speed_t is the baud rate itself. 10400 is Linux-only here (macOS needs IOSSIOSPEED,
+            // which this code does not use, so refusing is better than silently leaving the port at its old speed).
             #[cfg(not(target_os = "linux"))]
-            10400 | 460800 | 500000 | 921600 | 1000000 | 2000000 => baud as libc::speed_t,
+            460800 | 500000 | 921600 | 1000000 | 2000000 => baud as libc::speed_t,
             _ => return None,
         })
     }
@@ -150,8 +150,11 @@ mod sys {
                     libc::cfsetospeed(&mut t, speed);
                     t.c_cc[libc::VMIN] = 0;
                     t.c_cc[libc::VTIME] = 0;
-                    libc::tcsetattr(fd, libc::TCSANOW, &t);
-                    Ok(())
+                    if libc::tcsetattr(fd, libc::TCSANOW, &t) != 0 {
+                        Err(io::Error::last_os_error())
+                    } else {
+                        Ok(())
+                    }
                 } else {
                     #[cfg(target_os = "linux")]
                     {

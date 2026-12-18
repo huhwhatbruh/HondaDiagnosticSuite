@@ -90,7 +90,13 @@ fn drive<L: DiagHLink, W: Write>(
             let _ = writeln!(out, "  TX {}", hex_spaced_upper(m));
         }
     }
-    let wake_replies = client.wake().map_err(|e| e.to_string())?;
+    let wake_replies = match client.wake() {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = client.stop();
+            return Err(e.to_string());
+        }
+    };
     let wake_rx: Vec<String> = wake_replies
         .iter()
         .filter_map(|(cmd, data)| diagh::build(*cmd, data).ok())
@@ -126,7 +132,10 @@ fn drive<L: DiagHLink, W: Write>(
                 Err(DiagHError::NoResponse(_)) => {
                     Reading { cycle, ppid, tx, rx: None, status: "no_reply", packet: None, ecu_model: None, error: None }
                 }
-                Err(e) => return Err(format!("PPID 0x{ppid:02X}: {e}")),
+                Err(e) => {
+                    let _ = client.stop();
+                    return Err(format!("PPID 0x{ppid:02X}: {e}"));
+                }
             };
             if !as_json {
                 let _ = writeln!(out, "TX {}", reading.tx);
@@ -182,6 +191,10 @@ fn drive<L: DiagHLink, W: Write>(
         }
         if cycle + 1 < cycles && interval_ms > 0 {
             std::thread::sleep(Duration::from_millis(interval_ms));
+            // Keep the module awake between polls; if it slept, re-send the wake blob once.
+            if client.keep_awake().is_err() {
+                let _ = client.wake();
+            }
         }
     }
 

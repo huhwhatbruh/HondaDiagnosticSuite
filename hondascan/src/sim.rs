@@ -67,7 +67,7 @@ fn nrc(sid: u8, code: u8) -> Vec<u8> {
 }
 
 /// A RoutineControl the fake knows (write.rs / writerun.rs): the routine ids it accepts (HDS's meter menu runs items
-/// A and 1-5 through one procedure, so the fake lists all six ids), a fixed option record (None:
+/// A and 1-7 through one procedure, so the fake lists all eight ids), a fixed option record (None:
 /// no bytes after the id, as HDS's CVT_ISL sends), and a read-back field that only takes `value` `wait_s` seconds after
 /// the start. When `status` is Some, HDS's proof is `RoutineControl(3)` instead: 0x7F before the wait, then that status
 /// byte. Every other id, control and option is refused; a start while another routine is still running is a
