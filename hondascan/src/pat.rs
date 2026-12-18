@@ -553,9 +553,11 @@ const EAT_P018_GEARS: &[(&str, &str, &str)] = &[
     ("1", "ATP1_B", "ATIND1_B"),
 ];
 
-/// Derived selector view of EAT-P018 PPID 0xB5. The 12 bits are HDS-linked (`tblEcuSignalXRef` row 12083); the
-/// P/R/N/D/2/1 switch and indicator names define the mapping, but only the Park capture has been confirmed on the
-/// car so far. A selector sweep is still pending, so this is a derived helper, not a separately verified signal.
+/// Derived selector view of EAT-P018 PPID 0xB5. The bits are HDS-linked (`tblEcuSignalXRef` row 12083); the P/R/N/D/2/1
+/// switch and indicator names define the mapping, and the issue #20 Element selector sweep (8 sessions, two samples
+/// per position, P -> R -> N -> D -> D with O/D OFF -> 2 -> 1 -> P) matched all 16 B5 replies. `od_indicator_on` is the
+/// HDS `AINDOD_B` (O/D indicator) bit, set in the two D-OFF samples. This is the selector position, not proof of the
+/// actually engaged gear.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatGear {
     pub selector_switches_on: Vec<&'static str>,
@@ -563,6 +565,7 @@ pub struct PatGear {
     pub selector: Option<&'static str>,
     pub indicator: Option<&'static str>,
     pub agrees: bool,
+    pub od_indicator_on: Option<bool>,
 }
 
 impl PatGear {
@@ -577,11 +580,12 @@ impl PatGear {
         } else {
             self.selector_indicators_on.join(", ")
         };
+        let od = if self.od_indicator_on == Some(true) { "; O/D indicator AINDOD_B ON" } else { "" };
         match (self.selector, self.indicator) {
-            (Some(s), Some(i)) if s == i => format!("{s} (selector switch {sw} ON, {s} indicator {ind} ON)"),
-            (Some(s), Some(i)) => format!("{s}? (selector switch {sw} ON, indicator {i} {ind} ON)"),
-            (Some(s), None) => format!("{s}? (selector switch {sw} ON, no single selector indicator ON: {ind})"),
-            (None, _) => format!("unclear (selector switches ON: {sw}; indicators ON: {ind})"),
+            (Some(s), Some(i)) if s == i => format!("{s} (selector switch {sw} ON, {s} indicator {ind} ON{od})"),
+            (Some(s), Some(i)) => format!("{s}? (selector switch {sw} ON, indicator {i} {ind} ON{od})"),
+            (Some(s), None) => format!("{s}? (selector switch {sw} ON, no single selector indicator ON: {ind}{od})"),
+            (None, _) => format!("unclear (selector switches ON: {sw}; indicators ON: {ind}{od})"),
         }
     }
 
@@ -592,7 +596,8 @@ impl PatGear {
             "agrees": self.agrees,
             "selector_switches_on": self.selector_switches_on,
             "selector_indicators_on": self.selector_indicators_on,
-            "note": "derived from HDS EAT-P018 P/R/N/D/2/1 switch and indicator names; selector sweep not yet captured",
+            "od_indicator_on": self.od_indicator_on,
+            "note": "derived from HDS EAT-P018 P/R/N/D/2/1 switch and indicator names; selector sweep captured on the issue #20 Element (D with O/D OFF sets AINDOD_B)",
         })
     }
 }
@@ -701,7 +706,15 @@ impl PatPacket {
         let gear_for = |sym: &str| EAT_P018_GEARS.iter().find(|g| g.1 == sym || g.2 == sym).map(|g| g.0);
         let selector = (switches_on.len() == 1).then(|| gear_for(switches_on[0])).flatten();
         let indicator = (indicators_on.len() == 1).then(|| gear_for(indicators_on[0])).flatten();
-        Some(PatGear { agrees: selector.is_some() && selector == indicator, selector, indicator, selector_switches_on: switches_on, selector_indicators_on: indicators_on })
+        let od_indicator_on = on("AINDOD_B");
+        Some(PatGear {
+            agrees: selector.is_some() && selector == indicator,
+            selector,
+            indicator,
+            selector_switches_on: switches_on,
+            selector_indicators_on: indicators_on,
+            od_indicator_on,
+        })
     }
 
     pub fn to_json(&self) -> serde_json::Value {

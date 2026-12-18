@@ -297,7 +297,7 @@ fn drive<L: DiagHLink, W: Write>(
                     if let Some(gear) = packet.gear() {
                         let _ = writeln!(
                             out,
-                            "  Gear selector: {} [derived from HDS EAT-P018 switch/indicator names; selector sweep not yet captured]",
+                            "  Gear selector: {} [derived from HDS EAT-P018 switch/indicator names; selector sweep captured on the issue #20 Element]",
                             gear.display()
                         );
                     }
