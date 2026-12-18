@@ -3,6 +3,15 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [Unreleased]
+
+### Fixed
+- **Interrupted or failed immobilizer writes hand the unit back.** After a learning mode was sent, any failure now sends
+  HDS's Cancellation (`0x35`) before the row-17 stop, and replies are accepted only from the immobilizer module (`0xD8`).
+  `hondascan immobi recover --port PORT|j2534:LIB|sim --yes` checks the pending record's VIN through the PCM, sends
+  Cancellation and the stop, writes the interrupted result and hand-back records, and clears the pending record left by a
+  killed process. Still fake/simulator-tested only; never run on a car.
+
 ## [0.10.0]
 
 ### Added
