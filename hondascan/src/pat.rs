@@ -646,6 +646,32 @@ impl PatPacket {
         (self.ppid == 0x21).then(|| self.field("VSP")).flatten().and_then(|f| f.value)
     }
 
+    /// One-line summary of the unverified 0x60/0x61/0x62 transmission fields when present: VNC/VNM km/h speeds,
+    /// two-byte Nc/NM RPM speeds, shift state SO and drive position ATPDRV.
+    pub fn transmission_summary(&self) -> Option<String> {
+        if !matches!(self.ppid, 0x60..=0x62) || self.confidence != PatConfidence::Unverified {
+            return None;
+        }
+        let mut parts = Vec::new();
+        for (sym, label) in [("VNC", "VNC output speed"), ("VNM", "VNM input speed")] {
+            if let Some(v) = self.field(sym).and_then(|f| f.value) {
+                parts.push(format!("{label} {v:.0} km/h"));
+            }
+        }
+        for (sym, label) in [("Nc", "Nc countershaft"), ("NM", "NM mainshaft")] {
+            if let Some(v) = self.field(sym).and_then(|f| f.value) {
+                parts.push(format!("{label} {v:.0} RPM"));
+            }
+        }
+        if let Some(f) = self.field("SO") {
+            parts.push(format!("SO shift {}", f.display()));
+        }
+        if let Some(f) = self.field("ATPDRV") {
+            parts.push(format!("ATPDRV {}", f.display()));
+        }
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+
     /// Derived P/R/N/D/2/1 selector state for EAT-P018 PPID 0xB5 when all selector switch/indicator fields decoded.
     pub fn gear(&self) -> Option<PatGear> {
         if self.ppid != 0xB5 || self.confidence != PatConfidence::HdsLinked {

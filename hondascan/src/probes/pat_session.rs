@@ -280,6 +280,9 @@ fn drive<L: DiagHLink, W: Write>(
                             gear.display()
                         );
                     }
+                    if let Some(summary) = packet.transmission_summary() {
+                        let _ = writeln!(out, "  Transmission: {summary} [HDS 0x60/0x61/0x62 layout; unverified on EAT-P018]");
+                    }
                     for f in &packet.fields {
                         let _ = writeln!(
                             out,
