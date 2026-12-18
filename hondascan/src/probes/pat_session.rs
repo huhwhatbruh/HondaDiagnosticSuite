@@ -2,10 +2,10 @@
 //! reads INFO71 PPIDs (`45 05 71 <ppid> <sum>`) and/or INFO72 PPID+PSN+byte-count queries
 //! (`45 07 72 <ppid> <psn> <bytes> <sum>`) and decodes the replies, then sends the row's stop message.
 //! HDS configures PAT as ISO_K at 10400 baud (`VEHICLE.sub_1f94`); `--baud` overrides it for adapters/tests.
-//! `--iso9141-init` performs ISO 9141-2's 5-baud slow init at 0x33 first (serial break, Linux only) and skips HDS's
-//! row-133 wake blob, for dumb VAG KKL cables that need the slow init before direct `45 05 71`/`45 07 72` requests
-//! (the sequence in GitHub issue #20's VAG KKL trace). Only INFO71/INFO72 reads are sent: no clear, no mode change,
-//! no write or actuator request.
+//! `--iso9141-init` performs ISO 9141-2's 5-baud slow init at 0x33 first (serial break; Linux and Windows, macOS
+//! refuses) and skips HDS's row-133 wake blob, for dumb VAG KKL cables that need the slow init before direct
+//! `45 05 71`/`45 07 72` requests (the sequence in GitHub issue #20's VAG KKL trace). Only INFO71/INFO72 reads are sent:
+//! no clear, no mode change, no write or actuator request.
 //!
 //!   pat-session PORT [--ppid 00,21,B5,B6] [--info72 PPID:PSN:BYTES[,..]] [--all] [--iso9141-init] [--baud 10400]
 //!               [--cycles N] [--interval-ms MS] [--log FILE] [--json]
@@ -14,7 +14,7 @@
 //! and 0xB6. `--all` reads every PPID probed in GitHub issue #20; `--info72` reads the captured PPID+PSN form
 //! (e.g. `--info72 00:00:05,01:00:05,17:00:05,18:00:16`); giving `--info72` alone skips the default INFO71 PPIDs.
 //! `--iso9141-init` replaces the row-133 wake blob with the 5-baud handshake (0x33 -> 55 08 08 -> F7 -> CC) and then
-//! reads directly; it is refused on non-Linux systems. `--cycles`/`--interval-ms` poll repeatedly (ATF temperature
+//! reads directly; it is refused on macOS. `--cycles`/`--interval-ms` poll repeatedly (ATF temperature
 //! changes as the car warms). Never run on a car unless the owner asks; tests use captured replies behind strict fakes.
 use crate::db::Database;
 use crate::diagh::{self, DiagHError, DiagHLink, HalfDuplexLink};
@@ -402,8 +402,9 @@ fn drive<L: DiagHLink, W: Write>(
         }
         if cycle + 1 < cycles && interval_ms > 0 {
             std::thread::sleep(Duration::from_millis(interval_ms));
-            // Keep the module awake between polls; if it slept, re-send the wake blob once.
-            if client.keep_awake().is_err() {
+            // Keep the module awake between polls. Only the HDS wake blob is re-sent when it goes unanswered:
+            // after --iso9141-init that blob is not a valid slow-init replacement and could disturb the VAG KKL.
+            if client.keep_awake().is_err() && slow_init.is_none() {
                 let _ = client.wake();
             }
         }
@@ -651,11 +652,25 @@ mod tests {
     #[test]
     fn slow_init_mode_sends_only_reads_and_stop_after_the_handshake() {
         let init = SlowInit { address: 0x33, kb1: 0x08, kb2: 0x08, echo_bytes: 0 };
-        let (sent, link) = fake_slow_link();
+        let id_reply = hex_bytes("05 0A 71 00 28 03 01 01 00 53");
+        let sent = Rc::new(RefCell::new(vec![]));
+        // Two cycles: the first read answers, keep-awake gets no reply (the old code re-sent HDS's wake blob here),
+        // then the second read answers.
+        let link = FakeLink { sent: sent.clone(), replies: VecDeque::from(vec![id_reply.clone(), id_reply]) };
+        let o = DriveOpts {
+            ppids: &[0x00],
+            info72: &[],
+            baud: PAT_BAUD,
+            repeat: Repeat { cycles: 2, interval_ms: 1 },
+            as_json: false,
+            slow_init: Some(init),
+        };
         let mut out = vec![];
-        drive(PatClient::new(link), opts(Some(init), false), None, &mut out).unwrap();
+        drive(PatClient::new(link), o, None, &mut out).unwrap();
         let sent = sent.borrow();
         assert_eq!(sent[0], info71_request(0x00), "first frame after slow init is the INFO71 read, not a wake blob");
+        assert_eq!(sent[1], pat_profile().keep_awake.to_vec());
+        assert_eq!(sent[2], info71_request(0x00), "second cycle reads after the unanswered keep-awake");
         assert_eq!(sent.last().unwrap(), &pat_profile().stop.to_vec());
         for frame in sent.iter() {
             assert!(frame[0] == 0x45 || frame == &pat_profile().stop.to_vec(), "unexpected frame after slow init: {frame:02X?}");

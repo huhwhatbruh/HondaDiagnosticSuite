@@ -10,15 +10,15 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   INFO72 form `45 07 72 <ppid> <psn> <bytes> <checksum>` and parses `05 <len> 72 <ppid> <psn> <payload> <checksum>`, replaying
   the issue #20 captures (`00:00:05` returns the 5-byte A/T ID, `00:00:16` returns 22 bytes, `01:00:05`/`17:00:05`/`18:00:16`
   return valid empty replies). The neighboring PAT layouts 0x22/0x72 (0x21 plus SHD) and 0x25/0x75 (0x22 without SHE) are
-  decoded from HDS's tables and marked unverified, so optional probes show fields if the car answers with data; the
-  0x60/0x61/0x62 layouts (transmission speeds VNC/VNM km/h, two-byte NEW/Nc/NM RPM, shift state SO, positions ATPDRV/
-  ATNP/ATPR) are likewise decoded from HDS's stored converter coefficients and marked unverified, with a `Transmission:`
-  summary line. B5 output now
+  decoded from HDS's tables and marked unverified (not probed yet), so optional probes show fields if the car answers with
+  data; the unlinked 0x60/0x61/0x62 layouts (transmission speeds VNC/VNM km/h, two-byte NEW/Nc/NM RPM, shift state SO,
+  positions ATPDRV/ATNP/ATPR; same shapes as the EAT-P022/P023-linked 0x10/0x11/0x12 tables) are likewise decoded from HDS's
+  stored converter coefficients and marked unverified, with a `Transmission:` summary line. B5 output now
   includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names; the issue #20
   selector sweep matched all 16 B5 replies, with `od_indicator_on` reporting `AINDOD_B` for D with O/D OFF), and 0x21
   prints an unverified `Vehicle speed` line from its VSP field.
   `pat-session --iso9141-init` adds the ISO 9141-2 5-baud slow init at 0x33 (0x55, 08 08/94 94, ~KB2, 0xCC) via serial break,
-  Linux only, and skips the HDS wake blob for dumb VAG KKL cables; mock-tested only. Still capture/fake-tested only; never
+  on Linux and Windows (not macOS), and skips the HDS wake blob for dumb VAG KKL cables; mock-tested only. Still capture/fake-tested only; never
   run on a car.
 
 ### Fixed
@@ -39,8 +39,8 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   row's keep-awake between cycles (and re-waking if it goes unanswered). `0x21` matched the three thermal captures in
   issue 20 (16, 49 and 67 °C) but has no independent thermometer reference yet; `0x71` and `0xE2` stay marked
   unverified, `0xC5` is raw-only, and valid empty replies are reported as empty. 10400 baud is implemented on Linux
-  through `termios2` `BOTHER` (other systems refuse 10400 instead of silently keeping another speed). Tested against
-  captured frames and strict fakes; never run on a car.
+  through `termios2` `BOTHER` and set directly in Windows's DCB `BaudRate`; macOS refuses 10400 instead of silently
+  keeping another speed. Tested against captured frames and strict fakes; never run on a car.
 - **Two more CVT inclination-sensor learn steps and two more meter maintenance resets**, bringing the writing functions
   from ten to fourteen: `cvt_isl_learn_two_1` and `cvt_isl_learn_two_2` (stage two, routine `0x1149`, across an ignition
   cycle) and `meter_maint_6`/`meter_maint_7` (US smart-maintenance items 6 and 7, routines `0x7027`/`0x7028`, refused by

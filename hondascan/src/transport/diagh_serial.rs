@@ -5,9 +5,10 @@
 //! pin 14 by default (vendor property `DIAG_H_PIN`: 1, 3, 8, 9, 11, 12, 13 or 14). This layer only moves bytes;
 //! `diagh::HalfDuplexLink` checks the echo a one-wire cable returns.
 //!
-//! `SerialLine::iso9141_slow_init` is the optional ISO 9141-2 5-baud slow init (Linux; serial break toggled at 200 ms per bit)
-//! that a dumb VAG KKL cable needs before the INFO requests: address 0x33 at 5 baud, then 0x55, two key bytes (08 08 or 94 94),
-//! ~KB2 and inverted address (~0x33 = 0xCC) at 10400 baud (ISO 9141-2 W1..W5; GitHub issue #20's VAG KKL trace).
+//! `SerialLine::iso9141_slow_init` is the optional ISO 9141-2 5-baud slow init (Linux TIOCSBRK/TIOCCBRK, Windows
+//! SetCommBreak/ClearCommBreak; serial break toggled at 200 ms per bit) that a dumb VAG KKL cable needs before the INFO
+//! requests: address 0x33 at 5 baud, then 0x55, two key bytes (08 08 or 94 94), ~KB2 and inverted address (~0x33 = 0xCC)
+//! at 10400 baud (ISO 9141-2 W1..W5; GitHub issue #20's VAG KKL trace).
 use super::serial::SerialPort;
 use crate::diagh::RawLine;
 use std::collections::VecDeque;
@@ -176,8 +177,8 @@ impl SerialLine {
     }
 
     /// ISO 9141-2 5-baud slow init at 0x33 on the opened line (which must be at 10400 baud for the handshake): a VAG KKL
-    /// needs this before INFO71/INFO72 reads. Linux only; no bytes are sent on the 10400-baud line after `~KB2` is
-    /// answered except the handshake.
+    /// needs this before INFO71/INFO72 reads. Linux and Windows (macOS refuses); no bytes are sent on the 10400-baud line
+    /// after `~KB2` is answered except the handshake.
     pub fn iso9141_slow_init(&mut self) -> io::Result<SlowInit> {
         self.pending.clear();
         let mut delay = |ms: u64| std::thread::sleep(Duration::from_millis(ms));

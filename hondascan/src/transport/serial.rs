@@ -73,7 +73,7 @@ mod sys {
             #[cfg(target_os = "linux")]
             2000000 => libc::B2000000,
             // Linux termios has no B10400; open() uses termios2 BOTHER for it. The BSDs and macOS have no B constants
-            // above 230400: there speed_t is the baud rate itself. 10400 is Linux-only here (macOS needs IOSSIOSPEED,
+            // above 230400: there speed_t is the baud rate itself. On Unix 10400 is Linux-only here (macOS needs IOSSIOSPEED,
             // which this code does not use, so refusing is better than silently leaving the port at its old speed).
             #[cfg(not(target_os = "linux"))]
             460800 | 500000 | 921600 | 1000000 | 2000000 => baud as libc::speed_t,
@@ -237,7 +237,7 @@ mod sys {
 
         #[cfg(not(target_os = "linux"))]
         pub fn set_break(&self, _on: bool) -> io::Result<()> {
-            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
+            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux and Windows only"))
         }
 
         /// Drop bytes already received (break residue and echoes) before the 10400-baud handshake.
@@ -252,7 +252,7 @@ mod sys {
 
         #[cfg(not(target_os = "linux"))]
         pub fn flush_input(&self) -> io::Result<()> {
-            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
+            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux and Windows only"))
         }
 
         pub fn close(&self) {
@@ -267,7 +267,7 @@ mod sys {
 #[cfg(windows)]
 mod sys {
     use super::*;
-    use windows_sys::Win32::Devices::Communication::{GetCommState, PurgeComm, SetCommState, SetCommTimeouts, COMMTIMEOUTS, DCB, PURGE_RXCLEAR, PURGE_TXCLEAR};
+    use windows_sys::Win32::Devices::Communication::{ClearCommBreak, GetCommState, PurgeComm, SetCommBreak, SetCommState, SetCommTimeouts, COMMTIMEOUTS, DCB, PURGE_RXCLEAR, PURGE_TXCLEAR};
     use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{CreateFileW, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL, OPEN_EXISTING};
 
@@ -363,12 +363,23 @@ mod sys {
             }
         }
 
-        pub fn set_break(&self, _on: bool) -> io::Result<()> {
-            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
+        /// Start/stop a break (TX held low), the USB K-line adapter's 5-baud slow-init bit-bang on Windows.
+        pub fn set_break(&self, on: bool) -> io::Result<()> {
+            let ok = unsafe { if on { SetCommBreak(self.raw()) } else { ClearCommBreak(self.raw()) } };
+            if ok == 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
         }
 
+        /// Drop bytes already received (break residue and echoes) before the 10400-baud handshake.
         pub fn flush_input(&self) -> io::Result<()> {
-            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
+            if unsafe { PurgeComm(self.raw(), PURGE_RXCLEAR) } == 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
         }
 
         pub fn close(&self) {

@@ -22,8 +22,8 @@
 //!   labelled ATF temperature here; all fields are unverified.
 //! - PPIDs `0xE2`/`0xE0`: HDS PAT tables rows 38145..38155 / 38124..38136, linked to no ECU (unverified layouts).
 //!
-//! Read only: this module builds only INFO71 requests. It never sends `CB_CLEAR = 0x41`, `CB_CHANGE_MODEC = 0x23`
-//! or `CB_ACQUIRE_INFO_A = 0x7D`, and no write/actuator command exists here.
+//! Read only: this module builds only INFO71 and INFO72 requests. It never sends `CB_CLEAR = 0x41`,
+//! `CB_CHANGE_MODEC = 0x23` or `CB_ACQUIRE_INFO_A = 0x7D`, and no write/actuator command exists here.
 
 use crate::diagh::{self, DiagHError, DiagHLink};
 use crate::hexfmt::hex_spaced_upper;
@@ -167,7 +167,8 @@ pub const PAT_25_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x25, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
 ];
 
-/// PPID 0x60 layout from HDS PAT `tblPids` rows 37489..37507 (EAT-P022/EAT-P023 family; not linked to EAT-P018).
+/// PPID 0x60 layout from HDS PAT `tblPids` rows 37489..37507 (same shape as the EAT-P022/EAT-P023-linked 0x10
+/// table, but its own signal rows link to no ECU and it is not linked to EAT-P018).
 /// Carries the transmission-speed candidates VNC (output/countershaft, km/h) and VNM (input/mainshaft, km/h), shift
 /// control SO and drive/neutral/reverse positions ATPDRV/ATNP/ATPR.
 pub const PAT_60_SIGNALS: &[PatSignalDef] = &[
@@ -862,27 +863,27 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x22 | 0x72 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x22/0x72 layout (0x21 plus SHD) is linked to no EAT-P018 ECU and returned valid empty replies on the Element captures; decoded fields are unverified.",
+            "HDS PAT tblPids 0x22/0x72 layout (0x21 plus SHD) is linked to no EAT-P018 ECU and not probed in issue #20 captures yet; decoded fields are unverified.",
             PAT_22_SIGNALS,
         ),
         0x25 | 0x75 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE) is linked to no EAT-P018 ECU and returned valid empty replies on the Element captures; decoded fields are unverified.",
+            "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE) is linked to no EAT-P018 ECU and not probed in issue #20 captures yet; decoded fields are unverified.",
             PAT_25_SIGNALS,
         ),
         0x60 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x60 layout (EAT-P022/EAT-P023 family, not linked to EAT-P018 and not probed in issue #20 captures yet) carries transmission speeds VNC/VNM (km/h), shift control SO and positions ATPDRV/ATNP/ATPR; decoded fields are unverified.",
+            "HDS PAT tblPids 0x60 layout (same shape as the EAT-P022/EAT-P023-linked 0x10 table, but its own signal rows link to no ECU; not linked to EAT-P018 and not probed in issue #20 captures yet) carries transmission speeds VNC/VNM (km/h), shift control SO and positions ATPDRV/ATNP/ATPR; decoded fields are unverified.",
             PAT_60_SIGNALS,
         ),
         0x61 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x61 layout (EAT-P022/EAT-P023 family, not linked to EAT-P018 and not probed in issue #20 captures yet) adds ABSTH/RELTH, two-byte NEW/Nc/NM speeds and APS to 0x60; decoded fields are unverified.",
+            "HDS PAT tblPids 0x61 layout (same shape as the EAT-P022/EAT-P023-linked 0x11 table, but its own signal rows link to no ECU; not linked to EAT-P018 and not probed in issue #20 captures yet) adds ABSTH/RELTH, two-byte NEW/Nc/NM speeds and APS to 0x60; decoded fields are unverified.",
             PAT_61_SIGNALS,
         ),
         0x62 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x62 layout (EAT-P022/EAT-P023 family, not linked to EAT-P018 and not probed in issue #20 captures yet) is 0x61 without APS; decoded fields are unverified.",
+            "HDS PAT tblPids 0x62 layout (same shape as the EAT-P022/EAT-P023-linked 0x12 table, but its own signal rows link to no ECU; not linked to EAT-P018 and not probed in issue #20 captures yet) is 0x61 without APS; decoded fields are unverified.",
             PAT_62_SIGNALS,
         ),
         0xE2 => (
@@ -905,9 +906,9 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             "HDS PAT tables exist for 0x23/0x73 (0x23 adds LC at offset 7 bit 0x20), but the Element captures returned valid empty replies; raw payload only, layout unverified.",
             &[],
         ),
-        0x10 => (
+        0x10..=0x12 => (
             PatConfidence::Unknown,
-            "An HDS PAT table exists for 0x10 but the Element capture returned a valid empty reply; raw payload only, not decoded.",
+            "HDS PAT tblPids has rows for 0x10/0x11/0x12 (same shape as 0x60/0x61/0x62, linked to EAT-P022/EAT-P023 rather than EAT-P018); 0x10 and 0x11 returned valid empty replies on the Element captures, 0x12 was not probed; raw payload only, not decoded.",
             &[],
         ),
         0x33 => (
@@ -917,7 +918,7 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         _ => (
             PatConfidence::Unknown,
-            "No HDS PAT table for this PPID; raw payload only.",
+            "No decoded HDS PAT tblPids layout for this PPID; raw payload only.",
             &[],
         ),
     };
