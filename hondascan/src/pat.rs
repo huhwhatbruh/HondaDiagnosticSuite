@@ -1,0 +1,532 @@
+//! Honda PAT (A/T) K-line protocol: DIAG-H protocol row 133 and the INFO71 requests captured from a 2003 Element
+//! AWD 4AT (GitHub issue #20, A/T ID 28 03 01 01 00 = EAT-P018 `28030*0100`).
+//!
+//! Framing is Honda DIAG-H (`diagh.rs`; HDS `protocol_properties.csv` row 133): request `45 05 71 <ppid> <sum>`
+//! (`CB_INFOREAD = 0x45`, INFO71 sub-opcode `0x71`) and positive reply `05 <len> 71 <ppid> <payload...> <sum>`,
+//! with length = total bytes and all bytes summing to 0 mod 256. Empty payloads (`05 05 71 <ppid> <sum>`) are valid
+//! replies. HDS's PAT setup (`VEHICLE.sub_1f94`) uses physical layer ISO_K at 10400 baud; `transport/diagh_serial.rs`
+//! opens explicit bauds for this path.
+//!
+//! Signal sources:
+//! - EAT-P018 (`28030*0100`, HDS ECU row 12083): 29 signals on PPIDs `0xB5` and `0xB6` only (`tblEcuSignalXRef`,
+//!   `tblSignal`, `tblPids` rows 37955..38020). `0xC5` is not linked to EAT-P018.
+//! - PPID `0x21`: HDS PAT table rows 37412..37424 (same layout as EAT-P022 `0x21`). Not in EAT-P018's HDS signal
+//!   list, but in three Element thermal captures offsets 8/9 (`TATF` voltage, `TFT` degC) tracked ATF temperature
+//!   (16 -> 49 -> 67 degC, 3.14 -> 1.71 -> 1.16 V); other fields remain unverified on EAT-P018.
+//! - PPID `0x71`: rows 37569..37581 have the same layout, but its 13 signal rows are linked to no ECU and the Element
+//!   payload stayed byte-identical across every session and thermal state (`5B 57` at offsets 8/9). It is NOT
+//!   labelled ATF temperature here; all fields are unverified.
+//! - PPIDs `0xE2`/`0xE0`: HDS PAT tables rows 38145..38155 / 38124..38136, linked to no ECU (unverified layouts).
+//!
+//! Read only: this module builds only INFO71 requests. It never sends `CB_CLEAR = 0x41`, `CB_CHANGE_MODEC = 0x23`
+//! or `CB_ACQUIRE_INFO_A = 0x7D`, and no write/actuator command exists here.
+
+use crate::diagh::{self, DiagHError, DiagHLink};
+use crate::hexfmt::hex_spaced_upper;
+
+/// HDS protocol row for PAT (A/T), see `diagh::PROFILES`.
+pub const ROW: u32 = 133;
+/// HDS `CB_INFOREAD` for row 133 (also the keep-awake message byte).
+pub const INFOREAD: u8 = 0x45;
+/// INFO71 sub-opcode inside an INFOREAD request.
+pub const INFO71: u8 = 0x71;
+/// Command byte observed in every positive PAT reply (`05 0A 71 00 ...`).
+pub const POSITIVE: u8 = 0x05;
+/// Default PPIDs: the ECU ID plus the two PPIDs linked to EAT-P018 (`tblEcuSignalXRef` row 12083).
+pub const DEFAULT_PPIDS: &[u8] = &[0x00, 0xB5, 0xB6];
+/// Every PPID probed in GitHub issue #20 (catalogued EAT-P018 plus the observed extras and valid empty replies).
+pub const PROBED_PPIDS: &[u8] = &[0x00, 0x21, 0x71, 0xB5, 0xB6, 0xC5, 0xE2, 0xE0, 0x23, 0x73, 0x10, 0x33];
+
+/// HDS converter ids used by the PAT tables (`converters.csv`), kept explicit so tests can match the decoded tables.
+pub const CONV_BOOL: u16 = 3319; // state table: 0 OFF, 1/2/4/8/16/32/64/128/255 ON
+pub const CONV_CURRENT: u16 = 2458; // RAWDATA * 0.005 A
+pub const CONV_SPEED: u16 = 2447; // RAWDATA km/h
+pub const CONV_TATF: u16 = 2562; // ATF sensor voltage: formula RAWDATA * 5 / 255, stored f32 coefficient 0.019600000232458115
+pub const CONV_TFT: u16 = 2577; // RAWDATA - 40 degC
+pub const CONV_IDENTITY: u16 = 2451; // RAWDATA (shift map, etc.)
+pub const CONV_ODOMTR: u16 = 2139; // ODOMTR for EAT, RAWDATA Km
+pub const CONV_PERCENT: u16 = 2446; // RAWDATA %
+pub const CONV_HALF_PERCENT: u16 = 2511; // RAWDATA * 0.5 %
+
+/// A signal definition from HDS's PAT tables: one signal, its parts (offset, mask) in big-endian order, converter and unit.
+#[derive(Debug, Clone, Copy)]
+pub struct PatSignalDef {
+    pub ppid: u8,
+    pub symbol: &'static str,
+    pub description: &'static str,
+    pub parts: &'static [(usize, u32)],
+    pub converter: Option<u16>,
+    pub unit: &'static str,
+}
+
+/// EAT-P018 (`28030*0100`, ECU row 12083) 29 signals on B5/B6. Sources: `tblEcuSignalXRef` row 12083 ->
+/// `tblSignalPidXref` -> `tblPids` rows 37955..38020; converters from `tblSignalConverterXref`.
+pub const EAT_P018_SIGNALS: &[PatSignalDef] = &[
+    // 0xB5: switches, indicators, shift map
+    PatSignalDef { ppid: 0xB5, symbol: "ATPN_B", description: "A/T N SWITCH", parts: &[(0, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATP2_B", description: "A/T 2 SWITCH", parts: &[(0, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATP1_B", description: "A/T 1 SWITCH", parts: &[(0, 0x80)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATPFWD_B", description: "FORWARD SWITCH", parts: &[(1, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATPP_B", description: "A/T P SWITCH", parts: &[(1, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATPRVS_B", description: "REVERSE SWITCH", parts: &[(1, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATPD_B", description: "A/T D SWITCH", parts: &[(1, 0x08)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ODSW_B", description: "O/D SWITCH", parts: &[(2, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "MAPS_B", description: "SHIFT MAP NUMBER", parts: &[(4, 0xFF)], converter: Some(CONV_IDENTITY), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "SLC_B", description: "SHIFT LOCK SOL", parts: &[(5, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ACC_B", description: "A/C Clutch", parts: &[(5, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATINDP_B", description: "P INDICATOR", parts: &[(6, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATINDR_B", description: "R INDICATOR", parts: &[(6, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATINDN_B", description: "N INDICATOR", parts: &[(6, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATIND2_B", description: "2 INDICATOR", parts: &[(6, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATIND1_B", description: "1 INDICATOR", parts: &[(6, 0x80)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "CRSSGB_B", description: "CRUISE CONTROL", parts: &[(7, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "CRSSGC_B", description: "DOWNSHIFT REQUEST 1", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "CRSSGD_B", description: "DOWNSHIFT REQUEST 2", parts: &[(7, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "OP3SW_B", description: "3rd PRESSURE SWITCH", parts: &[(8, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "ATINDD_B", description: "D INDICATOR", parts: &[(9, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0xB5, symbol: "AINDOD_B", description: "OD INDICATOR", parts: &[(9, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    // 0xB6: DFT/shift/function control; ODOMTR_B is a big-endian 16-bit count
+    PatSignalDef { ppid: 0xB6, symbol: "DFTMON_B", description: "DFT MONITOR", parts: &[(0, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xB6, symbol: "DFTERR_B", description: "DFT ERROR CODE", parts: &[(1, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xB6, symbol: "DFTRLT_B", description: "DFT RESULT", parts: &[(2, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xB6, symbol: "SFCMAT_B", description: "SFT CTRL MODE", parts: &[(3, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xB6, symbol: "SFTERR_B", description: "SFT ERROR CODE", parts: &[(4, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xB6, symbol: "ODOMTR_B", description: "DISTANCE TRAVELED SINCE BATTERY CONNECTED", parts: &[(5, 0xFF), (6, 0xFF)], converter: Some(CONV_ODOMTR), unit: "Km" },
+    PatSignalDef { ppid: 0xB6, symbol: "FCCMAT_B", description: "FUNCTION CTRL", parts: &[(7, 0xFF)], converter: None, unit: "" },
+];
+
+/// PPID 0x21 layout from HDS PAT `tblPids` rows 37412..37424 (0x71 rows 37569..37581 have the same layout).
+pub const PAT_21_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x21, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x21, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x21, symbol: "ICMDB", description: "A/T C.P.C. SOL VLV. B COMMAND", parts: &[(2, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x21, symbol: "IACTB", description: "A/T C.P.C. SOL VLV. B ACTUAL", parts: &[(3, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x21, symbol: "ICMDC", description: "A/T C.P.C. SOL VLV. C COMMAND", parts: &[(4, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x21, symbol: "IACTC", description: "A/T C.P.C. SOL VLV. C ACTUAL", parts: &[(5, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x21, symbol: "VSP", description: "VEHICLE SPEED", parts: &[(6, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x21, symbol: "SHA", description: "A/T SHIFT SOL VLV. A", parts: &[(7, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x21, symbol: "SHB", description: "A/T SHIFT SOL VLV. B", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x21, symbol: "SHC", description: "A/T SHIFT SOL VLV. C", parts: &[(7, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x21, symbol: "SHE", description: "A/T SHIFT SOL VLV. E", parts: &[(7, 0x10)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x21, symbol: "TATF", description: "ATF TEMP SENSOR", parts: &[(8, 0xFF)], converter: Some(CONV_TATF), unit: "V" },
+    PatSignalDef { ppid: 0x21, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+];
+
+/// PPID 0xE2 layout from HDS PAT `tblPids` rows 38145..38155 (linked to no ECU in `tblEcuSignalXRef`).
+pub const PAT_E2_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0xE2, symbol: "ETR_B", description: "ETR", parts: &[(0, 0xFF)], converter: Some(CONV_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0xE2, symbol: "ECL_B", description: "ECL_B", parts: &[(1, 0xFF)], converter: Some(CONV_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0xE2, symbol: "THP_B", description: "THP_B", parts: &[(2, 0xFF)], converter: Some(CONV_HALF_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0xE2, symbol: "LCFNMT_B", description: "LCFNMT_B", parts: &[(3, 0x01)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE2, symbol: "SHFCKI_B", description: "SHFCKI_B", parts: &[(3, 0x02)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE2, symbol: "NPS1JF_B", description: "NPS1JF_B", parts: &[(3, 0x04)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE2, symbol: "OK70B_B", description: "OK70B_B", parts: &[(4, 0x01)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE2, symbol: "OKAT40_B", description: "OKAT40_B", parts: &[(4, 0x02)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE2, symbol: "RNP1JF_B", description: "RNP1JF_B", parts: &[(5, 0x01)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE2, symbol: "GRATIO_B", description: "AT GEAR RATIO", parts: &[(6, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE2, symbol: "APAT_B", description: "APAT_B", parts: &[(7, 0xFF)], converter: None, unit: "" },
+];
+
+/// PPID 0xE0 layout from HDS PAT `tblPids` rows 38124..38136 (only used if a non-empty payload is ever seen).
+pub const PAT_E0_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0xE0, symbol: "ETR", description: "ETR", parts: &[(0, 0xFF)], converter: Some(CONV_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0xE0, symbol: "ECL", description: "ECL", parts: &[(1, 0xFF)], converter: Some(CONV_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0xE0, symbol: "THP", description: "THP", parts: &[(2, 0xFF)], converter: Some(CONV_HALF_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0xE0, symbol: "SFTCOMAT", description: "SFTCOMAT", parts: &[(3, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "LCFUNCMOT", description: "LCFUNCMOT", parts: &[(4, 0x01)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "SHFCHKI", description: "SHFCHKI", parts: &[(4, 0x02)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "NOPOS1JF", description: "NOPOS1JF", parts: &[(4, 0x04)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "OK70B", description: "OK70B", parts: &[(5, 0x01)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "OKAT40", description: "OKAT40", parts: &[(5, 0x02)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "RNOP1JF", description: "RNOP1JF", parts: &[(6, 0x01)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "GRATIO", description: "AT GEAR RATIO", parts: &[(7, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "HJSPNSTP", description: "HJSPNSTP", parts: &[(8, 0x01)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE0, symbol: "FCCOMAT", description: "FCCOMAT", parts: &[(8, 0xFF)], converter: None, unit: "" },
+];
+
+/// Build the read-only INFO71 request for `ppid`: `45 05 71 <ppid> <checksum>`.
+pub fn info71_request(ppid: u8) -> Vec<u8> {
+    diagh::build(INFOREAD, &[INFO71, ppid]).expect("a five-byte PAT request always fits a DIAG-H frame")
+}
+
+/// One positive PAT INFO71 reply after framing and header checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatReply {
+    pub ppid: u8,
+    pub payload: Vec<u8>,
+}
+
+impl PatReply {
+    /// The reply as it appeared on the line (`05 <len> 71 <ppid> <payload> <sum>`).
+    pub fn frame(&self) -> Result<Vec<u8>, DiagHError> {
+        let mut data = vec![INFO71, self.ppid];
+        data.extend_from_slice(&self.payload);
+        diagh::build(POSITIVE, &data)
+    }
+}
+
+/// Parse one PAT INFO71 reply. Rejects bad framing/checksums, any command other than observed positive `0x05`,
+/// a non-INFO71 reply, and (when `expected_ppid` is given) a reply for another PPID. Empty payloads are valid.
+pub fn parse_info71_reply(msg: &[u8], expected_ppid: Option<u8>) -> Result<PatReply, DiagHError> {
+    let (command, data) = diagh::parse(msg)?;
+    if command != POSITIVE {
+        return Err(DiagHError::Error(format!(
+            "PAT reply command 0x{command:02X} is not the observed positive reply 0x{POSITIVE:02X}: {}",
+            hex_spaced_upper(msg)
+        )));
+    }
+    if data.len() < 2 || data[0] != INFO71 {
+        return Err(DiagHError::Error(format!(
+            "not a PAT INFO71 reply (expected data 71 <ppid> ...): {}",
+            hex_spaced_upper(msg)
+        )));
+    }
+    let ppid = data[1];
+    if let Some(want) = expected_ppid {
+        if ppid != want {
+            return Err(DiagHError::Error(format!(
+                "PAT reply is for PPID 0x{ppid:02X}, expected 0x{want:02X}: {}",
+                hex_spaced_upper(msg)
+            )));
+        }
+    }
+    Ok(PatReply { ppid, payload: data[2..].to_vec() })
+}
+
+pub fn pat_profile() -> &'static diagh::Profile {
+    diagh::profile(ROW).expect("PAT profile row 133 is listed in diagh::PROFILES")
+}
+
+/// Read-only PAT client over a DIAG-H link: wake, INFO71 reads by PPID, stop. It never builds clear or write frames.
+pub struct PatClient<L: DiagHLink> {
+    pub link: L,
+    pub p2: f64,
+}
+
+impl<L: DiagHLink> PatClient<L> {
+    pub fn new(link: L) -> PatClient<L> {
+        PatClient { link, p2: 0.5 }
+    }
+
+    /// Send HDS row 133's five wake-up messages; returns every reply it receives (test doubles may answer only PAT).
+    pub fn wake(&mut self) -> Result<Vec<(u8, Vec<u8>)>, DiagHError> {
+        let p = pat_profile();
+        let mut out = vec![];
+        for m in diagh::split(p.wake)? {
+            self.link.send(&m)?;
+            if let Some(r) = self.link.recv(self.p2)? {
+                out.push(diagh::parse(&r)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Send `45 05 71 <ppid> <sum>` and parse the reply. Echo-only silence is `DiagHError::NoResponse`.
+    pub fn read_ppid(&mut self, ppid: u8, timeout: Option<f64>) -> Result<PatReply, DiagHError> {
+        let req = info71_request(ppid);
+        self.link.send(&req)?;
+        match self.link.recv(timeout.filter(|t| *t != 0.0).unwrap_or(self.p2))? {
+            None => Err(DiagHError::NoResponse(format!("no PAT reply to PPID 0x{ppid:02X}"))),
+            Some(r) => parse_info71_reply(&r, Some(ppid)),
+        }
+    }
+
+    /// Send HDS row 133's stop message (`2E 04 F1 DD`) and wait for any reply, ignoring its contents.
+    pub fn stop(&mut self) -> Result<(), DiagHError> {
+        let p = pat_profile();
+        self.link.send(p.stop)?;
+        let _ = self.link.recv(self.p2)?;
+        Ok(())
+    }
+}
+
+/// How far a decoded PAT field or packet is established.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatConfidence {
+    /// PPID 0x00, the ECU ID.
+    Identify,
+    /// Linked to EAT-P018 (`28030*0100`) by HDS `tblEcuSignalXRef`.
+    HdsLinked,
+    /// HDS PAT layout not linked to EAT-P018, but the field tracks ATF temperature in the Element thermal captures.
+    ThermalObserved,
+    /// No ECU linkage and no independent confirmation: do not use as a verified vehicle value.
+    Unverified,
+    /// The ECU returned a valid empty INFO71 reply.
+    Empty,
+    /// No HDS PAT table for this PPID; payload shown raw only.
+    Unknown,
+}
+
+impl PatConfidence {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PatConfidence::Identify => "identify",
+            PatConfidence::HdsLinked => "hds_eat_p018",
+            PatConfidence::ThermalObserved => "observed_thermal",
+            PatConfidence::Unverified => "unverified",
+            PatConfidence::Empty => "empty",
+            PatConfidence::Unknown => "unknown",
+        }
+    }
+}
+
+/// One decoded field of a PAT payload.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatField {
+    pub ppid: u8,
+    pub offset: usize,
+    pub mask: u32,
+    pub symbol: &'static str,
+    pub description: &'static str,
+    pub raw: Option<u64>,
+    pub value: Option<f64>,
+    pub text: Option<&'static str>,
+    pub unit: &'static str,
+    pub confidence: PatConfidence,
+    pub error: Option<&'static str>,
+}
+
+impl PatField {
+    pub fn display(&self) -> String {
+        if let Some(e) = self.error {
+            return e.to_string();
+        }
+        if let Some(t) = self.text {
+            return t.to_string();
+        }
+        let Some(v) = self.value else { return "---".into() };
+        let s = if v.fract() == 0.0 {
+            format!("{v:.0}")
+        } else {
+            format!("{v:.3}").trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        if self.unit.is_empty() || self.unit == "<no units>" {
+            s
+        } else {
+            format!("{s} {}", self.unit)
+        }
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "offset": self.offset,
+            "mask": format!("0x{:02X}", self.mask),
+            "symbol": self.symbol,
+            "description": self.description,
+            "raw": self.raw,
+            "value": self.value,
+            "text": self.text,
+            "unit": self.unit,
+            "confidence": self.confidence.as_str(),
+            "display": self.display(),
+            "error": self.error,
+        })
+    }
+}
+
+/// Decoded view of one PAT PPID reply.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatPacket {
+    pub ppid: u8,
+    pub payload: Vec<u8>,
+    pub confidence: PatConfidence,
+    pub note: &'static str,
+    pub fields: Vec<PatField>,
+}
+
+impl PatPacket {
+    pub fn field(&self, symbol: &str) -> Option<&PatField> {
+        self.fields.iter().find(|f| f.symbol == symbol)
+    }
+
+    /// The ECU ID as upper-case hex digits for PPID 0x00 (e.g. `2803010100`), else None.
+    pub fn ecu_id(&self) -> Option<String> {
+        if self.ppid != 0x00 || self.payload.is_empty() {
+            return None;
+        }
+        Some(self.payload.iter().map(|b| format!("{b:02X}")).collect())
+    }
+
+    /// ATF temperature only for PPID 0x21, whose offset 9 tracked temperature in the Element thermal captures.
+    /// PPID 0x71 stays static and deliberately returns None.
+    pub fn atf_temperature_c(&self) -> Option<f64> {
+        (self.ppid == 0x21)
+            .then(|| self.field("TFT"))
+            .flatten()
+            .filter(|f| f.confidence == PatConfidence::ThermalObserved)
+            .and_then(|f| f.value)
+    }
+
+    /// ATF sensor voltage only for PPID 0x21 (offset 8), matching `atf_temperature_c`.
+    pub fn atf_voltage_v(&self) -> Option<f64> {
+        (self.ppid == 0x21)
+            .then(|| self.field("TATF"))
+            .flatten()
+            .filter(|f| f.confidence == PatConfidence::ThermalObserved)
+            .and_then(|f| f.value)
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "ppid": format!("0x{:02X}", self.ppid),
+            "payload_hex": hex_spaced_upper(&self.payload),
+            "payload_len": self.payload.len(),
+            "confidence": self.confidence.as_str(),
+            "note": self.note,
+            "ecu_id": self.ecu_id(),
+            "atf_temperature_c": self.atf_temperature_c(),
+            "atf_voltage_v": self.atf_voltage_v(),
+            "fields": self.fields.iter().map(PatField::to_json).collect::<Vec<_>>(),
+        })
+    }
+}
+
+fn convert(converter: Option<u16>, raw: u64) -> (Option<f64>, Option<&'static str>) {
+    let x = raw as f64;
+    match converter {
+        Some(CONV_BOOL) => {
+            let text = match raw {
+                0 => Some("OFF"),
+                1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 255 => Some("ON"),
+                _ => None,
+            };
+            (Some(x), text)
+        }
+        Some(CONV_CURRENT) => (Some(x * 0.004999999888241291), None),
+        Some(CONV_SPEED) => (Some(x), None),
+        Some(CONV_TATF) => (Some(x * 0.019600000232458115), None),
+        Some(CONV_TFT) => (Some(x - 40.0), None),
+        Some(CONV_IDENTITY) | Some(CONV_ODOMTR) | Some(CONV_PERCENT) => (Some(x), None),
+        Some(CONV_HALF_PERCENT) => (Some(x * 0.5), None),
+        Some(_) => (None, None),
+        None => (Some(x), None),
+    }
+}
+
+fn decode_field(def: &PatSignalDef, ppid: u8, payload: &[u8], confidence: PatConfidence) -> PatField {
+    let (mut raw, mut ok) = (0u64, true);
+    for &(off, mask) in def.parts {
+        let Some(&b) = payload.get(off) else {
+            ok = false;
+            break;
+        };
+        let shift = if mask != 0 { mask.trailing_zeros() } else { 0 };
+        let part = ((b as u32 & mask) >> shift) as u64;
+        raw = (raw << mask.count_ones()) | part;
+    }
+    if !ok {
+        return PatField {
+            ppid,
+            offset: def.parts.first().map_or(0, |p| p.0),
+            mask: def.parts.first().map_or(0, |p| p.1),
+            symbol: def.symbol,
+            description: def.description,
+            raw: None,
+            value: None,
+            text: None,
+            unit: def.unit,
+            confidence,
+            error: Some("payload too short"),
+        };
+    }
+    let (value, text) = convert(def.converter, raw);
+    PatField {
+        ppid,
+        offset: def.parts.first().map_or(0, |p| p.0),
+        mask: def.parts.first().map_or(0, |p| p.1),
+        symbol: def.symbol,
+        description: def.description,
+        raw: Some(raw),
+        value,
+        text,
+        unit: def.unit,
+        confidence,
+        error: None,
+    }
+}
+
+/// Decode one PAT PPID payload into its HDS-named fields, keeping each field's confidence and packet note honest.
+pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
+    if payload.is_empty() {
+        let note = if ppid == 0x00 {
+            "PAT replied with an empty payload; no ECU ID was returned."
+        } else {
+            "Valid empty PAT INFO71 reply (05 05 71 <ppid> <sum>): the ECU answered with no payload; support in other conditions is unknown."
+        };
+        return PatPacket { ppid, payload: vec![], confidence: PatConfidence::Empty, note, fields: vec![] };
+    }
+    let (confidence, note, defs): (PatConfidence, &'static str, &[PatSignalDef]) = match ppid {
+        0x00 => (
+            PatConfidence::Identify,
+            "PAT ECU ID from INFO71 PPID 0x00 (HDS keep-awake 45 05 71 00 45); match the 5-byte ID against HDS PAT ECU patterns (28030*0100 = EAT-P018).",
+            &[],
+        ),
+        0xB5 | 0xB6 => (
+            PatConfidence::HdsLinked,
+            "HDS EAT-P018 (28030*0100, tblEcuSignalXRef ECU row 12083) maps 29 signals on PPIDs B5/B6 only; C5 is not linked to EAT-P018.",
+            EAT_P018_SIGNALS,
+        ),
+        0x21 => (
+            PatConfidence::ThermalObserved,
+            "HDS PAT tblPids 0x21 layout (shared with EAT-P022, not linked to EAT-P018 by tblEcuSignalXRef). On the Element captures TATF/TFT (offsets 8/9) tracked ATF temperature 16 -> 49 -> 67 degC and 3.14 -> 1.71 -> 1.16 V; the other fields remain unverified on EAT-P018.",
+            PAT_21_SIGNALS,
+        ),
+        0x71 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x71 has the same layout as 0x21, but its signal rows are linked to no ECU and the Element payload stayed byte-identical across every session and thermal state (offsets 8/9 = 5B 57). It is NOT verified ATF temperature; treat every field as unverified.",
+            PAT_21_SIGNALS,
+        ),
+        0xE2 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0xE2 layout exists but no ECU links to its signal rows; fields are unverified (ECL_B=199% is outside 0-100% and GRATIO_B=0xFF=255 has no converter/state table).",
+            PAT_E2_SIGNALS,
+        ),
+        0xE0 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0xE0 layout exists but no ECU links to its signal rows; fields are unverified.",
+            PAT_E0_SIGNALS,
+        ),
+        0xC5 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0xC5 has no EAT-P018 ECU link, offset 5 bit 0x02 collides between ACC_B and OP2SW_B, and the captured bytes conflict with Park; raw payload only, unverified.",
+            &[],
+        ),
+        0x23 | 0x73 => (
+            PatConfidence::Unknown,
+            "HDS PAT tables exist for 0x23/0x73 (0x23 adds LC at offset 7 bit 0x20), but the Element captures returned valid empty replies; raw payload only, layout unverified.",
+            &[],
+        ),
+        0x10 => (
+            PatConfidence::Unknown,
+            "An HDS PAT table exists for 0x10 but the Element capture returned a valid empty reply; raw payload only, not decoded.",
+            &[],
+        ),
+        0x33 => (
+            PatConfidence::Unknown,
+            "No PAT tblPids rows exist for PPID 0x33; raw payload only.",
+            &[],
+        ),
+        _ => (
+            PatConfidence::Unknown,
+            "No HDS PAT table for this PPID; raw payload only.",
+            &[],
+        ),
+    };
+    // The 0x71 table shares 0x21's rows in HDS, so filter by the table's own PPID and keep the requested PPID on fields.
+    let def_ppid = if ppid == 0x71 { 0x21 } else { ppid };
+    let fields = defs
+        .iter()
+        .filter(|d| d.ppid == def_ppid)
+        .map(|d| {
+            let c = if ppid == 0x21 && (d.symbol == "TATF" || d.symbol == "TFT") {
+                PatConfidence::ThermalObserved
+            } else if confidence == PatConfidence::ThermalObserved {
+                PatConfidence::Unverified
+            } else {
+                confidence
+            };
+            decode_field(d, ppid, payload, c)
+        })
+        .collect();
+    PatPacket { ppid, payload: payload.to_vec(), confidence, note, fields }
+}

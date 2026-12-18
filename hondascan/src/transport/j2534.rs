@@ -12,6 +12,7 @@
 //! `extern "system"`: stdcall on 32-bit Windows, where the J2534 DLLs use it, and the plain C convention everywhere else (x86_64 has
 //! one, so stdcall and C are the same there). Most of those DLLs are 32-bit and load only into a 32-bit hondascan.
 use super::can::{now, BusCore, CanBus, CanFrame, CaptureLog, CAN_EFF_MASK};
+use crate::diagh::{DiagHError, DiagHLink};
 use std::ffi::{c_char, c_long, c_ulong, c_void};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,10 +20,21 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const PROTOCOL_CAN: c_ulong = 5;
-pub const CAN_29BIT_ID: c_ulong = 0x100; // connect flag, TxFlags and RxStatus bit
+/// SAE J2534-2/4_0500 HONDA_DIAGH (`0x800B`): Honda's single-wire 9600 baud DIAG-H line, no 5-baud/fast init.
+pub const PROTOCOL_HONDA_DIAGH: c_ulong = 0x800B;
+/// J2534 connect flag: the VCI neither generates nor verifies the ISO 9141/14230 checksum (HDS connects DIAG-H with it).
+pub const ISO9141_NO_CHECKSUM: c_ulong = 0x200;
+/// J2534 connect flag: 29-bit CAN ids (CAN only; forbidden for HONDA_DIAGH).
+pub const CAN_29BIT_ID: c_ulong = 0x100;
 pub const TX_MSG_TYPE: c_ulong = 0x01; // RxStatus: our own transmission echoed back
+pub const START_OF_MESSAGE: c_ulong = 0x02; // RxStatus: an indication that a frame has begun, no data
 pub const PASS_FILTER: c_ulong = 1;
 pub const IOCTL_READ_VBATT: c_ulong = 3;
+pub const IOCTL_SET_CONFIG: c_ulong = 2;
+/// SET_CONFIG parameter (J2534-2): the DLC pins of a `_PS` protocol, primary pin in bits 15-8.
+pub const J1962_PINS: c_ulong = 0x8001;
+/// Largest DIAG-H message this link carries (the `PASSTHRU_MSG` data buffer).
+pub const DIAGH_MAX: usize = 4128;
 pub const STATUS_NOERROR: c_long = 0;
 pub const ERR_TIMEOUT: u32 = 0x09;
 pub const ERR_BUFFER_EMPTY: u32 = 0x10;
@@ -97,6 +109,19 @@ impl PassThruMsg {
         m.data[..raw.len()].copy_from_slice(&raw);
         m.data_size = raw.len() as c_ulong;
         m
+    }
+
+    /// One HONDA_DIAGH message: the complete DIAG-H bytes (header, data, checksum) in `Data`, TxFlags 0.
+    pub fn diagh(message: &[u8]) -> Result<Box<PassThruMsg>, J2534Error> {
+        if !(3..=DIAGH_MAX).contains(&message.len()) {
+            return Err(J2534Error::other(format!("DIAG-H message length {} is outside 3..={DIAGH_MAX}", message.len())));
+        }
+        let mut m = PassThruMsg::empty();
+        m.protocol_id = PROTOCOL_HONDA_DIAGH;
+        m.tx_flags = 0;
+        m.data[..message.len()].copy_from_slice(message);
+        m.data_size = message.len() as c_ulong;
+        Ok(m)
     }
 }
 
@@ -211,7 +236,8 @@ impl J2534Library {
 
     pub fn write_msgs(&self, ch: c_ulong, msg: &mut PassThruMsg, timeout_ms: c_ulong) -> Result<(), J2534Error> {
         let mut n: c_ulong = 1;
-        self.check("PassThruWriteMsgs", unsafe { (self.write)(ch, msg, &mut n, timeout_ms) })
+        self.check("PassThruWriteMsgs", unsafe { (self.write)(ch, msg, &mut n, timeout_ms) })?;
+        if n == 1 { Ok(()) } else { Err(J2534Error::other("PassThruWriteMsgs reported success but sent no message")) }
     }
 
     pub fn start_msg_filter(&self, ch: c_ulong, kind: c_ulong, mask: &mut PassThruMsg, pattern: &mut PassThruMsg) -> Result<c_ulong, J2534Error> {
@@ -228,6 +254,18 @@ impl J2534Library {
         let (mut fw, mut dll, mut api) = ([0 as c_char; 80], [0 as c_char; 80], [0 as c_char; 80]);
         self.check("PassThruReadVersion", unsafe { (self.read_version)(dev, fw.as_mut_ptr(), dll.as_mut_ptr(), api.as_mut_ptr()) })?;
         Ok((buf_text(&fw), buf_text(&dll), buf_text(&api)))
+    }
+
+    /// `SET_CONFIG` with `(parameter, value)` pairs.
+    pub fn set_config(&self, ch: c_ulong, params: &[(c_ulong, c_ulong)]) -> Result<(), J2534Error> {
+        let mut items: Vec<[c_ulong; 2]> = params.iter().map(|&(p, v)| [p, v]).collect();
+        #[repr(C)]
+        struct SconfigList {
+            num: c_ulong,
+            ptr: *mut [c_ulong; 2],
+        }
+        let mut list = SconfigList { num: items.len() as c_ulong, ptr: items.as_mut_ptr() };
+        self.check("PassThruIoctl", unsafe { (self.ioctl)(ch, IOCTL_SET_CONFIG, &mut list as *mut SconfigList as *mut c_void, std::ptr::null_mut()) })
     }
 
     pub fn read_vbatt(&self, ch: c_ulong) -> Result<c_ulong, J2534Error> {
@@ -415,6 +453,102 @@ impl CanBus for J2534CanBus {
     }
 
     fn close(&self) {
+        let _ = self.api.disconnect(self.channel);
+        let _ = self.api.close(self.device);
+    }
+}
+
+/// A HONDA_DIAGH link through a J2534 library/device that implements SAE J2534-2 `HONDA_DIAGH_PS` (protocol `0x800B`),
+/// the way HDS drives a generic J2534 device and the VCM firmware serves it (README, "K-line systems"):
+/// - `PassThruConnect(0x800B, ISO9141_NO_CHECKSUM, 9600)`: HDS's own support probe `V.CheckSupport(0)` (`test.dll`
+///   FUN_10016a5a) is exactly that call, and the VCM's `DiagHConnect` (0x080F23E8) sets 9600 baud;
+/// - `SET_CONFIG J1962_PINS` = pin << 8: the VCM's `SetConfigData` (0x080EB572) accepts pin 1 or 14 only, and no read or
+///   write works before it (measured in `hds-xref/tools/vcm_boot.py`, `--vsub-config 0x8001=0x0100`);
+/// - a pass filter with a one-byte mask 00 / pattern 00: without a filter the VCM's `ReadMsgs` never returns a frame
+///   (same harness, `--vsub-filter`).
+///
+/// `Data` carries the complete DIAG-H message (header, data, checksum; with flag 0x200 the checksum is the host's job) and
+/// `TxFlags` is 0; a received frame comes back with its checksum byte. Pinned by `tests/j2534_diagh.rs` against the fake C
+/// library, which refuses each of the steps above when skipped. Whether any adapter other than Honda's own VCM accepts
+/// `0x800B` is unchecked: hondascan's native GD101 driver connects raw CAN only, and GODIAG's DLL has not been asked
+/// (README, "K-line systems": the GD101 answer is one `PassThruConnect` return code, not obtained).
+pub struct J2534DiagHLink {
+    api: J2534Library,
+    device: c_ulong,
+    channel: c_ulong,
+}
+
+impl J2534DiagHLink {
+    /// `pin`: the DLC pin of the DIAG-H line, 1 or 14 (the IMM3 unit is on 14, `immobi.rs`).
+    pub fn open(library: &str, device_name: Option<&str>, pin: u8) -> Result<J2534DiagHLink, J2534Error> {
+        if pin != 1 && pin != 14 {
+            return Err(J2534Error::other(format!("DIAG-H pin {pin}: HONDA_DIAGH_PS accepts DLC pin 1 or 14")));
+        }
+        let api = J2534Library::load(library)?;
+        let device = api.open(device_name)?;
+        let channel = match api.connect(device, PROTOCOL_HONDA_DIAGH, ISO9141_NO_CHECKSUM, 9600) {
+            Ok(ch) => ch,
+            Err(e) => {
+                let _ = api.close(device);
+                return Err(J2534Error {
+                    code: e.code,
+                    message: format!("{} (HONDA_DIAGH needs a J2534 device implementing SAE J2534-2 protocol 0x800B)", e.message),
+                });
+            }
+        };
+        // From here on `link` owns the channel: its Drop disconnects and closes on any error below.
+        let link = J2534DiagHLink { api, device, channel };
+        link.api.set_config(channel, &[(J1962_PINS, (pin as c_ulong) << 8)])?;
+        let (mut mask, mut pattern) = (PassThruMsg::empty(), PassThruMsg::empty());
+        for m in [&mut mask, &mut pattern] {
+            m.protocol_id = PROTOCOL_HONDA_DIAGH;
+            m.data_size = 1;
+        }
+        link.api.start_msg_filter(channel, PASS_FILTER, &mut mask, &mut pattern)?;
+        Ok(link)
+    }
+}
+
+impl DiagHLink for J2534DiagHLink {
+    fn send(&mut self, message: &[u8]) -> Result<(), DiagHError> {
+        let mut msg = PassThruMsg::diagh(message).map_err(|e| DiagHError::Error(e.to_string()))?;
+        self.api.write_msgs(self.channel, &mut msg, 1000).map_err(|e| DiagHError::Error(e.to_string()))
+    }
+
+    /// The next frame from the ECU within `timeout` seconds; our own echo (`TX_MSG_TYPE`, if the device loops back) and
+    /// start-of-message indications are skipped.
+    fn recv(&mut self, timeout: f64) -> Result<Option<Vec<u8>>, DiagHError> {
+        let seconds = if timeout.is_nan() { 0.0 } else { timeout.clamp(0.0, 3600.0) };
+        let deadline = Instant::now() + Duration::from_secs_f64(seconds);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000).min(c_ulong::MAX as u128) as c_ulong;
+            let mut msg = PassThruMsg::empty();
+            match self.api.read_msgs(self.channel, &mut msg, left) {
+                // A library that returns at once with nothing must not turn this loop into a busy wait.
+                Ok(0) => std::thread::sleep(Duration::from_millis(1)),
+                Ok(_) if msg.rx_status & (TX_MSG_TYPE | START_OF_MESSAGE) != 0 => {}
+                Ok(_) => {
+                    if msg.protocol_id != PROTOCOL_HONDA_DIAGH {
+                        return Err(DiagHError::Error(format!("PassThruReadMsgs returned protocol 0x{:X}, not HONDA_DIAGH 0x800B", msg.protocol_id)));
+                    }
+                    let n = msg.data_size as usize;
+                    if !(3..=DIAGH_MAX).contains(&n) {
+                        return Err(DiagHError::Error(format!("PassThruReadMsgs returned DataSize {n}, outside 3..={DIAGH_MAX}")));
+                    }
+                    return Ok(Some(msg.data[..n].to_vec()));
+                }
+                Err(e) if e.code == ERR_TIMEOUT || e.code == ERR_BUFFER_EMPTY => {}
+                Err(e) => return Err(DiagHError::Error(e.to_string())),
+            }
+            if left == 0 {
+                return Ok(None);
+            }
+        }
+    }
+}
+
+impl Drop for J2534DiagHLink {
+    fn drop(&mut self) {
         let _ = self.api.disconnect(self.channel);
         let _ = self.api.close(self.device);
     }

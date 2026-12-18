@@ -72,11 +72,22 @@ pub struct Condition {
     pub check: Check,
 }
 
+macro_rules! meter_item_condition {
+    ($n:literal, $sym:literal) => {
+        Condition {
+            name: concat!("meter_item", $n, "_enabled"),
+            symbols: &[$sym],
+            text: concat!("US smart-maintenance item ", $n, " offered (HDS's USM_Item menu: METER,", $sym, " = 1)"),
+            check: Check::Eq($sym, 1),
+        }
+    };
+}
+
 // HDS's shared checks (PGM_FI_UTILS in the decompiled apps). EngNotRun: engine speed zero with the ignition on; ShiftCheck: the
 // ATNP signal reads 1 (park/neutral), else HDS asks the person to put the car in park; BattVltgChk(lo, hi): battery in millivolts.
 // The CVT checks are CVT_ISL's own (`sub_ab41`/`sub_aa62`, EAT_SOL_TST 4198-4268): on CAN it reads CVT,ATPP (not ATNP) and
 // CVT,NEW (engine speed) instead of PGM-FI,NE.
-pub const CONDITIONS: [Condition; 15] = [
+pub const CONDITIONS: [Condition; 17] = [
     Condition { name: "not_rejected", symbols: &["EXECMD", "SDARJC"], text: "the engine computer is not refusing the test (HDS SftRejection: PGM-FI,EXECMD and SDARJC)", check: Check::NoSftRejection },
     Condition { name: "engine_off", symbols: &["NE"], text: "engine not running (HDS EngNotRun: engine speed 0, ignition on)", check: Check::Between("NE", 0.0, 0.0) },
     Condition { name: "stationary", symbols: &["VSP"], text: "vehicle speed 0", check: Check::Between("VSP", 0.0, 0.0) },
@@ -90,11 +101,13 @@ pub const CONDITIONS: [Condition; 15] = [
     // HDS's USM_Item menu (sub_7231, Meterapp 2264-2286) offers items 1-7 only when their enable bit reads 1; item A
     // is always offered and needs no condition. The car's DID 0x7068 byte 7 = 0xF8 sets items 1-5 (IT6EN 0x04,
     // IT7EN 0x02, IT8EN 0x01 and byte 8's IT9EN are clear).
-    Condition { name: "meter_item1_enabled", symbols: &["OUT_USS_IT1EN"], text: "US smart-maintenance item 1 offered (HDS's USM_Item menu: METER,OUT_USS_IT1EN = 1)", check: Check::Eq("OUT_USS_IT1EN", 1) },
-    Condition { name: "meter_item2_enabled", symbols: &["OUT_USS_IT2EN"], text: "US smart-maintenance item 2 offered (HDS's USM_Item menu: METER,OUT_USS_IT2EN = 1)", check: Check::Eq("OUT_USS_IT2EN", 1) },
-    Condition { name: "meter_item3_enabled", symbols: &["OUT_USS_IT3EN"], text: "US smart-maintenance item 3 offered (HDS's USM_Item menu: METER,OUT_USS_IT3EN = 1)", check: Check::Eq("OUT_USS_IT3EN", 1) },
-    Condition { name: "meter_item4_enabled", symbols: &["OUT_USS_IT4EN"], text: "US smart-maintenance item 4 offered (HDS's USM_Item menu: METER,OUT_USS_IT4EN = 1)", check: Check::Eq("OUT_USS_IT4EN", 1) },
-    Condition { name: "meter_item5_enabled", symbols: &["OUT_USS_IT5EN"], text: "US smart-maintenance item 5 offered (HDS's USM_Item menu: METER,OUT_USS_IT5EN = 1)", check: Check::Eq("OUT_USS_IT5EN", 1) },
+    meter_item_condition!(1, "OUT_USS_IT1EN"),
+    meter_item_condition!(2, "OUT_USS_IT2EN"),
+    meter_item_condition!(3, "OUT_USS_IT3EN"),
+    meter_item_condition!(4, "OUT_USS_IT4EN"),
+    meter_item_condition!(5, "OUT_USS_IT5EN"),
+    meter_item_condition!(6, "OUT_USS_IT6EN"),
+    meter_item_condition!(7, "OUT_USS_IT7EN"),
 ];
 
 pub fn condition(name: &str) -> Option<&'static Condition> {

@@ -172,4 +172,43 @@ mod tests {
         assert_eq!(with["writes"][0]["no_stop"], "HDS sends no stop");
         assert_eq!(with["writes"][0]["when"], "sends 31 01 02 18 02 · then polls 22 7F00 for up to 8 s");
     }
+
+    #[test]
+    fn cvt_stage_two_and_meter_items_six_and_seven_render_their_cards_and_results() {
+        let cvt = Ecu { address: 0x18, system: "CANCVT".into(), display: "CVT".into(), ..Default::default() };
+        let meter = Ecu { address: 0x60, system: "CAN_METER".into(), display: "Gauge Assembly".into(), ..Default::default() };
+        let all = [
+            WriteFn { name: "CVT inclination-sensor learn (stage two, count 17)".into(), start: "31 01 11 49".into(),
+                kind: "did".into(), did: 0x2340, byte: 29, mask: 0xFF, poll_ms: 100, timeout_s: 8.0,
+                read_back: "CVT,SLPLMOD = 2 or 18 (success)".into(), source: "CVT_ISL".into(), ..w("cvt_isl_learn_two_1", "CANCVT") },
+            WriteFn { name: "CVT inclination-sensor learn (stage two, count 34)".into(), start: "31 01 11 49".into(),
+                kind: "did".into(), did: 0x2340, byte: 29, mask: 0xFF, poll_ms: 100, timeout_s: 8.0,
+                read_back: "CVT,SLPLMOD = 2 or 18 (success)".into(), source: "CVT_ISL".into(), ..w("cvt_isl_learn_two_2", "CANCVT") },
+            WriteFn { name: "US smart maintenance reset (item 6)".into(), start: "31 01 70 27".into(),
+                kind: "routine_status".into(), monitor: "31 03 70 27".into(), poll_ms: 100, timeout_s: 10.0,
+                read_back: "routine 0x7027 status".into(), source: "USM_Item".into(), ..w("meter_maint_6", "CAN_METER") },
+            WriteFn { name: "US smart maintenance reset (item 7)".into(), start: "31 01 70 28".into(),
+                kind: "routine_status".into(), monitor: "31 03 70 28".into(), poll_ms: 100, timeout_s: 10.0,
+                read_back: "routine 0x7028 status".into(), source: "USM_Item".into(), ..w("meter_maint_7", "CAN_METER") },
+        ];
+        let vin = Some("1HGCR2F3XFA000000");
+
+        let cvt_v = writes_json(&cvt, &all, vin);
+        assert_eq!(cvt_v["writes"].as_array().unwrap().len(), 2);
+        assert_eq!(cvt_v["writes"][0]["key"], "cvt_isl_learn_two_1");
+        assert_eq!(cvt_v["writes"][1]["key"], "cvt_isl_learn_two_2");
+        assert_eq!(cvt_v["writes"][0]["when"], "sends 31 01 11 49 · polls every 100 ms for up to 8 s");
+        assert_eq!(cvt_v["writes"][0]["no_stop"], "HDS sends no stop");
+        assert_eq!(cvt_v["writes"][0]["dialog"]["sends"], "Sends: 31 01 11 49 (read-back DID 0x2340 byte 29, mask 0xFF)");
+        assert_eq!(cvt_v["writes"][0]["can_run"], true);
+
+        let meter_v = writes_json(&meter, &all, vin);
+        assert_eq!(meter_v["writes"].as_array().unwrap().len(), 2);
+        assert_eq!(meter_v["writes"][0]["key"], "meter_maint_6");
+        assert_eq!(meter_v["writes"][1]["key"], "meter_maint_7");
+        assert_eq!(meter_v["writes"][0]["when"], "sends 31 01 70 27 · then polls 31 03 70 27 for up to 10 s");
+        assert_eq!(meter_v["writes"][1]["dialog"]["sends"], "Sends: 31 01 70 28 · monitor 31 03 70 28");
+        assert_eq!(meter_v["writes"][0]["no_stop"], "HDS sends no stop");
+        assert_eq!(meter_v["writes"][0]["can_run"], true);
+    }
 }

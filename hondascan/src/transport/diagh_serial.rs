@@ -19,7 +19,12 @@ pub struct SerialLine {
 
 impl SerialLine {
     pub fn open(path: &str) -> io::Result<SerialLine> {
-        Ok(SerialLine { port: SerialPort::open(path, BAUD)?, pending: VecDeque::new() })
+        Self::open_baud(path, BAUD)
+    }
+
+    /// Open the DIAG-H line at an explicit baud (PAT / row 133 uses HDS's 10400 ISO_K rate).
+    pub fn open_baud(path: &str, baud: u32) -> io::Result<SerialLine> {
+        Ok(SerialLine { port: SerialPort::open(path, baud)?, pending: VecDeque::new() })
     }
 
     pub fn lost(&self) -> bool {

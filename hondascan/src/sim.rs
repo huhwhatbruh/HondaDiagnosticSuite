@@ -293,6 +293,32 @@ impl SimEcu {
         self.last = now;
     }
 
+    fn read_did_data(&self, did: u16) -> Option<Vec<u8>> {
+        let mut data = self.dids.get(&did)?.clone();
+        overlay(&mut data, did, &self.values);
+        if let Some(o) = &self.overlay {
+            overlay(&mut data, did, &o(did));
+        }
+        // The learn's read-back field appears only after the fake's full wait (and stays after the stop,
+        // a guess: the car's flag is only known from HDS's success test).
+        if let Some(r) = self.routine {
+            if did == r.did && self.routine_done {
+                if let Some(b) = data.get_mut(r.offset) {
+                    *b = (*b & !r.mask) | (r.value & r.mask);
+                }
+            }
+        }
+        Some(data)
+    }
+
+    fn meter_item_enabled(&self, r: Routine, rid: u16) -> bool {
+        if r.did != 0x7068 || !(0x7022..=0x7028).contains(&rid) {
+            return true;
+        }
+        let bit = 0x80 >> (rid - 0x7022);
+        self.read_did_data(0x7068).and_then(|d| d.get(7).copied()).unwrap_or(0) & bit != 0
+    }
+
     fn routine_control(&mut self, req: &[u8]) -> Vec<u8> {
         if let Some(c) = &mut self.cvt_isl {
             let reply = c.control(req, self.extended, self.engine_running);
@@ -307,8 +333,8 @@ impl SimEcu {
             return nrc(0x31, r.nrc.default_session);
         }
         let (control, rid) = (req[1], (req[2] as u16) << 8 | req[3] as u16);
-        if !r.ids.contains(&rid) {
-            return nrc(0x31, 0x31); // requestOutOfRange: HDS defines no other routine here
+        if !r.ids.contains(&rid) || !self.meter_item_enabled(r, rid) {
+            return nrc(0x31, 0x31); // requestOutOfRange: HDS defines no other routine here, or item enable bit is clear
         }
         let want = 4 + r.option.map_or(0, |_| 1);
         if req.len() != want || r.option.is_some_and(|o| req[4] != o) {
@@ -530,22 +556,8 @@ impl SimEcu {
             0x10 => Reply::One(nrc(0x10, 0x13)), // incorrectMessageLengthOrInvalidFormat
             0x22 if req.len() == 3 => {
                 let did = (req[1] as u16) << 8 | req[2] as u16;
-                match self.dids.get(&did) {
-                    Some(d) => {
-                        let mut data = d.clone();
-                        overlay(&mut data, did, &self.values);
-                        if let Some(o) = &self.overlay {
-                            overlay(&mut data, did, &o(did));
-                        }
-                        // The learn's read-back field appears only after the fake's full wait (and stays after the stop,
-                        // a guess: the car's flag is only known from HDS's success test).
-                        if let Some(r) = self.routine {
-                            if did == r.did && self.routine_done {
-                                if let Some(b) = data.get_mut(r.offset) {
-                                    *b = (*b & !r.mask) | (r.value & r.mask);
-                                }
-                            }
-                        }
+                match self.read_did_data(did) {
+                    Some(data) => {
                         let mut out = vec![0x62, req[1], req[2]];
                         out.extend(data);
                         Reply::One(out)
@@ -694,11 +706,10 @@ pub const PROFILE_NAMES: [&str; 16] = [
 ];
 
 /// The routine ids of the meter's US smart-maintenance resets that HDS's USM_Item menu defines (`sub_7231`, Meterapp
-/// 2207-2244) and this car offers: item A (0x7021, always offered) and items 1-5 (0x7022-0x7026, their enable bits set;
-/// the car's DID 0x7068 byte 7 = 0xF8). Items 6-7 (0x7027/0x7028) are in HDS's table but their bits are clear here, so
-/// the fake refuses them: HDS's menu would never offer them, and the fake stays on the strict side of what the ECU is
-/// known to do.
-const METER_USM_IDS: [u16; 6] = [0x7021, 0x7022, 0x7023, 0x7024, 0x7025, 0x7026];
+/// 2207-2249): item A (0x7021, always offered) and items 1-7 (0x7022-0x7028, each gated by its enable bit in DID
+/// 0x7068 byte 7). On this car byte 7 = 0xF8 sets items 1-5 and leaves 6-7 clear, so `routine_control` refuses
+/// `0x7027`/`0x7028` unless a test enables byte 7 bits `0x04`/`0x02`.
+const METER_USM_IDS: [u16; 8] = [0x7021, 0x7022, 0x7023, 0x7024, 0x7025, 0x7026, 0x7027, 0x7028];
 
 /// The meter's DID 0x7068 as the car answered `22 70 68` (the J2534 recording of 2026-10-12, first reply, 54 bytes; the
 /// database's packet size for CAN_METER 0x7068 is 54 too). byte 7 = the item enable bits (0xF8: items 1-5 offered, 6-9
@@ -754,23 +765,19 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
             e.routine = Some(Routine { ids: &[0x218], option: Some(0x02), did: 0x266C, offset: 37, mask: 0x80, value: 0x80, wait_s: 10.0, status: None, needs_extended: true, nrc: RoutineNrc::MODELLED });
             scripted(vec![e])
         }
-        // The CVT with the second whitelisted write: CVT_ISL initial learn stage one (routine 0x1148, no option bytes),
-        // park (ATPP = 1), engine off (NEW = 0), and the SLPLMOD/SLPLERR read-back. The fake completes at once; the real
-        // HDS poll window is 8 s.
+        // The CVT with CVT_ISL initial learn: stage one (`0x1148`) and stage two (`0x1149`, two parts across an ignition
+        // cycle), routed to `CvtIsl` (`cvtsim.rs`), with park (ATPP = 1), engine off (NEW = 0), and the SLPLMOD/SLPLERR
+        // read-back. The fake completes at once; the real HDS poll window is 8 s.
         "accord2015-write-cvt" => {
-            let mut e = SimEcu::new(0x0E, "CANCVT", &[(0xF190, b"1HGCR2F3XFA000000")], &[]);
-            e.values = Values::from([
-                ((0x2321, 5), vec![0x80]), // ATPP = 1
-                ((0x2301, 7), vec![0, 0]), // NEW = 0 rpm
-                ((0x2340, 29), vec![0]),   // SLPLMOD = 0
-                ((0x2340, 30), vec![0]),   // SLPLERR = 0
-            ]);
-            e.routine = Some(Routine { ids: &[0x1148], option: None, did: 0x2340, offset: 29, mask: 0xFF, value: 2, wait_s: 0.0, status: None, needs_extended: true, nrc: RoutineNrc::MODELLED });
+            let mut e = SimEcu::new(0x0E, "CANCVT", &[(0xF190, b"1HGCR2F3XFA000000")], &[]).with_cvt_isl(CvtIsl::new(0.0));
+            e.values.insert((0x2321, 5), vec![0x80]); // ATPP = 1
+            e.values.insert((0x2301, 7), vec![0, 0]); // NEW = 0 rpm
             scripted(vec![e])
         }
-        // The meter with the third whitelisted write family: US smart maintenance resets, items A and 1-5 (routines
-        // 0x7021-0x7026, no option bytes, proof `RoutineControl(3)` status) in the default session, plus the PCM whose
-        // F190 answers the VIN gate (the meter refuses F190 with 7F 22 31, so the car's VIN check reads the PCM). The
+        // The meter with the third whitelisted write family: US smart maintenance resets, item A and items 1-7 (routines
+        // 0x7021-0x7028, no option bytes, proof `RoutineControl(3)` status) in the default session, plus the PCM whose
+        // F190 answers the VIN gate (the meter refuses F190 with 7F 22 31, so the car's VIN check reads the PCM). Items 6-7
+        // (`0x7027`/`0x7028`) are disabled by default (`METER_7068` byte 7 = 0xF8) until a test sets `0x04`/`0x02`. The
         // fake completes at once; hondascan's 10 s timeout is a safety bound. HDS's proof is the status byte only: it
         // never re-reads DID 0x7068, so the routine's read-back overlay is a no-op here (mask 0).
         "accord2015-write-meter" => {

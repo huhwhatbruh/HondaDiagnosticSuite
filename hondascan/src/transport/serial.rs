@@ -5,7 +5,8 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-const BAUDS: [u32; 10] = [9600, 38400, 57600, 115200, 230400, 460800, 500000, 921600, 1000000, 2000000];
+// 10400 is the K-line rate HDS uses for PAT (`VEHICLE.sub_1f94` sets ISO_K/0x28A0; README "K-line systems").
+const BAUDS: [u32; 11] = [9600, 10400, 38400, 57600, 115200, 230400, 460800, 500000, 921600, 1000000, 2000000];
 
 /// The port is held by another program.
 pub fn busy() -> io::Error {
@@ -71,17 +72,60 @@ mod sys {
             1000000 => libc::B1000000,
             #[cfg(target_os = "linux")]
             2000000 => libc::B2000000,
-            // the BSDs and macOS have no B constants above 230400: there speed_t is the baud rate itself. Not tried on a Mac: macOS may
-            // want the IOSSIOSPEED ioctl for these instead of termios.
+            // Linux termios has no B10400; open() uses termios2 BOTHER for it. The BSDs and macOS have no B constants
+            // above 230400: there speed_t is the baud rate itself. Not tried on a Mac: macOS may want the IOSSIOSPEED
+            // ioctl for these instead of termios.
             #[cfg(not(target_os = "linux"))]
-            460800 | 500000 | 921600 | 1000000 | 2000000 => baud as libc::speed_t,
+            10400 | 460800 | 500000 | 921600 | 1000000 | 2000000 => baud as libc::speed_t,
             _ => return None,
         })
     }
 
+    /// Linux `struct termios2` (asm-generic): the kernel's custom-baud interface (same ioctls as `probes/gd101_hello.rs`).
+    #[cfg(target_os = "linux")]
+    #[repr(C)]
+    #[derive(Default)]
+    struct Termios2 {
+        iflag: u32,
+        oflag: u32,
+        cflag: u32,
+        lflag: u32,
+        line: u8,
+        cc: [u8; 19],
+        ispeed: u32,
+        ospeed: u32,
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_custom_baud(fd: libc::c_int, baud: u32) -> io::Result<()> {
+        const TCGETS2: libc::c_ulong = 0x802C542A;
+        const TCSETS2: libc::c_ulong = 0x402C542B;
+        const BOTHER: u32 = 0o010000;
+        const CBAUD: u32 = 0o010017;
+        let mut t = Termios2::default();
+        if unsafe { libc::ioctl(fd, TCGETS2, &mut t as *mut Termios2) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        t.cflag = (t.cflag & !(CBAUD | libc::CSIZE | libc::PARENB | libc::CSTOPB | libc::CRTSCTS))
+            | BOTHER | libc::CS8 | libc::CREAD | libc::CLOCAL;
+        (t.iflag, t.oflag, t.lflag, t.cc) = (0, 0, 0, [0; 19]);
+        (t.ispeed, t.ospeed) = (baud, baud);
+        if unsafe { libc::ioctl(fd, TCSETS2, &t as *const Termios2) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     impl SerialPort {
         pub fn open(path: &str, baud: u32) -> io::Result<SerialPort> {
-            let speed = baud_const(baud).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")))?;
+            let speed = baud_const(baud);
+            #[cfg(target_os = "linux")]
+            let custom = baud == 10400;
+            #[cfg(not(target_os = "linux"))]
+            let custom = false;
+            if speed.is_none() && !custom {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")));
+            }
             let c = std::ffi::CString::new(path).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
             unsafe {
                 // one reader only: a second one (another hondascan, ModemManager probing with AT commands) takes replies
@@ -95,17 +139,34 @@ mod sys {
                     libc::close(fd);
                     return Err(busy());
                 }
-                let mut t: libc::termios = std::mem::zeroed();
-                libc::tcgetattr(fd, &mut t);
-                t.c_iflag = 0;
-                t.c_oflag = 0;
-                t.c_cflag = libc::CS8 | libc::CREAD | libc::CLOCAL;
-                t.c_lflag = 0; // raw
-                libc::cfsetispeed(&mut t, speed);
-                libc::cfsetospeed(&mut t, speed);
-                t.c_cc[libc::VMIN] = 0;
-                t.c_cc[libc::VTIME] = 0;
-                libc::tcsetattr(fd, libc::TCSANOW, &t);
+                let configured = if let Some(speed) = speed {
+                    let mut t: libc::termios = std::mem::zeroed();
+                    libc::tcgetattr(fd, &mut t);
+                    t.c_iflag = 0;
+                    t.c_oflag = 0;
+                    t.c_cflag = libc::CS8 | libc::CREAD | libc::CLOCAL;
+                    t.c_lflag = 0; // raw
+                    libc::cfsetispeed(&mut t, speed);
+                    libc::cfsetospeed(&mut t, speed);
+                    t.c_cc[libc::VMIN] = 0;
+                    t.c_cc[libc::VTIME] = 0;
+                    libc::tcsetattr(fd, libc::TCSANOW, &t);
+                    Ok(())
+                } else {
+                    #[cfg(target_os = "linux")]
+                    {
+                        set_custom_baud(fd, baud)
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")))
+                    }
+                };
+                if let Err(e) = configured {
+                    libc::ioctl(fd, libc::TIOCNXCL as _);
+                    libc::close(fd);
+                    return Err(e);
+                }
                 libc::tcflush(fd, libc::TCIOFLUSH);
                 Ok(SerialPort { fd, lost: AtomicBool::new(false) })
             }

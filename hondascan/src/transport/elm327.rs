@@ -295,7 +295,8 @@ impl Inner {
     // -- serial ------------------------------------------------------------------------------------------------------------
     /// Open at `baud`, or find the speed the adapter answers at. USB CDC adapters (GD101, most STN devices) answer at any setting.
     fn open_port(&self) -> Result<(SerialPort, u32), ElmErr> {
-        let mut last: Option<String> = None;
+        let mut last_err: Option<String> = None;
+        let mut probed: Vec<(u32, Vec<u8>)> = vec![];
         let speeds: Vec<u32> = match self.want_baud {
             Some(b) => vec![b],
             None => BAUDS.to_vec(),
@@ -307,7 +308,7 @@ impl Inner {
                     if is_busy(&e) {
                         return Err(ElmErr::error(format!("{} is in use by another program", self.path))); // not a matter of speed
                     }
-                    last = Some(e.to_string());
+                    last_err = Some(e.to_string());
                     continue;
                 }
             };
@@ -339,9 +340,24 @@ impl Inner {
                 return Ok((p, b));
             }
             p.close();
-            last = Some(format!("no ELM327 prompt at {b} baud (got {})", bytes_repr(&got)));
+            probed.push((b, got));
         }
-        Err(ElmErr::error(format!("{}: no ELM327-compatible adapter found ({})", self.path, last.unwrap_or_else(|| "None".into()))))
+        let reason = if let Some((b, got)) = probed
+            .iter()
+            .find(|(_, g)| g.iter().any(|&x| x != 0))
+            .or_else(|| probed.iter().find(|(_, g)| !g.is_empty()))
+            .or_else(|| probed.last())
+        {
+            if probed.len() > 1 {
+                let tried = probed.iter().map(|(s, _)| s.to_string()).collect::<Vec<_>>().join(", ");
+                format!("no ELM327 prompt at {b} baud (got {}); tried {tried}", bytes_repr(got))
+            } else {
+                format!("no ELM327 prompt at {b} baud (got {})", bytes_repr(got))
+            }
+        } else {
+            last_err.unwrap_or_else(|| "None".into())
+        };
+        Err(ElmErr::error(format!("{}: no ELM327-compatible adapter found ({reason})", self.path)))
     }
 
     /// Raw access to the serial port, for the addressing experiments (ATMA monitoring has no prompt).
@@ -617,7 +633,16 @@ impl Adapter for Elm327Wrap {
                     i.header = None; // the next select sets its own filter again
                     let t = i.timeout + 2.0;
                     let text = request(i, tx_id, payload, t)?;
-                    Ok(frames(i, &text)?.into_iter().filter(|(cid, d)| want.contains(cid) && !d.is_empty() && d[0] >> 4 == 0).map(|(cid, _)| (cid, None)).collect())
+                    let parsed = match frames(i, &text) {
+                        Ok(v) => v,
+                        Err(ElmErr::Bus(m)) if m == "CANERROR" => {
+                            return Err(ElmErr::Bus(
+                                "CANERROR: the ELM327 saw no CAN bus (check ignition ON and the OBD-II plug; cars before ~2008 have no CAN bus and use K-line: -a elm-obd:PORT obd)".into(),
+                            ));
+                        }
+                        Err(e) => return Err(e),
+                    };
+                    Ok(parsed.into_iter().filter(|(cid, d)| want.contains(cid) && !d.is_empty() && d[0] >> 4 == 0).map(|(cid, _)| (cid, None)).collect())
                 });
                 inn.set_timeout((saved * 1000.0) as u32)?;
                 r

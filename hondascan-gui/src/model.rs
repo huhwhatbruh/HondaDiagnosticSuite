@@ -659,7 +659,10 @@ impl qobject::AppModel {
         if *self.link() != 2 { return; }
         let s: ScanResult = match r {
             Ok(v) => parse(v).unwrap_or_default(),
-            Err(e) => return self.say(ERROR, "scan", "Scan failed", &e, 8.0),
+            Err(e) => {
+                let (title, seconds) = scan_error_toast(&e);
+                return self.say(ERROR, "scan", title, &e, seconds);
+            }
         };
         let vin = if s.vin != "UNKNOWN" { s.vin.clone() } else { String::new() };
         self.as_mut().set_vin(QString::from(vin.as_str()));
@@ -843,6 +846,12 @@ impl qobject::AppModel {
     }
 }
 
+/// Title and display time for a `scan` failure toast: a `CANERROR` (typically a pre-2008 K-line car on a CAN
+/// adapter) gets a clearer title and extra time so the person can read the `elm-obd:` / `elm-kline:` hint.
+fn scan_error_toast(err: &str) -> (&'static str, f64) {
+    if err.contains("CANERROR") { ("No CAN bus answered", 15.0) } else { ("Scan failed", 8.0) }
+}
+
 fn adapters_json(ports: &[Port]) -> Value {
     Value::Array(adapter_list(ports).into_iter().map(|(spec, label)| json!({ "spec": spec, "label": label })).collect())
 }
@@ -863,5 +872,11 @@ mod tests {
         assert_ne!(list[0]["text"], "CATALYST SYSTEM EFFICIENCY BELOW THRESHOLD", "capitals are sentence-cased");
         assert_eq!((list[1]["full"].as_str(), list[1]["text"].as_str()), (Some("P1234"), Some("Not in the HDS database")));
         assert!(v["14:CANFI"]["error"].is_null(), "the backend fields are kept");
+    }
+
+    #[test]
+    fn a_canerror_scan_failure_shows_a_clearer_longer_banner() {
+        assert_eq!(scan_error_toast("ELM327 error: CANERROR (use elm-obd: or elm-kline:)"), ("No CAN bus answered", 15.0));
+        assert_eq!(scan_error_toast("timeout waiting for ECU"), ("Scan failed", 8.0));
     }
 }

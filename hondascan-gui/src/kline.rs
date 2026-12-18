@@ -107,9 +107,12 @@ mod tests {
     #[test]
     fn the_adapter_decides_the_view() {
         assert_eq!(mode_for("sim", None), "");
+        assert_eq!(mode_for("gd101-obd", None), "");
         assert_eq!(mode_for("elm-kline:/dev/ttyUSB0", Some("iso14230")), "kwp");
         assert_eq!(mode_for("elm-obd:/dev/ttyUSB0", Some("iso14230")), "obd");
         assert_eq!(mode_for("elm-obd9141:/dev/ttyUSB0", Some("iso9141")), "obd");
+        assert_eq!(mode_for("gd101-obd", Some("iso14230")), "obd");
+        assert_eq!(mode_for("gd101-obd9141", Some("iso9141")), "obd");
     }
 
     #[test]

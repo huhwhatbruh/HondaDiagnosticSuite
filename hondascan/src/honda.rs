@@ -423,7 +423,8 @@ impl HondaCan {
         let mut out = vec![];
         for r in recs {
             let system = (!ecu.system.is_empty()).then_some(ecu.system.as_str());
-            let hit = self.db.lookup_dtc(&r.code, Some(r.failure_type as i64), system, Some(r.kind() == "pending")).into_iter().next();
+            let hits = self.db.lookup_dtc(&r.code, Some(r.failure_type as i64), system, Some(r.kind() == "pending"));
+            let hit = pick_dtc(hits, &ecu.system);
             out.push((r, hit));
         }
         Ok((avail, out))
@@ -446,6 +447,19 @@ impl HondaCan {
     pub fn clear_dtcs(&mut self, ecu: &Ecu) -> Result<Vec<u8>, UdsError> {
         self.client(ecu.address).clear_dtcs()
     }
+}
+
+fn pick_dtc(mut hits: Vec<DtcInfo>, system: &str) -> Option<DtcInfo> {
+    if hits.is_empty() {
+        return None;
+    }
+    let idx = hits
+        .iter()
+        .position(|h| h.system == system && !h.description.starts_with("Do not diagnose"))
+        .or_else(|| hits.iter().position(|h| h.system == system))
+        .or_else(|| hits.iter().position(|h| !h.description.starts_with("Do not diagnose")))
+        .unwrap_or(0);
+    Some(hits.swap_remove(idx))
 }
 
 fn link_io(e: crate::transport::isotp::LinkError) -> std::io::Error {

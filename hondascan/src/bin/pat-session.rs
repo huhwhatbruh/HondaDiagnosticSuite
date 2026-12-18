@@ -1,0 +1,9 @@
+//! `pat-session PORT [--ppid LIST] [--all] [--baud N] [--log FILE] [--json]`: read-only PAT INFO71 probe over a serial
+//! K-line cable (see probes/pat_session.rs).
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = hondascan::probes::pat_session::run(&args, &mut std::io::stdout()) {
+        eprintln!("error: {e}");
+        std::process::exit(2);
+    }
+}

@@ -34,7 +34,7 @@ hondascan-gui  --JSON lines over stdin/stdout-->  hondascan-rpc
   `elm_kline.rs`, `j2534.rs` (loads any vendor J2534 library; the GD101's native driver is `drivers/gd101_j2534.c`),
   `mvci.rs`, `isotp.rs`, `replay.rs`.
 - `hondascan/src/uds.rs` is the UDS client (ISO 14229 over ISO-TP) with the service allowlist. `kwp.rs` and `obd9141.rs` cover
-  K-line ISO 14230 / ISO 9141-2; `diagh.rs` and `diagh_dtc.rs` hold the older Honda DIAG-H probe.
+  K-line ISO 14230 / ISO 9141-2; `diagh.rs`, `pat.rs` and `diagh_dtc.rs` hold the older Honda DIAG-H probe and read-only PAT decoder.
 - `sim.rs`, `simcapture.rs`, `simdrive.rs`, `cvtsim.rs` and the fakes are the simulated car and replay paths. They are
   deliberately stricter than the hardware (SocketCAN-like filtering, a 10-frame transmit queue, the ELM327's timeout, the
   ECU's refusal rules).

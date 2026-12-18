@@ -17,6 +17,7 @@
 //!   hondascan -a ... actuator run TEST VALUE      run one for --seconds (asks first, --yes skips; conditions are checked live)
 //!   hondascan write list                          HDS's write functions that are whitelisted (never run on a car yet)
 //!   hondascan -a ... --log F --vin VIN write run KEY   run one (asks first, --yes skips; needs a frame log and the car's VIN)
+//!   hondascan immobi list|read KEY|run KEY --port PORT|j2534:LIB|sim [--vin VIN --code C --keys N --yes]   IMM3 immobilizer/key functions (offline sim with --port sim; never run on a car yet)
 //!   hondascan -a ... memory SYSTEM ADDR LEN       read LEN bytes at hex ADDR (service 0x23; no read has succeeded on a car yet)
 //!   hondascan -a ... memory-probe SYSTEM          which 0x23 format/session does the ECU accept? (read of one RAM word)
 //!   hondascan -a ... ramwatch SYSTEM              the ignition module's RAM words, only from a 5A0-A510 PCM (--watch S needs --max-seconds N,
@@ -35,7 +36,14 @@ use crate::audit;
 use crate::db::{Database, DtcInfo};
 use crate::hexfmt::hex_spaced_upper;
 use crate::honda::{Ecu, HondaCan, FUNCTIONAL_ID, OBD_FUNCTIONAL_ID, PROBE_ADDRESS};
+use crate::diagh::{DiagHError, DiagHLink, HalfDuplexLink};
 use crate::ident::{match_ecu, read_ecu_info, read_vin};
+use crate::immobirun::{self, key_by_id, ImmobiKey, Prompt, PromptAnswer, Prompter, Request as ImmobiRequest};
+use crate::immobisim::ImmobiSim;
+use crate::transport::diagh_serial::SerialLine;
+use crate::transport::j2534::{resolve_library, J2534DiagHLink};
+use std::cell::RefCell;
+use std::rc::Rc;
 use crate::klineservice;
 use crate::kwp::{real_ecu_id, KwpClient, KwpError, TESTER};
 use crate::obd9141::{self, Obd, ObdError};
@@ -90,6 +98,7 @@ pub enum Cmd {
     Obd { action: String, pids: Vec<u8> },
     Actuator { action: String, test: Option<String>, value: Option<i64>, seconds: f64, yes: bool },
     Write { action: String, key: Option<String>, vin: Option<String>, yes: bool },
+    Immobi { action: String, key: Option<String>, vin: Option<String>, yes: bool, keys: Option<u8>, code: Option<String>, port: Option<String> },
     Live { system: String, dids: Vec<u16>, watch: Option<f64> },
 }
 
@@ -486,6 +495,37 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             }
             Cmd::Write { action, key, vin: p.opt("vin").map(String::from), yes: p.flag("yes") }
         }
+        "immobi" => {
+            let p = scan_args(rest, &Spec { valued: &["vin", "keys", "code", "port"], flags: &["yes"], repeat: &[] })?;
+            want_pos(&p, 1, &["action"])?;
+            no_extra(&p, 3)?;
+            let action = p.pos[0].clone();
+            if !["list", "read", "run"].contains(&action.as_str()) {
+                return Err(format!("argument action: invalid choice: {action:?} (choose from 'list', 'read', 'run')"));
+            }
+            let key = p.pos.get(1).cloned();
+            if action != "list" {
+                let Some(k) = key.as_deref() else { return Err("argument key is required".into()) };
+                let Some(parsed) = key_by_id(k) else { return Err(format!("argument immobi: invalid choice: {k:?}")); };
+                if action == "read" && !parsed.read_only() {
+                    return Err(format!("{k}: read takes only immobi_sys_check, immobi_num_keys or immobi_key_type (use run)"));
+                }
+                if action == "run" && parsed.read_only() {
+                    return Err(format!("{k}: read-only (use immobi read)"));
+                }
+            }
+            let keys: Option<u8> = match p.opt("keys") {
+                Some(s) => {
+                    let n = dec(s)?;
+                    if !(1..=6).contains(&n) {
+                        return Err("argument --keys: expected 1..6".into());
+                    }
+                    Some(n as u8)
+                }
+                None => None,
+            };
+            Cmd::Immobi { action, key, vin: p.opt("vin").map(String::from), yes: p.flag("yes"), keys, code: p.opt("code").map(String::from), port: p.opt("port").map(String::from) }
+        }
         "live" => {
             let p = scan_args(rest, &Spec { valued: &["did", "watch"], flags: &[], repeat: &["did"] })?;
             want_pos(&p, 1, &["system"])?;
@@ -558,7 +598,7 @@ fn sleep_interruptible(s: f64) -> bool {
 }
 
 /// The `-h`/`--help` text: the usage line plus the module doc's command summary.
-const HELP: [&str; 27] = [
+const HELP: [&str; 28] = [
     "usage: hondascan [-h] [-a ADAPTER] [--db DB] [--log LOG] [--addresses ADDRESSES] cmd ...",
     "   hondascan -a socketcan:can0 scan              find ECUs (HDS address table + DID rules)",
     "   hondascan -a socketcan:can0 dtc [SYSTEM...]   read DTCs (all found systems by default)",
@@ -577,6 +617,7 @@ const HELP: [&str; 27] = [
     "   hondascan -a ... actuator run TEST VALUE      run one for --seconds (asks first, --yes skips; conditions are checked live)",
     "   hondascan write list                          HDS's write functions that are whitelisted (never run on a car yet)",
     "   hondascan -a ... --log F --vin VIN write run KEY   run one (asks first, --yes skips; needs a frame log and the car's VIN)",
+    "   hondascan immobi list|read KEY|run KEY --port PORT|j2534:LIB|sim [--vin VIN --code C --keys N --yes]   IMM3 immobilizer/key functions (offline sim with --port sim)",
     "   hondascan -a ... memory SYSTEM ADDR LEN       read LEN bytes at hex ADDR (service 0x23; no read has succeeded on a car yet)",
     "   hondascan -a ... memory-probe SYSTEM          which 0x23 format/session does the ECU accept? (read of one RAM word)",
     "   hondascan -a ... ramwatch SYSTEM              the ignition module's RAM words, only from a 5A0-A510 PCM (--watch S needs --max-seconds N,",
@@ -919,6 +960,7 @@ fn run(a: &Args, db: &Arc<Database>, adapter: &Arc<dyn crate::transport::Adapter
         }
         Cmd::Actuator { .. } => return actuator(&mut hc, db, &a.cmd, a.addresses.as_deref(), io),
         Cmd::Write { .. } => return write_cmd(&mut hc, db, &a.cmd, a.addresses.as_deref(), io),
+        Cmd::Immobi { .. } => return immobi_cmd(&mut hc, log, &a.cmd, a.addresses.as_deref(), io),
         Cmd::Read { system, did } => {
             let e = resolve(&hc.discover(hint(system).as_deref(), None)?, system)?;
             let d = hc.client(e.address).read_did(*did)?;
@@ -1314,6 +1356,242 @@ fn obd(adapter: &Arc<dyn crate::transport::Adapter>, db: &Arc<Database>, cmd: &C
         }
     }
     Ok(0)
+}
+
+enum CliImmobiLink {
+    Serial(Box<HalfDuplexLink<SerialLine>>),
+    J2534(Box<J2534DiagHLink>),
+    Sim(Rc<RefCell<ImmobiSim>>),
+}
+
+impl DiagHLink for CliImmobiLink {
+    fn send(&mut self, m: &[u8]) -> Result<(), DiagHError> {
+        match self {
+            CliImmobiLink::Serial(l) => l.send(m),
+            CliImmobiLink::J2534(l) => l.send(m),
+            CliImmobiLink::Sim(s) => s.borrow_mut().send(m),
+        }
+    }
+    fn recv(&mut self, timeout: f64) -> Result<Option<Vec<u8>>, DiagHError> {
+        match self {
+            CliImmobiLink::Serial(l) => l.recv(timeout),
+            CliImmobiLink::J2534(l) => l.recv(timeout),
+            CliImmobiLink::Sim(s) => s.borrow_mut().recv(timeout),
+        }
+    }
+}
+
+/// `--port PORT` opens a USB K-line cable as `PORT`; `--port j2534:LIB` (a J2534 library path, or on Windows a registered device
+/// name) opens SAE J2534-2 HONDA_DIAGH (0x800B) on DLC pin 14, where the IMM3 unit is (`immobi.rs`).
+fn open_immobi_port(port: &str) -> Result<CliImmobiLink, Fail> {
+    if let Some(arg) = port.strip_prefix("j2534:") {
+        let lib = resolve_library(arg);
+        return J2534DiagHLink::open(&lib, None, 14).map(|l| CliImmobiLink::J2534(Box::new(l))).map_err(|e| {
+            Fail::Error(format!(
+                "could not open HONDA_DIAGH on J2534 library {lib}: {e}. The device must implement SAE J2534-2 protocol 0x800B; otherwise use a USB K-line cable on DLC pin 14 as --port PORT"
+            ))
+        });
+    }
+    let line = SerialLine::open(port).map_err(|e| Fail::Error(format!("could not open DIAG-H port {port}: {e}")))?;
+    Ok(CliImmobiLink::Serial(Box::new(HalfDuplexLink::new(line, true))))
+}
+
+struct CliImmobiPrompter<'a, 'b> {
+    io: &'b mut Io<'a>,
+    sim: Option<Rc<RefCell<ImmobiSim>>>,
+    sim_mode: bool,
+    next_key: u8,
+}
+
+impl CliImmobiPrompter<'_, '_> {
+    fn say(&mut self, text: &str) {
+        let _ = writeln!(self.io.out, "{text}");
+        let _ = self.io.out.flush();
+    }
+
+    fn read_line(&mut self, hint: &str) -> Result<String, String> {
+        let _ = write!(self.io.out, "{hint}");
+        let _ = self.io.out.flush();
+        let mut line = String::new();
+        let n = self.io.input.read_line(&mut line).map_err(|e| format!("could not read the answer: {e}"))?;
+        if n == 0 {
+            return Err("cancelled (no input)".into());
+        }
+        Ok(line.trim().to_string())
+    }
+}
+
+impl Prompter for CliImmobiPrompter<'_, '_> {
+    fn wait(&mut self, seconds: u32) -> Result<(), String> {
+        if self.sim_mode {
+            return Ok(());
+        }
+        self.say(&format!("waiting {seconds} s (HDS's own wait)"));
+        if !sleep_interruptible(seconds as f64) {
+            return Err("cancelled".into());
+        }
+        Ok(())
+    }
+
+    fn ask(&mut self, prompt: Prompt) -> Result<PromptAnswer, String> {
+        match &prompt {
+            Prompt::TurnOff { why, timeout_s } => {
+                self.say(&format!("  {why}  (within {timeout_s} s)"));
+            }
+            Prompt::TurnOn { key, why, timeout_s } => {
+                self.say(&format!("  {why}  (within {timeout_s} s)"));
+                if let Some(sim) = &self.sim {
+                    return match key {
+                        crate::immobirun::KeyPrompt::New => {
+                            let id = self.next_key;
+                            self.next_key += 1;
+                            sim.borrow_mut().ignition_on_with_key(id)?;
+                            Ok(PromptAnswer::Ok)
+                        }
+                        _ => {
+                            sim.borrow_mut().ignition_on_same()?;
+                            Ok(PromptAnswer::Ok)
+                        }
+                    };
+                }
+                if self.sim_mode {
+                    return Ok(PromptAnswer::Ok);
+                }
+                let answer = self.read_line("  press Enter when done, or q to cancel: ")?;
+                if answer.eq_ignore_ascii_case("q") || answer.eq_ignore_ascii_case("cancel") {
+                    return Ok(PromptAnswer::Cancel);
+                }
+                return Ok(PromptAnswer::Ok);
+            }
+            Prompt::ImmLightOff { timeout_s } => {
+                if self.sim.is_some() {
+                    self.say("  (offline simulator: the immobilizer light goes OFF)");
+                    return Ok(PromptAnswer::Ok);
+                }
+                self.say(&format!("  Does the immobilizer light go OFF?  (HDS asks after {timeout_s} s)"));
+            }
+            Prompt::Info(text) => {
+                self.say(&format!("  {text}"));
+                return Ok(PromptAnswer::Ok);
+            }
+        }
+        if self.sim_mode {
+            return Ok(PromptAnswer::Ok);
+        }
+        let answer = self.read_line("  [y/N] ")?;
+        Ok(if answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes") { PromptAnswer::Ok } else { PromptAnswer::No })
+    }
+}
+
+/// `hondascan immobi list|read|run`: HDS's IMM3 immobilizer/key functions (row 17, module 0xD8). `--port sim` drives
+/// the strict offline simulator; a real port is a USB K-line cable at 9600 8N1. Writes need the global `--log`.
+fn immobi_cmd(hc: &mut HondaCan, log: &Option<Arc<CaptureLog>>, cmd: &Cmd, addresses: Option<&[u32]>, io: &mut Io) -> R<i32> {
+    let Cmd::Immobi { action, key, vin, yes, keys, code, port } = cmd else { unreachable!() };
+    if action == "list" {
+        for k in ImmobiKey::all() {
+            let kind = if k.read_only() { "read-device" } else { "write" };
+            out!(io, "{:<18} {:<10} {}  ({})", k.id(), kind, k.label(), k.hds_source());
+        }
+        return Ok(0);
+    }
+    let Some(key) = key.as_deref().and_then(key_by_id) else { return Err(Fail::Exit("immobi needs a KEY (immobi list)".into())) };
+    let Some(port) = port.as_deref() else {
+        return Err(Fail::Exit("immobi needs --port PORT (a USB K-line cable for DIAG-H), --port j2534:LIB (a J2534-2 device with HONDA_DIAGH) or --port sim (offline simulator)".into()));
+    };
+    let sim_mode = port == "sim";
+    let log_path = log.as_ref().and_then(|c| c.path());
+
+    let make_sim = || {
+        let mut sim = ImmobiSim::new(1, &[0x11, 0x22], 3);
+        if key.needs_count() {
+            sim.expected_count = *keys;
+        }
+        Rc::new(RefCell::new(sim))
+    };
+
+    if action == "read" {
+        let mut req = ImmobiRequest::new(key);
+        req.frame_log = log_path.clone();
+        let sim = sim_mode.then(make_sim);
+        let mut link = match &sim {
+            Some(s) => CliImmobiLink::Sim(s.clone()),
+            None => open_immobi_port(port)?,
+        };
+        let result = {
+            let mut prompter = CliImmobiPrompter { io, sim, sim_mode, next_key: 0x41 };
+            immobirun::run(&req, &mut link, &mut prompter, || Err("read-only".into()))
+        };
+        return match result {
+            Ok(v) => {
+                out!(io, "{}", serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string()));
+                Ok(0)
+            }
+            Err(e) => Err(Fail::Exit(e)),
+        };
+    }
+
+    // run: a write function.
+    let Some(vin_arg) = vin.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(Fail::Exit("immobi run needs --vin VIN (the car's VIN, read from the PCM by the gate; scan prints it)".into()));
+    };
+    let Some(code_arg) = code.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(Fail::Exit("immobi run needs --code CODE (the owner's Honda password/PCM code; do not guess)".into()));
+    };
+    if !log.as_ref().is_some_and(|c| c.is_attached() && !c.capped()) {
+        return Err(Fail::Exit("an immobilizer write needs --log FILE: every DIAG-H frame must be recorded, and the log must be attached and not size-capped".into()));
+    }
+    let Some(frame_log) = log_path else { return Err(Fail::Exit("the frame log has no file path".into())) };
+    if !yes {
+        out!(
+            io,
+            "{}: {} ({}). It reads the immobilizer's status/key count/key type, requires VIN {vin_arg}, {}, sends the HDS learning mode and walks every ignition/key prompt.",
+            key.label(),
+            key.id(),
+            key.hds_source(),
+            if key.needs_count() {
+                match keys {
+                    Some(n) => format!("will register {n} key(s)"),
+                    None => "needs --keys N (1..6)".to_string(),
+                }
+            } else {
+                "adds one key".to_string()
+            }
+        );
+        if !ask(io, "Run it? [y/N] ") {
+            out!(io, "not run");
+            return Ok(1);
+        }
+    }
+    let ecus = hc.discover(addresses.filter(|v| !v.is_empty()), None)?;
+    let Some(canfi) = ecus.iter().find(|e| e.system == "CANFI").cloned() else {
+        return Err(Fail::Exit("the scan did not find the CANFI PCM to read the VIN from (22 F1 90 is the VIN gate); nothing was sent".into()));
+    };
+    let mut req = ImmobiRequest::new(key);
+    req.vin = vin_arg.to_string();
+    req.confirm = true;
+    req.code = Some(code_arg.to_string());
+    req.num_keys = *keys;
+    req.audit_root = Some(crate::store::data_dir());
+    req.frame_log = Some(frame_log);
+    let sim = sim_mode.then(make_sim);
+    let mut link = match &sim {
+        Some(s) => CliImmobiLink::Sim(s.clone()),
+        None => open_immobi_port(port)?,
+    };
+    let result = {
+        let mut prompter = CliImmobiPrompter { io, sim, sim_mode, next_key: 0x41 };
+        immobirun::run(&req, &mut link, &mut prompter, || {
+            let data = hc.client(canfi.address).read_did(immobirun::VIN_DID).map_err(|e| e.to_string())?;
+            crate::ident::vin_of(&data).ok_or_else(|| "the PCM did not return a VIN; refusing the immobilizer write".to_string())
+        })
+    };
+    match result {
+        Ok(v) => {
+            out!(io, "{}", serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string()));
+            Ok(0)
+        }
+        Err(e) => Err(Fail::Exit(e)),
+    }
 }
 
 /// The identity a write's audit attempt and result share (audit.rs schema). `result` also clears the pending record

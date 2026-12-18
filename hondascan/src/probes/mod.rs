@@ -5,6 +5,7 @@ pub mod abs_probe;
 pub mod diagh_session;
 pub mod drive_series;
 pub mod elm_addressing;
+pub mod pat_session;
 // the GD101 probes use termios2 and /proc/<pid>/mem of a Wine process: Linux only
 #[cfg(target_os = "linux")]
 pub mod gd101_hello;

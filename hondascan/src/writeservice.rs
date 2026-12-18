@@ -86,7 +86,17 @@ impl Service {
         if audit::pending_path(&root).exists() {
             return Err(ServiceError::value("a pending operation is already recorded; recover it first"));
         }
-        let frame_log = self.capture.as_ref().and_then(|c| c.path()).map(|p| p.to_string_lossy().into_owned());
+        let Some(frame_log) = self
+            .capture
+            .as_ref()
+            .filter(|c| c.is_attached() && !c.capped())
+            .and_then(|c| c.path())
+            .map(|p| p.to_string_lossy().into_owned())
+        else {
+            return Err(ServiceError::value(
+                "a write needs a frame log: every frame must be recorded, and this capture is not attached to a file or already hit its cap",
+            ));
+        };
         let request = hex_spaced_upper(w.start);
         let mut attempt = audit::record("attempt");
         attempt["action"] = json!("write");

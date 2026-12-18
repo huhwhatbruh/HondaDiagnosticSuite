@@ -21,26 +21,24 @@
 //! the equivalent gate. The car refuses `22 26 91` (HEVOPSTAT) with `7F 22 31`; the menu check does not read it, and
 //! this learn reads only `22 26 6C`.
 //!
-//! Entry 2: CVT inclination-sensor initial learn (stage one), `CVT_ISL.InitialLearn` (EAT_SOL_TST 4479-4485) through
-//! `sub_af69(0)` and `sub_abf4` (4270-4380). The CAN path checks `CVT,ATPP == 1` and `CVT,NEW == 0` (engine speed,
-//! DID 0x2301 bytes 7-8), enters session 3, and for the first count sends `31 01 11 48` (`CM.RoutineControl(1,
-//! 0x1148, -1)`, CM 523-543: no control bytes). It then polls `CVT,SLPLMOD` (DID 0x2340 byte 29) for up to
-//! `0x7a1200` = 8 s; 2 and 18 are success, 3 and 19 are errors and
-//! `sub_b3b7` reads `CVT,SLPLERR` (byte 30) for the code (4487-4528). HDS's loop has no explicit delay (it
-//! reads the DID as fast as the ECU answers, 4336-4375); hondascan paces it at 100 ms -- a chosen floor, not an
-//! HDS interval -- inside HDS's 8 s window. **HDS sends no RoutineControl stop in this
-//! procedure**, so `stop` is None and the runner never invents one. HDS then prompts an ignition off/on, increments
-//! the count and (on the normal path) verifies the result before the completion screen; hondascan implements the
-//! first stage only and does not automate that cycle or the later count-17/34 `0x1149` path (labelled not reproduced
-//! in `README.md`, "CVT inclination-sensor learn (CVT_ISL) — the second write"). The menu gate is `ATFT.CANCVTMenu` (ATM.umf entry 0x137d), which adds `CVT_ISL.TestMode`
-//! when `find_data('PARAM_REC','CVT,SLOPE0')` resolves; `SLOPE0` is CANCVT DID 0x2340 byte 23 bit 0x10, so HDS lists
-//! it for this car.
+//! Entry 2: CVT inclination-sensor initial learn, `CVT_ISL.InitialLearn` (`ATM.umf` entry `0x137d`, EAT_SOL_TST 4479-4485)
+//! through `sub_af69(0)` and `sub_abf4` (4270-4380). The CAN path checks `CVT,ATPP == 1` and `CVT,NEW == 0` (engine speed,
+//! DID 0x2301 bytes 7-8), enters session 3, and sends `31 01 11 48` (stage one, count 1) or `31 01 11 49` (stage two,
+//! count 17 from SLPLMOD 0-3 and count 34 from SLPLMOD 16; `CM.RoutineControl(1, ..., -1)`, CM 523-543: no control bytes).
+//! It then polls `CVT,SLPLMOD` (DID 0x2340 byte 29) for up to `0x7a1200` = 8 s; 2 and 18 are success, 3 and 19 are errors
+//! and `sub_b3b7` reads `CVT,SLPLERR` (byte 30) for the code (4487-4528). HDS's loop has no explicit delay (it reads the DID
+//! as fast as the ECU answers, 4336-4375); hondascan paces it at 100 ms -- a chosen floor, not an HDS interval -- inside
+//! HDS's 8 s window. **HDS sends no RoutineControl stop in this procedure**, so `stop` is None and the runner never invents
+//! one. HDS prompts an ignition off/on between stages (`CM.IgnMonitor`, 4411-4413, not automated here); stage two is exposed
+//! as `cvt_isl_learn_two_1` (count 17, SLPLMOD 0-3 -> 18) and `cvt_isl_learn_two_2` (count 34 after ignition cycle,
+//! SLPLMOD 16 -> 2). The menu gate is `ATFT.CANCVTMenu` (ATM.umf entry 0x137d), which adds `CVT_ISL.TestMode` when
+//! `find_data('PARAM_REC','CVT,SLOPE0')` resolves; `SLOPE0` is CANCVT DID 0x2340 byte 23 bit 0x10, so HDS lists it for this car.
 //!
-//! Entry 3: meter US smart maintenance resets — item A and items 1-5 (`METERADJUST.TestMode`, Meterapp 2419-2440, ->
+//! Entry 3: meter US smart maintenance resets — item A and items 1-7 (`METERADJUST.TestMode`, Meterapp.umf 2419-2440, ->
 //! `sub_796d` -> `MaintMinder` -> `sub_7231` (2207-2315) -> `Reset` -> `sub_65f9`, 1840-1866). HDS's procedure changes
 //! no session, checks no DTCs and no engine/park conditions: it reads the item's old remaining value from DID 0x7068
 //! (item A: bytes 10-11, `METER,OUT_USS_ITARDI`; item n: bytes 10+2n-11+2n, `METER,OUT_USS_ITnRDI`), sends `31 01 70 2x`
-//! (RoutineControl start, routine 0x7021 for item A and 0x7022-0x7026 for items 1-5, no option bytes), then polls
+//! (RoutineControl start, routine 0x7021 for item A and 0x7022-0x7028 for items 1-7, no option bytes), then polls
 //! `31 03 70 2x` (`CM.RoutineControlWithStatus(3, ...)`) until the status is not 0x7F; 0 is complete and anything
 //! else is a failure. **HDS sends no RoutineControl stop in this procedure**, so `stop` is None and the runner never
 //! invents one. The status layout: test.dll `FUN_1001393d` case 0x134 drops the CAN header and two payload bytes
@@ -51,15 +49,15 @@
 //! FNC_USSM = 1 (CST_USS_RDCALC is unsupported, `7F 22 31`, so `sub_796d` binds MaintMinder, not MaintMinder_Days).
 //! Item A is always offered; items 1-7 only when their enable bit in 0x7068 byte 7/8 is set. The car's byte 7 = 0xF8
 //! enables items 1-5 (IT1EN 0x80, IT2EN 0x40, IT3EN 0x20, IT4EN 0x10, IT5EN 0x08; IT6EN 0x04, IT7EN 0x02, IT8EN 0x01
-//! and byte 8's IT9EN are clear), and hondascan implements exactly those: `meter_maint_a` and `meter_maint_1`..
-//! `meter_maint_5`, each item's enable bit being one of the write's conditions (`meter_item1_enabled`.., the
-//! equivalent of HDS's FastReader menu build, sub_7231 2264-2286). Items 6-7 are in HDS's table but not offered on
-//! this car, so they are not whitelisted. The item texts are HDS's help screens (`4R_MET_USM_ITEM_1..5`): 1 rotate
+//! and byte 8's IT9EN are clear). hondascan whitelists item A and all seven items `meter_maint_1`..`meter_maint_7`,
+//! each gated by its enable-bit condition (`meter_item1_enabled`..`meter_item7_enabled`, the equivalent of HDS's
+//! FastReader menu build, sub_7231 2264-2286), so items 6-7 are refused on this car while remaining available for
+//! vehicles whose `0x7068` byte 7 enables them. The item texts are HDS's help screens (`4R_MET_USM_ITEM_1..7`): 1 rotate
 //! tires and check tire inflation/condition, 2 air cleaner element + dust/pollen filter + drive belt, 3 transmission
-//! fluid, 4 spark plugs + valve clearance + timing belt/water pump, 5 engine coolant. Item 3's distance displays as
-//! "----" while `OUT_USS_IT3JDGMETH` (byte 9 bit 0x02) = 0 and `FNC_MISSION` != 0 (sub_7231 2289-2299) — display
-//! only, the reset is the same procedure. The VIN gate reads the PCM's F190 (`vin_system: Some("CANFI")`) because
-//! the meter refuses F190 (`7F 22 31`).
+//! fluid, 4 spark plugs + valve clearance + timing belt/water pump, 5 engine coolant, 6 rear differential fluid,
+//! 7 brake fluid. Item 3's distance displays as "----" while `OUT_USS_IT3JDGMETH` (byte 9 bit 0x02) = 0 and
+//! `FNC_MISSION` != 0 (sub_7231 2289-2299) — display only, the reset is the same procedure. The VIN gate reads the
+//! PCM's F190 (`vin_system: Some("CANFI")`) because the meter refuses F190 (`7F 22 31`).
 //!
 //! Not reproduced: HDS's ignition-off/on prompts and the comms re-open after them (`CM.IgnMonitor`/`CM.IgnCheck`);
 //! hondascan keeps the link up. Whether either learn needs that cycle is unconfirmed. The meter procedure has no such
@@ -214,7 +212,96 @@ const PAD_MODE: Write = Write {
     read_back: "",
 };
 
-pub const WRITES: [Write; 10] = [
+/// Shared citation template for the CVT_ISL initial-learn procedures (`ATM.umf` entry `0x137d`, `EAT_SOL_TST.pseudo.txt`).
+macro_rules! cvt_isl_source {
+    ($stage:expr) => {
+        concat!(
+            "CVT_ISL.InitialLearn (ATM.umf entry 0x137d, EAT_SOL_TST 4479-4485) -> sub_af69(0) (4382-4465) -> sub_abf4 (4270-4380): CM.DisplayAllDtcs == 0 (4274), sub_ab41 CVT,ATPP == 1 (4235-4268), sub_aa62 CVT,NEW == 0 (4198-4233), CM.DiagSessionControl(3) (4282), ",
+            $stage,
+            "; no stop anywhere in the procedure; polls CVT,SLPLMOD up to 0x7a1200 = 8 s (4336-4375; the loop itself has no wait, hondascan paces it at 100 ms), success 2/18, error 3/19 then sub_b3b7 reads CVT,SLPLERR (4487-4528); menu: ATFT.CANCVTMenu (ATM.umf entry 0x137d, 323-331) adds CVT_ISL.TestMode when find_data('PARAM_REC','CVT,SLOPE0') resolves; SLOPE0 is CANCVT DID 0x2340 byte 23 bit 0x10"
+        )
+    };
+}
+
+/// Shared fields for the CVT inclination-sensor initial-learn writes (`cvt_isl_learn`, `cvt_isl_learn_two_1`, `cvt_isl_learn_two_2`).
+const CVT_ISL: Write = Write {
+    key: "",
+    system: "CANCVT",
+    name: "",
+    start: &[],
+    stop: None,
+    monitor: None,
+    old: OldValue { did: 0x2340, offset: 29, len: 1, label: "CVT,SLPLMOD" },
+    proof: Proof::Did(ReadBack { did: 0x2340, offset: 29, mask: 0xFF, success: &[2, 18], error: &[3, 19], error_offset: Some(30) }),
+    old_allowed: &[0, 1, 2, 3],
+    wait_s: 0.0,
+    poll_ms: 100,
+    timeout_s: 8.0,
+    conditions: &["cvt_park", "cvt_engine_off"],
+    session: Some(3),
+    end_session: true,
+    check_dtcs: true,
+    vin_system: None,
+    source: "",
+    read_back: "CVT,SLPLMOD = 2 or 18 (success), 3 or 19 (error) at DID 0x2340 byte 29; error code CVT,SLPLERR at byte 30 (can_signal_parts.csv rows 3639-3640)",
+};
+
+/// Shared fields for the meter US smart-maintenance resets (`meter_maint_a`, `meter_maint_1`..`meter_maint_7`).
+const METER_MAINT: Write = Write {
+    key: "",
+    system: "CAN_METER",
+    name: "",
+    start: &[],
+    stop: None,
+    monitor: None,
+    old: OldValue { did: 0x7068, offset: 10, len: 2, label: "" },
+    proof: Proof::Status(RoutineStatus { pending: 0x7F, success: 0 }),
+    old_allowed: &[],
+    wait_s: 0.0,
+    poll_ms: 100,
+    timeout_s: 10.0,
+    conditions: &[],
+    session: None,
+    end_session: true,
+    check_dtcs: false,
+    vin_system: Some("CANFI"),
+    source: "",
+    read_back: "",
+};
+
+/// Construct one US smart-maintenance item reset (`meter_maint_1`..`meter_maint_7`, `Meterapp.umf` `sub_7231`, 2215-2249).
+macro_rules! meter_item {
+    ($n:literal, $rid_lo:literal, $rid_hex:literal, $wire_lo:literal, $off:literal, $bytes:literal, $lines:literal, $short:literal, $help:literal, $note:literal, $rec_note:literal) => {
+        Write {
+            key: concat!("meter_maint_", $n),
+            name: concat!("US smart maintenance reset (item ", $n, ": ", $short, ")"),
+            start: &[ROUTINE_CONTROL, 0x01, 0x70, $rid_lo],
+            monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, $rid_lo]),
+            old: OldValue {
+                did: 0x7068,
+                offset: $off,
+                len: 2,
+                label: concat!("METER,OUT_USS_IT", $n, "RDI (item ", $n, " remaining distance)"),
+            },
+            conditions: &[concat!("meter_item", $n, "_enabled")],
+            source: concat!(
+                "USM_Item (Meterapp.umf sub_7231, 2207-2315) binds item ", $n, " to routine ", $rid_hex,
+                " with old value METER,OUT_USS_IT", $n, "RDI (item ", $n, "'s record, lines ", $lines,
+                ") and offers it only when its enable bit reads 1: the CM.FastReader loop over OUT_USS_IT1EN..IT7EN (2264-2286) sets each record's enable = value == 1, so the write's condition meter_item", $n,
+                "_enabled is that gate. The reset is item A's procedure (see meter_maint_a): METERADJUST.Reset (0x6667, 1867-1887) -> sub_65f9 (0x65f9, 1840-1866), CM.RoutineControl(1, g_370, -1) then CM.RoutineControlWithStatus(3, g_370, -1, &l_2, 6) until the status is not 0x7F; 0 is complete and anything else fails; no stop, no session change, no DTC/engine/park check. ",
+                $note, "Item text: HDS help screen 4R_MET_USM_ITEM_", $n, ", '", $help, "'"
+            ),
+            read_back: concat!(
+                "routine ", $rid_hex, " status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 ",
+                $wire_lo, " <status>); old value METER,OUT_USS_IT", $n, "RDI in DID 0x7068 bytes ", $bytes,
+                " (", $rec_note, ")"
+            ),
+            ..METER_MAINT
+        }
+    };
+}
+
+pub const WRITES: [Write; 14] = [
     Write {
         key: "evtc_learn",
         system: "CANFI",
@@ -238,151 +325,43 @@ pub const WRITES: [Write; 10] = [
     },
     Write {
         key: "cvt_isl_learn",
-        system: "CANCVT",
         name: "CVT inclination-sensor initial learn (stage one)",
         start: &[ROUTINE_CONTROL, 0x01, 0x11, 0x48],
-        stop: None,
-        monitor: None,
-        old: OldValue { did: 0x2340, offset: 29, len: 1, label: "CVT,SLPLMOD" },
-        proof: Proof::Did(ReadBack { did: 0x2340, offset: 29, mask: 0xFF, success: &[2, 18], error: &[3, 19], error_offset: Some(30) }),
-        old_allowed: &[0, 1, 2, 3],
-        wait_s: 0.0,
-        poll_ms: 100,
-        timeout_s: 8.0,
-        conditions: &["cvt_park", "cvt_engine_off"],
-        session: Some(3),
-        end_session: true,
-        check_dtcs: true,
-        vin_system: None,
-        source: "CVT_ISL.InitialLearn (EAT_SOL_TST 4479-4485) -> sub_af69(0) (4382-4465) -> sub_abf4 (4270-4380): CM.DisplayAllDtcs == 0, sub_ab41 uses CVT,ATPP == 1 (4235-4268), sub_aa62 uses CVT,NEW == 0 (4198-4233), CM.DiagSessionControl(3), then CM.RoutineControl(1, 0x1148, -1) for count 1 (4308-4310; no control bytes, CM 523-543); no stop anywhere in the procedure; polls CVT,SLPLMOD up to 0x7a1200 = 8 s (4336-4375; the loop itself has no wait, hondascan paces it at 100 ms), success 2/18, error 3/19 then sub_b3b7 reads CVT,SLPLERR (4487-4528); menu: ATFT.CANCVTMenu (ATM.umf entry 0x137d) adds CVT_ISL.TestMode when find_data('PARAM_REC','CVT,SLOPE0') resolves; SLOPE0 is CANCVT DID 0x2340 byte 23 bit 0x10. hondascan implements the first stage only: HDS then prompts ignition off/on and continues the count (4411-4413), which is not reproduced",
-        read_back: "CVT,SLPLMOD = 2 or 18 (success), 3 or 19 (error) at DID 0x2340 byte 29; error code CVT,SLPLERR at byte 30 (can_signal_parts.csv rows 3639-3640)",
+        source: cvt_isl_source!("CM.RoutineControl(1, 0x1148, -1) for count 1 (4308-4310; no control bytes, CM 523-543); sub_b50c/cvt_isl_74_20.$CODE (4030-4121, 4530-4622) accepts SLPLMOD 0/1/2/3 at count 0; HDS then prompts ignition off/on and advances to count 2 (4411-4413, not automated)"),
+        ..CVT_ISL
+    },
+    Write {
+        key: "cvt_isl_learn_two_1",
+        name: "CVT inclination-sensor initial learn (stage two, part 1/2)",
+        start: &[ROUTINE_CONTROL, 0x01, 0x11, 0x49],
+        source: cvt_isl_source!("CM.RoutineControl(1, 0x1149, -1) for count 17, first of two stages (4306, 4394; no control bytes, CM 523-543); sub_b50c/cvt_isl_74_20.$CODE (4030-4121, 4530-4622) accepts SLPLMOD 0/1/2/3 at count 0; after success HDS prompts ignition off/on (4411-4413, not automated) which commits SLPLMOD = 16 at count 18 before part 2/2 (count 34)"),
+        ..CVT_ISL
+    },
+    Write {
+        key: "cvt_isl_learn_two_2",
+        name: "CVT inclination-sensor initial learn (stage two, part 2/2)",
+        start: &[ROUTINE_CONTROL, 0x01, 0x11, 0x49],
+        old_allowed: &[16],
+        source: cvt_isl_source!("CM.RoutineControl(1, 0x1149, -1) for count 34, second of two stages after ignition off/on (4306, 4454; no control bytes, CM 523-543); sub_b50c/cvt_isl_74_20.$CODE (4030-4121, 4530-4622) requires SLPLMOD == 16 at count 18; after success HDS prompts ignition off/on (4411-4413, not automated) which commits SLPLMOD = 0 at count 35"),
+        ..CVT_ISL
     },
     Write {
         key: "meter_maint_a",
-        system: "CAN_METER",
         name: "US smart maintenance reset (item A)",
         start: &[ROUTINE_CONTROL, 0x01, 0x70, 0x21],
-        stop: None,
         monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, 0x21]),
         old: OldValue { did: 0x7068, offset: 10, len: 2, label: "METER,OUT_USS_ITARDI (item A remaining distance)" },
-        proof: Proof::Status(RoutineStatus { pending: 0x7F, success: 0 }),
-        old_allowed: &[],
-        wait_s: 0.0,
-        poll_ms: 100,
-        timeout_s: 10.0,
-        conditions: &[],
-        session: None,
-        end_session: true,
-        check_dtcs: false,
-        vin_system: Some("CANFI"),
-        source: "METERADJUST.TestMode (Meterapp 0x7ad1, lines 2419-2440) -> sub_796d (2382-2417) -> METERADJUST.MaintMinder (0x77b0, 2341-2358) -> sub_7231 (2207-2315; item A routine 0x7021 at line 2212) -> METERADJUST.Reset (0x6667, 1867-1887) -> sub_65f9 (0x65f9, 1840-1866): CM.RoutineControl(1, g_370, -1) then CM.RoutineControlWithStatus(3, g_370, -1, &l_2, 6) until the status is not 0x7F; 0 is complete and anything else fails. No RoutineControl stop, no session change and no DTC/engine/park check in this procedure. Status layout: test.dll FUN_1001393d case 0x134 drops the CAN header and 2 payload bytes (vcomms_decomp.c 15630-15635), so CM sees 70 21 <status> and sub_65f9 checks byte 2; on the wire the positive reply is 71 03 70 21 <status>. Executed by tools/meterstatus.py. Menu gate: METERADJUST.TestMode needs METER,FNC_USSM == 1 or FNC_EUSM == 1 (2419-2425); the car's 22 7010 byte 11 = 0x80 gives FNC_USSM = 1, FNC_EUSM = 0. CST_USS_RDCALC (0x70A9 byte 11 bit 0x80) is unsupported (7F 22 31), so sub_796d binds MaintMinder, not MaintMinder_Days. Item A is always offered; items 1-7 are offered only when their enable bit in 0x7068 byte 7/8 is set (the car's byte 7 = 0xF8 enables 1-5). This build implements item A and items 1-5 (meter_maint_1..meter_maint_5); items 6-7 are in HDS's table but their bits are clear on this car, so they are not whitelisted.",
+        source: "METERADJUST.TestMode (Meterapp.umf 0x7ad1, lines 2419-2440) -> sub_796d (2382-2417) -> METERADJUST.MaintMinder (0x77b0, 2341-2358) -> sub_7231 (2207-2315; item A routine 0x7021 at line 2212) -> METERADJUST.Reset (0x6667, 1867-1887) -> sub_65f9 (0x65f9, 1840-1866): CM.RoutineControl(1, g_370, -1) then CM.RoutineControlWithStatus(3, g_370, -1, &l_2, 6) until the status is not 0x7F; 0 is complete and anything else fails. No RoutineControl stop, no session change and no DTC/engine/park check in this procedure. Status layout: test.dll FUN_1001393d case 0x134 drops the CAN header and 2 payload bytes (vcomms_decomp.c 15630-15635), so CM sees 70 21 <status> and sub_65f9 checks byte 2; on the wire the positive reply is 71 03 70 21 <status>. Executed by tools/meterstatus.py. Menu gate: METERADJUST.TestMode needs METER,FNC_USSM == 1 or FNC_EUSM == 1 (2419-2425); the car's 22 7010 byte 11 = 0x80 gives FNC_USSM = 1, FNC_EUSM = 0. CST_USS_RDCALC (0x70A9 byte 11 bit 0x80) is unsupported (7F 22 31), so sub_796d binds MaintMinder, not MaintMinder_Days. Item A is always offered; items 1-7 are offered only when their enable bit in 0x7068 byte 7 is set (the car's byte 7 = 0xF8 enables 1-5 and leaves 6-7 clear).",
         read_back: "routine 0x7021 status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 21 <status>); old value METER,OUT_USS_ITARDI in DID 0x7068 bytes 10-11 (item A remaining distance; the car read 0x003C = 60 in all eight recordings)",
+        ..METER_MAINT
     },
-    Write {
-        key: "meter_maint_1",
-        system: "CAN_METER",
-        name: "US smart maintenance reset (item 1: tire rotation)",
-        start: &[ROUTINE_CONTROL, 0x01, 0x70, 0x22],
-        stop: None,
-        monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, 0x22]),
-        old: OldValue { did: 0x7068, offset: 12, len: 2, label: "METER,OUT_USS_IT1RDI (item 1 remaining distance)" },
-        proof: Proof::Status(RoutineStatus { pending: 0x7F, success: 0 }),
-        old_allowed: &[],
-        wait_s: 0.0,
-        poll_ms: 100,
-        timeout_s: 10.0,
-        conditions: &["meter_item1_enabled"],
-        session: None,
-        end_session: true,
-        check_dtcs: false,
-        vin_system: Some("CANFI"),
-        source: "USM_Item (Meterapp sub_7231, 2207-2315) binds item 1 to routine 0x7022 with old value METER,OUT_USS_IT1RDI (item 1's record, lines 2215-2219) and offers it only when its enable bit reads 1: the CM.FastReader loop over OUT_USS_IT1EN..IT7EN (2264-2286) sets each record's enable = value == 1, so the write's condition meter_item1_enabled is that gate. The reset is item A's procedure (meter_maint_a's source has the chain, the status layout and the FNC_USSM menu gate): METERADJUST.Reset (0x6667, 1867-1887) -> sub_65f9 (0x65f9, 1840-1866), CM.RoutineControl(1, g_370, -1) then CM.RoutineControlWithStatus(3, g_370, -1, &l_2, 6) until the status is not 0x7F; 0 is complete and anything else fails; no stop, no session change, no DTC/engine/park check. The car's DID 0x7068 byte 7 = 0xF8 enables items 1-5. Item text: HDS help screen 4R_MET_USM_ITEM_1, 'Rotate tires, and check tire inflation and condition.'",
-        read_back: "routine 0x7022 status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 22 <status>); old value METER,OUT_USS_IT1RDI in DID 0x7068 bytes 12-13 (the car read 0x0C1E = 3102 in the recording)",
-    },
-    Write {
-        key: "meter_maint_2",
-        system: "CAN_METER",
-        name: "US smart maintenance reset (item 2: air cleaner, pollen filter, drive belt)",
-        start: &[ROUTINE_CONTROL, 0x01, 0x70, 0x23],
-        stop: None,
-        monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, 0x23]),
-        old: OldValue { did: 0x7068, offset: 14, len: 2, label: "METER,OUT_USS_IT2RDI (item 2 remaining distance)" },
-        proof: Proof::Status(RoutineStatus { pending: 0x7F, success: 0 }),
-        old_allowed: &[],
-        wait_s: 0.0,
-        poll_ms: 100,
-        timeout_s: 10.0,
-        conditions: &["meter_item2_enabled"],
-        session: None,
-        end_session: true,
-        check_dtcs: false,
-        vin_system: Some("CANFI"),
-        source: "USM_Item (Meterapp sub_7231, 2207-2315) binds item 2 to routine 0x7023 with old value METER,OUT_USS_IT2RDI (item 2's record, lines 2220-2224) and offers it only when its enable bit reads 1 (the FastReader loop, 2264-2286); the write's condition meter_item2_enabled is that gate. The reset is item A's procedure (see meter_maint_a): Reset -> sub_65f9, RoutineControl(1) then RoutineControlWithStatus(3) until the status is not 0x7F; no stop, no session change, no DTC/engine/park check. The car's 0x7068 byte 7 = 0xF8 enables items 1-5. Item text: HDS help screen 4R_MET_USM_ITEM_2, 'Replace air cleaner element. Replace the dust and pollen filter. Inspect drive belt.'",
-        read_back: "routine 0x7023 status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 23 <status>); old value METER,OUT_USS_IT2RDI in DID 0x7068 bytes 14-15 (the car read 0x17F9 = 6137 in the recording)",
-    },
-    Write {
-        key: "meter_maint_3",
-        system: "CAN_METER",
-        name: "US smart maintenance reset (item 3: transmission fluid)",
-        start: &[ROUTINE_CONTROL, 0x01, 0x70, 0x24],
-        stop: None,
-        monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, 0x24]),
-        old: OldValue { did: 0x7068, offset: 16, len: 2, label: "METER,OUT_USS_IT3RDI (item 3 remaining distance)" },
-        proof: Proof::Status(RoutineStatus { pending: 0x7F, success: 0 }),
-        old_allowed: &[],
-        wait_s: 0.0,
-        poll_ms: 100,
-        timeout_s: 10.0,
-        conditions: &["meter_item3_enabled"],
-        session: None,
-        end_session: true,
-        check_dtcs: false,
-        vin_system: Some("CANFI"),
-        source: "USM_Item (Meterapp sub_7231, 2207-2315) binds item 3 to routine 0x7024 with old value METER,OUT_USS_IT3RDI (item 3's record, lines 2225-2229) and offers it only when its enable bit reads 1 (the FastReader loop, 2264-2286); the write's condition meter_item3_enabled is that gate. The reset is item A's procedure (see meter_maint_a): Reset -> sub_65f9, RoutineControl(1) then RoutineControlWithStatus(3) until the status is not 0x7F; no stop, no session change, no DTC/engine/park check. The car's 0x7068 byte 7 = 0xF8 enables items 1-5. Display note: while OUT_USS_IT3JDGMETH (byte 9 bit 0x02) = 0 and FNC_MISSION != 0, sub_7231 displays the item's distance as '----' (2289-2299) — display only, the reset is the same procedure; the car's byte 9 = 0x00 and its mission is the CVT, so HDS shows the dash. Item text: HDS help screen 4R_MET_USM_ITEM_3, 'Replace transmission fluid.'",
-        read_back: "routine 0x7024 status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 24 <status>); old value METER,OUT_USS_IT3RDI in DID 0x7068 bytes 16-17 (the car read 0x0000 — item 3 is not judged by distance while IT3JDGMETH = 0)",
-    },
-    Write {
-        key: "meter_maint_4",
-        system: "CAN_METER",
-        name: "US smart maintenance reset (item 4: spark plugs, valve clearance, timing belt)",
-        start: &[ROUTINE_CONTROL, 0x01, 0x70, 0x25],
-        stop: None,
-        monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, 0x25]),
-        old: OldValue { did: 0x7068, offset: 18, len: 2, label: "METER,OUT_USS_IT4RDI (item 4 remaining distance)" },
-        proof: Proof::Status(RoutineStatus { pending: 0x7F, success: 0 }),
-        old_allowed: &[],
-        wait_s: 0.0,
-        poll_ms: 100,
-        timeout_s: 10.0,
-        conditions: &["meter_item4_enabled"],
-        session: None,
-        end_session: true,
-        check_dtcs: false,
-        vin_system: Some("CANFI"),
-        source: "USM_Item (Meterapp sub_7231, 2207-2315) binds item 4 to routine 0x7025 with old value METER,OUT_USS_IT4RDI (item 4's record, lines 2230-2234) and offers it only when its enable bit reads 1 (the FastReader loop, 2264-2286); the write's condition meter_item4_enabled is that gate. The reset is item A's procedure (see meter_maint_a): Reset -> sub_65f9, RoutineControl(1) then RoutineControlWithStatus(3) until the status is not 0x7F; no stop, no session change, no DTC/engine/park check. The car's 0x7068 byte 7 = 0xF8 enables items 1-5. Item text: HDS help screen 4R_MET_USM_ITEM_4, 'Replace spark plugs. Inspect the valve clearance (cold). Replace timing belt and inspect water pump.'",
-        read_back: "routine 0x7025 status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 25 <status>); old value METER,OUT_USS_IT4RDI in DID 0x7068 bytes 18-19 (the car read 0x73F9 = 29689 in the recording)",
-    },
-    Write {
-        key: "meter_maint_5",
-        system: "CAN_METER",
-        name: "US smart maintenance reset (item 5: engine coolant)",
-        start: &[ROUTINE_CONTROL, 0x01, 0x70, 0x26],
-        stop: None,
-        monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, 0x26]),
-        old: OldValue { did: 0x7068, offset: 20, len: 2, label: "METER,OUT_USS_IT5RDI (item 5 remaining distance)" },
-        proof: Proof::Status(RoutineStatus { pending: 0x7F, success: 0 }),
-        old_allowed: &[],
-        wait_s: 0.0,
-        poll_ms: 100,
-        timeout_s: 10.0,
-        conditions: &["meter_item5_enabled"],
-        session: None,
-        end_session: true,
-        check_dtcs: false,
-        vin_system: Some("CANFI"),
-        source: "USM_Item (Meterapp sub_7231, 2207-2315) binds item 5 to routine 0x7026 with old value METER,OUT_USS_IT5RDI (item 5's record, lines 2235-2239) and offers it only when its enable bit reads 1 (the FastReader loop, 2264-2286); the write's condition meter_item5_enabled is that gate. The reset is item A's procedure (see meter_maint_a): Reset -> sub_65f9, RoutineControl(1) then RoutineControlWithStatus(3) until the status is not 0x7F; no stop, no session change, no DTC/engine/park check. The car's 0x7068 byte 7 = 0xF8 enables items 1-5. Item text: HDS help screen 4R_MET_USM_ITEM_5, 'Replace engine coolant.'",
-        read_back: "routine 0x7026 status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 26 <status>); old value METER,OUT_USS_IT5RDI in DID 0x7068 bytes 20-21 (the car read 0x7FFF = 32767 in the recording)",
-    },
+    meter_item!(1, 0x22, "0x7022", "22", 12, "12-13", "2215-2219", "tire rotation", "Rotate tires, and check tire inflation and condition.", "The car's DID 0x7068 byte 7 = 0xF8 enables items 1-5. ", "the car read 0x0C1E = 3102 in the recording"),
+    meter_item!(2, 0x23, "0x7023", "23", 14, "14-15", "2220-2224", "air cleaner, pollen filter, drive belt", "Replace air cleaner element. Replace the dust and pollen filter. Inspect drive belt.", "The car's 0x7068 byte 7 = 0xF8 enables items 1-5. ", "the car read 0x17F9 = 6137 in the recording"),
+    meter_item!(3, 0x24, "0x7024", "24", 16, "16-17", "2225-2229", "transmission fluid", "Replace transmission fluid.", "The car's 0x7068 byte 7 = 0xF8 enables items 1-5. Display note: while OUT_USS_IT3JDGMETH (byte 9 bit 0x02) = 0 and FNC_MISSION != 0, sub_7231 displays the item's distance as '----' (2289-2299) — display only, the reset is the same procedure; the car's byte 9 = 0x00 and its mission is the CVT, so HDS shows the dash. ", "the car read 0x0000 — item 3 is not judged by distance while IT3JDGMETH = 0"),
+    meter_item!(4, 0x25, "0x7025", "25", 18, "18-19", "2230-2234", "spark plugs, valve clearance, timing belt", "Replace spark plugs. Inspect the valve clearance (cold). Replace timing belt and inspect water pump.", "The car's 0x7068 byte 7 = 0xF8 enables items 1-5. ", "the car read 0x73F9 = 29689 in the recording"),
+    meter_item!(5, 0x26, "0x7026", "26", 20, "20-21", "2235-2239", "engine coolant", "Replace engine coolant.", "The car's 0x7068 byte 7 = 0xF8 enables items 1-5. ", "the car read 0x7FFF = 32767 in the recording"),
+    meter_item!(6, 0x27, "0x7027", "27", 22, "22-23", "2240-2244", "rear differential fluid", "Replace rear differential fluid", "The car's 0x7068 byte 7 = 0xF8 leaves OUT_USS_IT6EN (bit 0x04) clear so this car does not offer item 6; can_signal_parts.csv rows 9715, 9718-9719. ", "can_signal_parts.csv rows 9718-9719; the car read 0x0000 with IT6EN = 0"),
+    meter_item!(7, 0x28, "0x7028", "28", 24, "24-25", "2245-2249", "brake fluid", "Replace brake fluid", "The car's 0x7068 byte 7 = 0xF8 leaves OUT_USS_IT7EN (bit 0x02) clear so this car does not offer item 7; can_signal_parts.csv rows 9720, 9723-9724. ", "can_signal_parts.csv rows 9723-9724; the car read 0x0000 with IT7EN = 0"),
 
     Write {
         key: "epb_pad_enter",

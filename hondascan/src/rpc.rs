@@ -145,14 +145,18 @@ impl Session {
     pub fn call(&mut self, method: &str, params: &Value) -> Result<Value, ServiceError> {
         let r = self.handle(method, params);
         if let Err(e) = &r {
-            let spec = if method == "connect" { params["adapter"].as_str().unwrap_or("").to_string() } else { self.svc.spec.clone() };
-            // the port the person named (`elm:/dev/ttyUSB0`, `elm:COM3`, a DLL path) never goes into the kept message
-            let message = match spec.split_once(':') {
-                Some((_, port)) if !port.is_empty() => e.message.replace(port, "<port>"),
-                _ => e.message.clone(),
-            };
-            if let Ok(root) = self.svc.store().map(|s| s.root.clone()) {
-                crate::errlog::record(&root, method, &crate::share::adapter_kind(&spec), &e.kind, &message);
+            let skip_errlog = method == "condition"
+                && (e.message.starts_with("no recorded session with condition statistics") || e.message == "the condition check needs the car's VIN");
+            if !skip_errlog {
+                let spec = if method == "connect" { params["adapter"].as_str().unwrap_or("").to_string() } else { self.svc.spec.clone() };
+                // the port the person named (`elm:/dev/ttyUSB0`, `elm:COM3`, a DLL path) never goes into the kept message
+                let message = match spec.split_once(':') {
+                    Some((_, port)) if !port.is_empty() => e.message.replace(port, "<port>"),
+                    _ => e.message.clone(),
+                };
+                if let Ok(root) = self.svc.store().map(|s| s.root.clone()) {
+                    crate::errlog::record(&root, method, &crate::share::adapter_kind(&spec), &e.kind, &message);
+                }
             }
         }
         r

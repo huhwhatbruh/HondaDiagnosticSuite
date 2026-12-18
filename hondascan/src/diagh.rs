@@ -2,9 +2,10 @@
 //! hondascan/diagh.py.
 //!
 //! STATUS: never run on a car or a bus. The framing and the per-family messages are HDS's data
-//! (hds-xref/decoded/protocol_properties.csv, rows 1, 2, 3, 13 and 14; row 17, the immobilizer, is left out on purpose). NOT known,
-//! and not guessed here: the bus-level initialisation, the baud rate, the meaning of the data bytes of a readout / inforead, and
-//! what an ECU answers. No adapter in the repo can drive this line.
+//! (hds-xref/decoded/protocol_properties.csv, rows 1, 2, 3, 13, 14, 17 and 133; row 17 is the immobilizer unit at module
+//! 0xD8, kept for its own fixed frames in `immobi.rs` — `request()` refuses 0xD8 generically; row 133 is PAT, whose
+//! INFO71 requests/replies are in `pat.rs`). NOT known, and not guessed here: the bus-level initialisation, the baud rate,
+//! the meaning of the data bytes of a readout / inforead, and what an ECU answers. No adapter in the repo can drive this line.
 //!
 //! Message: [command, length, data..., checksum]. `length` counts every byte of the message; the checksum makes all bytes sum to
 //! 0 modulo 256. Examples from HDS: wake-up `FE 04 91 6D`, stop `AD 04 F1 5E`, keep-awake `A0 05 70 01 EA`.
@@ -117,13 +118,18 @@ impl Profile {
     }
 }
 
-/// Row 17 (wake-up FE 04 B1 4D, command D8 = CB_IMMOBI) is the immobilizer: deliberately not here (CLAUDE.md: no immobilizer support).
-pub const PROFILES: [Profile; 5] = [
+/// Row 17 (wake-up FE 04 B1 4D, command D8 = CB_IMMOBI) is the 3rd/4th-system immobilizer unit (IMM3): HDS's
+/// immobilizer app speaks fixed D8 frames through `immobi.rs`, never generic `DiagHClient::request` (see `check`).
+pub const PROFILES: [Profile; 7] = [
     Profile { row: 1, wake: &[0xFE, 0x04, 0x91, 0x6D], keep_awake: &[0xA2, 0x07, 0x72, 0x00, 0x00, 0x01, 0xE4], stop: &[0xAD, 0x04, 0xF1, 0x5E], t2_ms: 500, t5_ms: 300, readout: None, inforead: Some(INFOREAD), clear: Some(CLEAR) },
     Profile { row: 2, wake: &[0xFE, 0x04, 0x91, 0x6D], keep_awake: &[0xA0, 0x05, 0x70, 0x01, 0xEA], stop: &[0xAD, 0x04, 0xF1, 0x5E], t2_ms: 500, t5_ms: 300, readout: Some(READOUT), inforead: None, clear: Some(CLEAR) },
     Profile { row: 3, wake: &[0xA0, 0x05, 0x00, 0x01, 0x5A, 0xFE, 0x04, 0x91, 0x6D], keep_awake: &[0xA0, 0x05, 0x70, 0x01, 0xEA], stop: &[0xAD, 0x04, 0xF1, 0x5E], t2_ms: 500, t5_ms: 300, readout: Some(READOUT), inforead: None, clear: Some(CLEAR) },
     Profile { row: 13, wake: &[0xFE, 0x04, 0xA9, 0x55], keep_awake: &[0x5C, 0x06, 0x20, 0x19, 0x04, 0x61], stop: &[0x5C, 0x04, 0x00, 0xA0], t2_ms: 0, t5_ms: 0, readout: Some(0x5C), inforead: None, clear: Some(0x5C) },
     Profile { row: 14, wake: &[0x20, 0x05, 0x00, 0x02, 0xD9], keep_awake: &[], stop: &[], t2_ms: 0, t5_ms: 30, readout: Some(0xB8), inforead: None, clear: Some(0xB9) },
+    Profile { row: 17, wake: &[0xFE, 0x04, 0xB1, 0x4D], keep_awake: &[0xD8, 0x05, 0x01, 0x00, 0x22], stop: &[0xD8, 0x04, 0x0F, 0x15], t2_ms: 30, t5_ms: 30, readout: None, inforead: None, clear: None },
+    // PAT (protocol_properties.csv row 133): WAKEUP_MSG is five framed messages, KEEP_AWAKE_MSG 45 05 71 00 45,
+    // STOPCOM_MSG 2E 04 F1 DD, CB_INFOREAD 0x45, CB_CLEAR 0x41 (never sent by pat.rs). No T2/T4/T5 in the row.
+    Profile { row: 133, wake: &[0x20, 0x05, 0x00, 0x02, 0xD9, 0xFE, 0x04, 0x36, 0xC8, 0x45, 0x05, 0x71, 0x00, 0x45, 0xFE, 0x04, 0x3F, 0xBF, 0xFE, 0x04, 0x3C, 0xC2], keep_awake: &[0x45, 0x05, 0x71, 0x00, 0x45], stop: &[0x2E, 0x04, 0xF1, 0xDD], t2_ms: 0, t5_ms: 0, readout: None, inforead: Some(0x45), clear: Some(0x41) },
 ];
 
 pub fn profile(row: u32) -> Option<&'static Profile> {
@@ -155,6 +161,9 @@ impl<L: DiagHLink> DiagHClient<L> {
         if command == WAKE {
             // only the row's exact wake-up via wake(): a generic FE request could build FE 04 B1 4D (row 17, immobilizer)
             return not("wake-up messages go out only through wake(), as the row defines them".into());
+        }
+        if p.row == 17 && command == 0xD8 {
+            return not("row 17 (immobilizer): D8 frames go out only through immobi.rs's fixed command set".into());
         }
         if p.ambiguous() {
             return not(format!("row {}: command 0x{:02X} reads and clears alike, so generic requests are refused", p.row, p.clear.unwrap_or(0)));
