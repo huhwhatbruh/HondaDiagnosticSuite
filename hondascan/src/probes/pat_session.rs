@@ -302,7 +302,12 @@ fn drive<L: DiagHLink, W: Write>(
                         );
                     }
                     if let Some(summary) = packet.transmission_summary() {
-                        let _ = writeln!(out, "  Transmission: {summary} [HDS 0x60/0x61/0x62 layout; unverified on EAT-P018]");
+                        let origin = if ppid == 0x62 {
+                            "HDS 0x60/0x61/0x62 layout; unverified on EAT-P018, and the issue #20 0x62 payload matched a stored P0420 freeze frame"
+                        } else {
+                            "HDS 0x60/0x61/0x62 layout; unverified on EAT-P018"
+                        };
+                        let _ = writeln!(out, "  Transmission: {summary} [{origin}]");
                     }
                     for f in &packet.fields {
                         let _ = writeln!(

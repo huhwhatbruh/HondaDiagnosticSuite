@@ -10,13 +10,17 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   INFO72 form `45 07 72 <ppid> <psn> <bytes> <checksum>` and parses `05 <len> 72 <ppid> <psn> <payload> <checksum>`, replaying
   the issue #20 captures (`00:00:05` returns the 5-byte A/T ID, `00:00:16` returns 22 bytes, `01:00:05`/`17:00:05`/`18:00:16`
   return valid empty replies). The neighboring PAT layouts 0x22/0x72 (0x21 plus SHD) and 0x25/0x75 (0x22 without SHE) are
-  decoded from HDS's tables and marked unverified (not probed yet), so optional probes show fields if the car answers with
-  data; the unlinked 0x60/0x61/0x62 layouts (transmission speeds VNC/VNM km/h, two-byte NEW/Nc/NM RPM, shift state SO,
-  positions ATPDRV/ATNP/ATPR; same shapes as the EAT-P022/P023-linked 0x10/0x11/0x12 tables) are likewise decoded from HDS's
-  stored converter coefficients and marked unverified, with a `Transmission:` summary line. B5 output now
-  includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names; the issue #20
-  selector sweep matched all 16 B5 replies, with `od_indicator_on` reporting `AINDOD_B` for D with O/D OFF), and 0x21
-  prints an unverified `Vehicle speed` line from its VSP field.
+  decoded from HDS's tables and marked unverified; the issue #20 HC24 probe returned valid empty replies on all four. The
+  unlinked 0x60/0x61/0x62 layouts (transmission speeds VNC/VNM km/h, two-byte NEW/Nc/NM RPM, shift state SO, positions
+  ATPDRV/ATNP/ATPR; same shapes as the EAT-P022/P023-linked 0x10/0x11/0x12 tables) are decoded from HDS's stored converter
+  coefficients and marked unverified, with a `Transmission:` summary line; HC23 probed 0x60/0x61 empty, and 0x62 repeated the
+  same stored-snapshot-style 20-byte record (consistent with the prior P0420 freeze frame, not live B5 Park; origin
+  unverified; the contributor's NM/Nc ratio check corroborates the RPM decoding). Candidate unlinked layouts 0x70/0x74/0xFE/0xFF
+  (0x70 includes the LCA torque-converter clutch solenoid; 0xFF has the DRVNC/DRVNM shaft-speed and DRLC/DRSH freeze-data-style
+  fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are also decoded unverified, not probed
+  yet. B5 output now includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names;
+  the issue #20 selector sweep matched all 16 B5 replies, with `od_indicator_on` reporting `AINDOD_B` for D with O/D OFF), and
+  0x21 prints an unverified `Vehicle speed` line from its VSP field.
   `pat-session --iso9141-init` adds the ISO 9141-2 5-baud slow init at 0x33 (0x55, 08 08/94 94, ~KB2, 0xCC) via serial break,
   on Linux and Windows (not macOS), and skips the HDS wake blob for dumb VAG KKL cables; mock-tested only. Still capture/fake-tested only; never
   run on a car.
