@@ -120,6 +120,41 @@ pub const PAT_21_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x21, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
 ];
 
+/// PPID 0x22 (and the same layout at 0x72) from HDS PAT `tblPids` rows 37425..37438 / 37582..37595: 0x21 plus SHD.
+pub const PAT_22_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x22, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x22, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x22, symbol: "ICMDB", description: "A/T C.P.C. SOL VLV. B COMMAND", parts: &[(2, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x22, symbol: "IACTB", description: "A/T C.P.C. SOL VLV. B ACTUAL", parts: &[(3, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x22, symbol: "ICMDC", description: "A/T C.P.C. SOL VLV. C COMMAND", parts: &[(4, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x22, symbol: "IACTC", description: "A/T C.P.C. SOL VLV. C ACTUAL", parts: &[(5, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x22, symbol: "VSP", description: "VEHICLE SPEED", parts: &[(6, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x22, symbol: "SHA", description: "A/T SHIFT SOL VLV. A", parts: &[(7, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x22, symbol: "SHB", description: "A/T SHIFT SOL VLV. B", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x22, symbol: "SHC", description: "A/T SHIFT SOL VLV. C", parts: &[(7, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x22, symbol: "SHD", description: "A/T SHIFT SOL VLV. D", parts: &[(7, 0x08)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x22, symbol: "SHE", description: "A/T SHIFT SOL VLV. E", parts: &[(7, 0x10)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x22, symbol: "TATF", description: "ATF TEMP SENSOR", parts: &[(8, 0xFF)], converter: Some(CONV_TATF), unit: "V" },
+    PatSignalDef { ppid: 0x22, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+];
+
+/// PPID 0x25 (and the same layout at 0x75) from HDS PAT `tblPids` rows 37476..37488 / 37618..37630: 0x22 without SHE.
+pub const PAT_25_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x25, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x25, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x25, symbol: "ICMDB", description: "A/T C.P.C. SOL VLV. B COMMAND", parts: &[(2, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x25, symbol: "IACTB", description: "A/T C.P.C. SOL VLV. B ACTUAL", parts: &[(3, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x25, symbol: "ICMDC", description: "A/T C.P.C. SOL VLV. C COMMAND", parts: &[(4, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x25, symbol: "IACTC", description: "A/T C.P.C. SOL VLV. C ACTUAL", parts: &[(5, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x25, symbol: "VSP", description: "VEHICLE SPEED", parts: &[(6, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x25, symbol: "SHA", description: "A/T SHIFT SOL VLV. A", parts: &[(7, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x25, symbol: "SHB", description: "A/T SHIFT SOL VLV. B", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x25, symbol: "SHC", description: "A/T SHIFT SOL VLV. C", parts: &[(7, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x25, symbol: "SHD", description: "A/T SHIFT SOL VLV. D", parts: &[(7, 0x08)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x25, symbol: "TATF", description: "ATF TEMP SENSOR", parts: &[(8, 0xFF)], converter: Some(CONV_TATF), unit: "V" },
+    PatSignalDef { ppid: 0x25, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+];
+
 /// PPID 0xE2 layout from HDS PAT `tblPids` rows 38145..38155 (linked to no ECU in `tblEcuSignalXRef`).
 pub const PAT_E2_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xE2, symbol: "ETR_B", description: "ETR", parts: &[(0, 0xFF)], converter: Some(CONV_PERCENT), unit: "%" },
@@ -663,6 +698,16 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             "HDS PAT tblPids 0x71 has the same layout as 0x21, but its signal rows are linked to no ECU and the Element payload stayed byte-identical across every session and thermal state (offsets 8/9 = 5B 57). It is NOT verified ATF temperature; treat every field as unverified.",
             PAT_21_SIGNALS,
         ),
+        0x22 | 0x72 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x22/0x72 layout (0x21 plus SHD) is linked to no EAT-P018 ECU and returned valid empty replies on the Element captures; decoded fields are unverified.",
+            PAT_22_SIGNALS,
+        ),
+        0x25 | 0x75 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE) is linked to no EAT-P018 ECU and returned valid empty replies on the Element captures; decoded fields are unverified.",
+            PAT_25_SIGNALS,
+        ),
         0xE2 => (
             PatConfidence::Unverified,
             "HDS PAT tblPids 0xE2 layout exists but no ECU links to its signal rows; fields are unverified (ECL_B=199% is outside 0-100% and GRATIO_B=0xFF=255 has no converter/state table).",
@@ -699,8 +744,14 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             &[],
         ),
     };
-    // The 0x71 table shares 0x21's rows in HDS, so filter by the table's own PPID and keep the requested PPID on fields.
-    let def_ppid = if ppid == 0x71 { 0x21 } else { ppid };
+    // Shared HDS layouts (0x71 uses 0x21's rows; 0x72 uses 0x22's; 0x75 uses 0x25's): filter by the table's own PPID
+    // and keep the requested PPID on fields.
+    let def_ppid = match ppid {
+        0x71 => 0x21,
+        0x72 => 0x22,
+        0x75 => 0x25,
+        _ => ppid,
+    };
     let fields = defs
         .iter()
         .filter(|d| d.ppid == def_ppid)
