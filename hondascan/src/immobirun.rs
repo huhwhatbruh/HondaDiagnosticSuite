@@ -14,7 +14,7 @@
 //! record written before the first DIAG-H frame and cleared on every exit path.
 use crate::audit;
 use crate::diagh::{self, DiagHError, DiagHLink};
-use crate::hexfmt::hex;
+use crate::hexfmt::{hex, hex_spaced_upper};
 use crate::immobi::{self, Command};
 use crate::seedkey;
 use serde_json::{json, Value};
@@ -255,7 +255,13 @@ fn exchange<L: DiagHLink>(link: &mut L, log: &mut Log, cmd: Command) -> Result<(
     send(link, log, &frame)?;
     match recv(link, log, REPLY_TIMEOUT_S)? {
         None => Err(format!("no reply to immobilizer command 0x{:02X}", cmd.data()[1])),
-        Some(r) => diagh::parse(&r).map_err(d_err),
+        Some(r) => {
+            let (module, data) = diagh::parse(&r).map_err(d_err)?;
+            if module != immobi::MODULE {
+                return Err(format!("DIAG-H reply came from module 0x{module:02X}, not the immobilizer 0x{:02X}", immobi::MODULE));
+            }
+            Ok((module, data))
+        }
     }
 }
 
@@ -527,6 +533,61 @@ fn record_result(root: &Path, req: &Request, ctx: &Ctx, ok: bool, outcome: &str,
     }
 }
 
+/// Recover an immobilizer write left pending by a killed process: send HDS's Cancellation (`0x35`) once after the
+/// row-17 wake, then the row-17 stop, append an interrupted result + hand-back audit record, and remove the pending
+/// record when the Cancellation is answered. The caller must check the car's VIN against `pending["vin"]` first.
+pub fn recover_pending<L: DiagHLink>(root: &Path, link: &mut L) -> Result<Value, String> {
+    let pending = audit::read_pending(root).ok_or("no pending operation to recover")?;
+    if pending.get("kind").and_then(Value::as_str) != Some("immobi") {
+        return Err("the pending operation is not an immobilizer write".into());
+    }
+    let frame_log = pending.get("frame_log").and_then(Value::as_str).map(PathBuf::from);
+    let mut log = Log::open(frame_log.as_deref(), false)?;
+    establish(link, &mut log)?;
+    let cancel = exchange(link, &mut log, Command::Cancel);
+    stop_comms(link, &mut log);
+    let actions = json!([
+        hex_spaced_upper(&Command::Cancel.frame().map_err(d_err)?),
+        diagh::profile(17).map(|p| hex_spaced_upper(p.stop)).unwrap_or_default(),
+    ]);
+    if let Err(e) = cancel {
+        let mut hb = audit::record("handback");
+        hb["trigger"] = json!("immobi_recover");
+        hb["pending"] = pending.clone();
+        hb["ok"] = json!(false);
+        hb["actions"] = actions;
+        hb["errors"] = json!([e]);
+        let _ = audit::append(root, &hb);
+        return Err(format!("Cancellation got no reply ({e}); row-17 stop sent, the pending record was kept"));
+    }
+    let mut result = audit::record("result");
+    result["action"] = json!("immobi_write");
+    for k in ["vin", "system", "address", "key", "name", "source", "frame_log", "old"] {
+        result[k] = pending.get(k).cloned().unwrap_or(Value::Null);
+    }
+    result["ok"] = json!(false);
+    result["outcome"] = json!("interrupted");
+    result["new"] = Value::Null;
+    result["errors"] = json!([]);
+    result["detail"] = json!("interrupted immobilizer write; Cancellation and row-17 stop sent during recovery");
+    if let Err(e) = audit::append(root, &result) {
+        return Err(format!("recovery sent Cancellation and stop but could not record the result: {e}"));
+    }
+    if let Err(e) = audit::clear_pending(root) {
+        return Err(format!("the pending record could not be removed: {e}"));
+    }
+    let mut hb = audit::record("handback");
+    hb["trigger"] = json!("immobi_recover");
+    hb["pending"] = pending.clone();
+    hb["ok"] = json!(true);
+    hb["actions"] = actions;
+    hb["errors"] = json!([]);
+    if let Err(e) = audit::append(root, &hb) {
+        return Err(format!("recovered, but the hand-back record could not be written: {e}"));
+    }
+    Ok(json!({"recovered": true, "handed_back": true, "pending": pending}))
+}
+
 /// Run one immobilizer/key function. `read_vin` is called for writes and must return the PCM's `22 F1 90` VIN; it
 /// must not touch the DIAG-H line (the CLI passes a CAN closure). Read-only functions skip the VIN/audit gates.
 pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
@@ -604,6 +665,11 @@ pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
         let mut hook = PendingHook { root: &root, pending: &mut pending };
         write_body(req, link, &mut log, prompter, &mut ctx, &mut hook)
     };
+    // On any failure after the learning mode was sent, try HDS's Cancellation command before the row-17 stop so a
+    // half-finished key registration does not leave the unit waiting in learning mode.
+    if result.is_err() && ctx.mode_sent {
+        let _ = exchange(link, &mut log, Command::Cancel);
+    }
     if ctx.opened {
         stop_comms(link, &mut log);
     }
