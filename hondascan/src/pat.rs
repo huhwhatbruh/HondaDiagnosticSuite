@@ -55,6 +55,18 @@ pub const CONV_IDENTITY: u16 = 2451; // RAWDATA (shift map, etc.)
 pub const CONV_ODOMTR: u16 = 2139; // ODOMTR for EAT, RAWDATA Km
 pub const CONV_PERCENT: u16 = 2446; // RAWDATA %
 pub const CONV_HALF_PERCENT: u16 = 2511; // RAWDATA * 0.5 %
+pub const CONV_RPM_50: u16 = 2566; // RAWDATA * 50 RPM
+pub const CONV_RPM_RAW: u16 = 2070; // NEW for EAT: multi-byte raw RPM (two parts combined)
+pub const CONV_VOLT_5_256: u16 = 2563; // RAWDATA * 5 / 256 V (stored coefficient 0.019500000402331352)
+pub const CONV_PA_V: u16 = 2342; // PFI_PA: stored coefficient 0.019600000232458115 V
+pub const CONV_BARO_KPA: u16 = 2336; // PFI_BARO: raw kPa
+pub const CONV_MAP_KPA: u16 = 2444; // RAWDATA kPa
+pub const CONV_SOLTAGE: u16 = 2493; // RAWDATA * 0.10 V (stored 0.10000000149011612)
+pub const CONV_HALF_DEG: u16 = 2512; // RAWDATA * 0.5 deg
+pub const CONV_PERCENT_255: u16 = 2531; // RAWDATA * 100 / 255 % (stored 0.3921000063419342)
+pub const CONV_DEG_255: u16 = 2572; // RAWDATA * 90 / 255 deg (stored 0.3528999984264374)
+pub const CONV_SHIFT_STATE: u16 = 1833; // JU state table: P/N, 1st..5th, Undefined, R
+pub const CONV_TYPE_P: u16 = 3326; // Type P state table: OPEN, SHORT
 
 /// A signal definition from HDS's PAT tables: one signal, its parts (offset, mask) in big-endian order, converter and unit.
 #[derive(Debug, Clone, Copy)]
@@ -153,6 +165,86 @@ pub const PAT_25_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x25, symbol: "SHD", description: "A/T SHIFT SOL VLV. D", parts: &[(7, 0x08)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0x25, symbol: "TATF", description: "ATF TEMP SENSOR", parts: &[(8, 0xFF)], converter: Some(CONV_TATF), unit: "V" },
     PatSignalDef { ppid: 0x25, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+];
+
+/// PPID 0x60 layout from HDS PAT `tblPids` rows 37489..37507 (EAT-P022/EAT-P023 family; not linked to EAT-P018).
+/// Carries the transmission-speed candidates VNC (output/countershaft, km/h) and VNM (input/mainshaft, km/h), shift
+/// control SO and drive/neutral/reverse positions ATPDRV/ATNP/ATPR.
+pub const PAT_60_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x60, symbol: "NEB", description: "ENGINE SPEED", parts: &[(0, 0xFF)], converter: Some(CONV_RPM_50), unit: "RPM" },
+    PatSignalDef { ppid: 0x60, symbol: "VNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x60, symbol: "VNM", description: "MAINSHAFT SPEED", parts: &[(2, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x60, symbol: "TH", description: "TP SENSOR", parts: &[(3, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x60, symbol: "THDEG", description: "TP SENSOR ANGLE", parts: &[(4, 0xFF)], converter: Some(CONV_HALF_DEG), unit: "deg" },
+    PatSignalDef { ppid: 0x60, symbol: "TW", description: "ECT SENSOR VOLTAGE", parts: &[(5, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x60, symbol: "ECT", description: "ECT SENSOR", parts: &[(6, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+    PatSignalDef { ppid: 0x60, symbol: "VBSOL", description: "SOL SUPPLY", parts: &[(7, 0xFF)], converter: Some(CONV_SOLTAGE), unit: "V" },
+    PatSignalDef { ppid: 0x60, symbol: "SO", description: "SHIFT CONTROL", parts: &[(8, 0xFF)], converter: Some(CONV_SHIFT_STATE), unit: "" },
+    PatSignalDef { ppid: 0x60, symbol: "ATNP", description: "PNP SWITCH", parts: &[(9, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x60, symbol: "ATPR", description: "A/T R SWITCH", parts: &[(9, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x60, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x60, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
+    PatSignalDef { ppid: 0x60, symbol: "BKSW", description: "BRAKE SWITCH", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x60, symbol: "DIND", description: "D4/D5/D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x60, symbol: "PB", description: "MAP SENSOR VOLTAGE", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x60, symbol: "MAP", description: "MAP SENSOR", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x60, symbol: "PA", description: "BARO SENSOR VOLTAGE", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
+    PatSignalDef { ppid: 0x60, symbol: "BARO", description: "BARO SENSOR", parts: &[(13, 0xFF)], converter: Some(CONV_BARO_KPA), unit: "kPa" },
+];
+
+/// PPID 0x61 layout from HDS PAT `tblPids` rows 37508..37535: 0x60 plus ABSTH/RELTH, two-byte NEW/Nc/NM speeds and APS.
+pub const PAT_61_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x61, symbol: "NEB", description: "ENGINE SPEED", parts: &[(0, 0xFF)], converter: Some(CONV_RPM_50), unit: "RPM" },
+    PatSignalDef { ppid: 0x61, symbol: "VNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x61, symbol: "VNM", description: "MAINSHAFT SPEED", parts: &[(2, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x61, symbol: "ABSTH", description: "TP SENSOR", parts: &[(3, 0xFF)], converter: Some(CONV_PERCENT_255), unit: "%" },
+    PatSignalDef { ppid: 0x61, symbol: "RELTH", description: "RELATIVE TP SENSOR", parts: &[(4, 0xFF)], converter: Some(CONV_DEG_255), unit: "deg" },
+    PatSignalDef { ppid: 0x61, symbol: "TW", description: "ECT SENSOR VOLTAGE", parts: &[(5, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x61, symbol: "ECT", description: "ECT SENSOR", parts: &[(6, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+    PatSignalDef { ppid: 0x61, symbol: "VBSOL", description: "SOL SUPPLY", parts: &[(7, 0xFF)], converter: Some(CONV_SOLTAGE), unit: "V" },
+    PatSignalDef { ppid: 0x61, symbol: "SO", description: "SHIFT CONTROL", parts: &[(8, 0xFF)], converter: Some(CONV_SHIFT_STATE), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "ATNP", description: "PNP SWITCH", parts: &[(9, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "ATPR", description: "A/T R SWITCH", parts: &[(9, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "BKSW", description: "BRAKE SWITCH", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "DIND", description: "D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "PB", description: "MAP SENSOR VOLTAGE", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x61, symbol: "MAP", description: "MAP SENSOR", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x61, symbol: "PA", description: "BARO SENSOR VOLTAGE", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
+    PatSignalDef { ppid: 0x61, symbol: "BARO", description: "BARO SENSOR", parts: &[(13, 0xFF)], converter: Some(CONV_BARO_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x61, symbol: "NEW", description: "ENGINE SPEED2", parts: &[(14, 0xFF), (15, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x61, symbol: "Nc", description: "COUNTERSHAFT SPEED", parts: &[(16, 0xFF), (17, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x61, symbol: "NM", description: "MAINSHAFT SPEED", parts: &[(18, 0xFF), (19, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x61, symbol: "APS", description: "APP SENSOR", parts: &[(20, 0xFF)], converter: Some(CONV_HALF_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0x61, symbol: "APS1AD", description: "APP SENSOR A (V)", parts: &[(21, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x61, symbol: "APS2AD", description: "APP SENSOR B (V)", parts: &[(22, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+];
+
+/// PPID 0x62 layout from HDS PAT `tblPids` rows 37536..37560: 0x61 without APS/APS1AD/APS2AD.
+pub const PAT_62_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x62, symbol: "NEB", description: "ENGINE SPEED", parts: &[(0, 0xFF)], converter: Some(CONV_RPM_50), unit: "RPM" },
+    PatSignalDef { ppid: 0x62, symbol: "VNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x62, symbol: "VNM", description: "MAINSHAFT SPEED", parts: &[(2, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x62, symbol: "ABSTH", description: "TP SENSOR", parts: &[(3, 0xFF)], converter: Some(CONV_PERCENT_255), unit: "%" },
+    PatSignalDef { ppid: 0x62, symbol: "RELTH", description: "RELATIVE TP SENSOR", parts: &[(4, 0xFF)], converter: Some(CONV_DEG_255), unit: "deg" },
+    PatSignalDef { ppid: 0x62, symbol: "TW", description: "ECT SENSOR VOLTAGE", parts: &[(5, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x62, symbol: "ECT", description: "ECT SENSOR", parts: &[(6, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+    PatSignalDef { ppid: 0x62, symbol: "VBSOL", description: "SOL SUPPLY", parts: &[(7, 0xFF)], converter: Some(CONV_SOLTAGE), unit: "V" },
+    PatSignalDef { ppid: 0x62, symbol: "SO", description: "SHIFT CONTROL", parts: &[(8, 0xFF)], converter: Some(CONV_SHIFT_STATE), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "ATNP", description: "PNP SWITCH", parts: &[(9, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "ATPR", description: "A/T R SWITCH", parts: &[(9, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "BKSW", description: "BRAKE SWITCH", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "DIND", description: "D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "PB", description: "MAP SENSOR VOLTAGE", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
+    PatSignalDef { ppid: 0x62, symbol: "MAP", description: "MAP SENSOR", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x62, symbol: "PA", description: "BARO SENSOR VOLTAGE", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
+    PatSignalDef { ppid: 0x62, symbol: "BARO", description: "BARO SENSOR", parts: &[(13, 0xFF)], converter: Some(CONV_BARO_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x62, symbol: "NEW", description: "ENGINE SPEED2", parts: &[(14, 0xFF), (15, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x62, symbol: "Nc", description: "COUNTERSHAFT SPEED", parts: &[(16, 0xFF), (17, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x62, symbol: "NM", description: "MAINSHAFT SPEED", parts: &[(18, 0xFF), (19, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
 ];
 
 /// PPID 0xE2 layout from HDS PAT `tblPids` rows 38145..38155 (linked to no ECU in `tblEcuSignalXRef`).
@@ -620,6 +712,37 @@ fn convert(converter: Option<u16>, raw: u64) -> (Option<f64>, Option<&'static st
         Some(CONV_TFT) => (Some(x - 40.0), None),
         Some(CONV_IDENTITY) | Some(CONV_ODOMTR) | Some(CONV_PERCENT) => (Some(x), None),
         Some(CONV_HALF_PERCENT) => (Some(x * 0.5), None),
+        Some(CONV_RPM_50) => (Some(x * 50.0), None),
+        Some(CONV_RPM_RAW) => (Some(x), None),
+        Some(CONV_VOLT_5_256) => (Some(x * 0.019500000402331352), None),
+        Some(CONV_PA_V) => (Some(x * 0.019600000232458115), None),
+        Some(CONV_BARO_KPA) | Some(CONV_MAP_KPA) => (Some(x), None),
+        Some(CONV_SOLTAGE) => (Some(x * 0.10000000149011612), None),
+        Some(CONV_HALF_DEG) => (Some(x * 0.5), None),
+        Some(CONV_PERCENT_255) => (Some(x * 0.3921000063419342), None),
+        Some(CONV_DEG_255) => (Some(x * 0.3528999984264374), None),
+        Some(CONV_SHIFT_STATE) => {
+            let text = match raw {
+                0 => Some("P/N"),
+                1 => Some("1st"),
+                2 => Some("2nd"),
+                3 => Some("3rd"),
+                4 => Some("4th"),
+                5 => Some("5th"),
+                6..=14 => Some("Undefined"),
+                15 => Some("R"),
+                _ => None,
+            };
+            (Some(x), text)
+        }
+        Some(CONV_TYPE_P) => {
+            let text = match raw {
+                0 => Some("OPEN"),
+                1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 255 => Some("SHORT"),
+                _ => None,
+            };
+            (Some(x), text)
+        }
         Some(_) => (None, None),
         None => (Some(x), None),
     }
@@ -707,6 +830,21 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             PatConfidence::Unverified,
             "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE) is linked to no EAT-P018 ECU and returned valid empty replies on the Element captures; decoded fields are unverified.",
             PAT_25_SIGNALS,
+        ),
+        0x60 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x60 layout (EAT-P022/EAT-P023 family, not linked to EAT-P018 and not probed in issue #20 captures yet) carries transmission speeds VNC/VNM (km/h), shift control SO and positions ATPDRV/ATNP/ATPR; decoded fields are unverified.",
+            PAT_60_SIGNALS,
+        ),
+        0x61 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x61 layout (EAT-P022/EAT-P023 family, not linked to EAT-P018 and not probed in issue #20 captures yet) adds ABSTH/RELTH, two-byte NEW/Nc/NM speeds and APS to 0x60; decoded fields are unverified.",
+            PAT_61_SIGNALS,
+        ),
+        0x62 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x62 layout (EAT-P022/EAT-P023 family, not linked to EAT-P018 and not probed in issue #20 captures yet) is 0x61 without APS; decoded fields are unverified.",
+            PAT_62_SIGNALS,
         ),
         0xE2 => (
             PatConfidence::Unverified,

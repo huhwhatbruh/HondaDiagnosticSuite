@@ -10,7 +10,9 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   INFO72 form `45 07 72 <ppid> <psn> <bytes> <checksum>` and parses `05 <len> 72 <ppid> <psn> <payload> <checksum>`, replaying
   the issue #20 captures (`00:00:05` returns the 5-byte A/T ID, `00:00:16` returns 22 bytes, `01:00:05`/`17:00:05`/`18:00:16`
   return valid empty replies). The neighboring PAT layouts 0x22/0x72 (0x21 plus SHD) and 0x25/0x75 (0x22 without SHE) are
-  decoded from HDS's tables and marked unverified, so optional probes show fields if the car answers with data. B5 output now
+  decoded from HDS's tables and marked unverified, so optional probes show fields if the car answers with data; the
+  0x60/0x61/0x62 layouts (transmission speeds VNC/VNM km/h, two-byte NEW/Nc/NM RPM, shift state SO, positions ATPDRV/
+  ATNP/ATPR) are likewise decoded from HDS's stored converter coefficients and marked unverified. B5 output now
   includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names; Park is
   capture-confirmed, a selector sweep is pending), and 0x21 prints an unverified `Vehicle speed` line from its VSP field.
   Still capture/fake-tested only; never run on a car.
