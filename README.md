@@ -92,7 +92,8 @@ checked; everything else is **untested, not unsupported**. Details, per-car note
 
 Honda's own K-line (ISO 14230) and older DIAG-H links are in the source and simulator only; 113 of Honda's 182 systems use those
 older links. A read-only probe for PAT (A/T, DIAG-H row 133) decodes the EAT-P018 packets and the observed ATF temperature
-packet (PPID `0x21`) from captured frames, and `hondascan immobi` speaks DIAG-H to the immobilizer/key functions; both have
+packet (PPID `0x21`) from captured frames (INFO71/INFO72 reads, a derived gear selector summary and 0x21 vehicle speed), and
+`hondascan immobi` speaks DIAG-H to the immobilizer/key functions; both have
 only run against fakes/captures, never on a car. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
 
 ## Safety and trust
@@ -121,7 +122,7 @@ only run against fakes/captures, never on a car. Details: [Adapters](https://git
 |---|---|
 | **Works on a real car** | Scan of engine/CVT, SRS and instrument cluster; trouble codes, live data, freeze frame, emissions readiness, recorded drives, health report, JSON export, `.tar.gz` backup; clearing trouble codes. Confirmed on a 2015 Accord with the GD101 in J2534 mode; ELM327 and M-VCI reports on other cars |
 | **Simulator only** | SocketCAN, slcan, K-line (ISO 14230), the four actuator tests and fourteen writing functions, the phone gateway |
-| **Not covered** | ABS and power steering stay silent on the confirmed car (they answered on a 2015 Accord over ELM327 in a user report). 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
+| **Not covered** | ABS and power steering stay silent on the confirmed car (they answered on a 2015 Accord over ELM327 in a user report). 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71/INFO72 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
 
 ## How it got here
 

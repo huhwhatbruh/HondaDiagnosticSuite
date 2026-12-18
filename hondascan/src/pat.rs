@@ -1,11 +1,15 @@
 //! Honda PAT (A/T) K-line protocol: DIAG-H protocol row 133 and the INFO71 requests captured from a 2003 Element
 //! AWD 4AT (GitHub issue #20, A/T ID 28 03 01 01 00 = EAT-P018 `28030*0100`).
 //!
-//! Framing is Honda DIAG-H (`diagh.rs`; HDS `protocol_properties.csv` row 133): request `45 05 71 <ppid> <sum>`
-//! (`CB_INFOREAD = 0x45`, INFO71 sub-opcode `0x71`) and positive reply `05 <len> 71 <ppid> <payload...> <sum>`,
-//! with length = total bytes and all bytes summing to 0 mod 256. Empty payloads (`05 05 71 <ppid> <sum>`) are valid
-//! replies. HDS's PAT setup (`VEHICLE.sub_1f94`) uses physical layer ISO_K at 10400 baud; `transport/diagh_serial.rs`
-//! opens explicit bauds for this path.
+//! Framing is Honda DIAG-H (`diagh.rs`; HDS `protocol_properties.csv` row 133): INFO71 request
+//! `45 05 71 <ppid> <sum>` -> `05 <len> 71 <ppid> <payload...> <sum>`, and INFO72 request
+//! `45 07 72 <ppid> <psn> <num_bytes> <sum>` -> `05 <len> 72 <ppid> <psn> <payload...> <sum>`
+//! (`CB_INFOREAD = 0x45`; HDS `vhonda_commands.htm`: INFO71 reads all parameters of a packet by PPID, INFO72 the
+//! specified parameters by PPID + PSN and a byte count; the INFO72 frame is captured in the issue #20 initial trace,
+//! e.g. `45 07 72 00 00 05 3D` -> `05 0B 72 00 00 28 03 01 01 00 51`). Length = total bytes and all bytes sum to
+//! 0 mod 256. Empty payloads (`05 05 71 <ppid> <sum>`, `05 06 72 <ppid> <psn> <sum>`) are valid replies. HDS's PAT
+//! setup (`VEHICLE.sub_1f94`) uses physical layer ISO_K at 10400 baud; `transport/diagh_serial.rs` opens explicit
+//! bauds for this path.
 //!
 //! Signal sources:
 //! - EAT-P018 (`28030*0100`, HDS ECU row 12083): 29 signals on PPIDs `0xB5` and `0xB6` only (`tblEcuSignalXRef`,
@@ -28,15 +32,18 @@ use crate::hexfmt::hex_spaced_upper;
 pub const ROW: u32 = 133;
 /// HDS `CB_INFOREAD` for row 133 (also the keep-awake message byte).
 pub const INFOREAD: u8 = 0x45;
-/// INFO71 sub-opcode inside an INFOREAD request.
+/// INFO71 sub-opcode inside an INFOREAD request (all parameters of a PPID packet).
 pub const INFO71: u8 = 0x71;
+/// INFO72 sub-opcode inside an INFOREAD request (parameters of a PPID packet by PSN, with a byte count).
+pub const INFO72: u8 = 0x72;
 /// Command byte observed in every positive PAT reply (`05 0A 71 00 ...`).
 pub const POSITIVE: u8 = 0x05;
 /// Default PPIDs: the ECU ID, the observed 0x21 ATF temperature packet, and the two PPIDs linked to EAT-P018
 /// (`tblEcuSignalXRef` row 12083).
 pub const DEFAULT_PPIDS: &[u8] = &[0x00, 0x21, 0xB5, 0xB6];
-/// Every PPID probed in GitHub issue #20 (catalogued EAT-P018 plus the observed extras and valid empty replies).
-pub const PROBED_PPIDS: &[u8] = &[0x00, 0x21, 0x71, 0xB5, 0xB6, 0xC5, 0xE2, 0xE0, 0x23, 0x73, 0x10, 0x33];
+/// Every PPID probed via INFO71 in GitHub issue #20 (catalogued EAT-P018 plus the observed extras and valid empty
+/// replies; the initial trace also probed 0x01 and 0x11 empty, and 0x17/0x18 through INFO72).
+pub const PROBED_PPIDS: &[u8] = &[0x00, 0x01, 0x11, 0x21, 0x71, 0xB5, 0xB6, 0xC5, 0xE2, 0xE0, 0x23, 0x73, 0x10, 0x33];
 
 /// HDS converter ids used by the PAT tables (`converters.csv`), kept explicit so tests can match the decoded tables.
 pub const CONV_BOOL: u16 = 3319; // state table: 0 OFF, 1/2/4/8/16/32/64/128/255 ON
@@ -150,6 +157,11 @@ pub fn info71_request(ppid: u8) -> Vec<u8> {
     diagh::build(INFOREAD, &[INFO71, ppid]).expect("a five-byte PAT request always fits a DIAG-H frame")
 }
 
+/// Build the read-only INFO72 request `45 07 72 <ppid> <psn> <num_bytes> <checksum>`.
+pub fn info72_request(ppid: u8, psn: u8, num_bytes: u8) -> Vec<u8> {
+    diagh::build(INFOREAD, &[INFO72, ppid, psn, num_bytes]).expect("a seven-byte PAT request always fits a DIAG-H frame")
+}
+
 /// One positive PAT INFO71 reply after framing and header checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatReply {
@@ -194,6 +206,61 @@ pub fn parse_info71_reply(msg: &[u8], expected_ppid: Option<u8>) -> Result<PatRe
     Ok(PatReply { ppid, payload: data[2..].to_vec() })
 }
 
+/// One positive PAT INFO72 reply after framing and header checks. The reply echoes the requested PPID and PSN, then
+/// carries the requested bytes (`num_bytes` in the request; empty payloads are valid replies).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pat72Reply {
+    pub ppid: u8,
+    pub psn: u8,
+    pub payload: Vec<u8>,
+}
+
+impl Pat72Reply {
+    /// The reply as it appeared on the line (`05 <len> 72 <ppid> <psn> <payload...> <sum>`).
+    pub fn frame(&self) -> Result<Vec<u8>, DiagHError> {
+        let mut data = vec![INFO72, self.ppid, self.psn];
+        data.extend_from_slice(&self.payload);
+        diagh::build(POSITIVE, &data)
+    }
+
+    /// The ECU ID as upper-case hex digits when this is the PPID 0x00 / PSN 0x00 reply that starts with the 5-byte
+    /// A/T ID (`28 03 01 01 00` on the issue #20 car; the initial trace's `72 00 00 05` and `72 00 00 16` both do).
+    pub fn ecu_id(&self) -> Option<String> {
+        if self.ppid != 0x00 || self.psn != 0x00 || self.payload.len() < 5 {
+            return None;
+        }
+        Some(self.payload[..5].iter().map(|b| format!("{b:02X}")).collect())
+    }
+}
+
+/// Parse one PAT INFO72 reply. Rejects bad framing/checksums, any command other than observed positive `0x05`, a
+/// non-INFO72 reply, and (when `expected` is given) a reply for another PPID/PSN pair. Empty payloads are valid.
+pub fn parse_info72_reply(msg: &[u8], expected: Option<(u8, u8)>) -> Result<Pat72Reply, DiagHError> {
+    let (command, data) = diagh::parse(msg)?;
+    if command != POSITIVE {
+        return Err(DiagHError::Error(format!(
+            "PAT INFO72 reply command 0x{command:02X} is not the observed positive reply 0x{POSITIVE:02X}: {}",
+            hex_spaced_upper(msg)
+        )));
+    }
+    if data.len() < 3 || data[0] != INFO72 {
+        return Err(DiagHError::Error(format!(
+            "not a PAT INFO72 reply (expected data 72 <ppid> <psn> ...): {}",
+            hex_spaced_upper(msg)
+        )));
+    }
+    let (ppid, psn) = (data[1], data[2]);
+    if let Some((want_ppid, want_psn)) = expected {
+        if ppid != want_ppid || psn != want_psn {
+            return Err(DiagHError::Error(format!(
+                "PAT INFO72 reply is for PPID 0x{ppid:02X} PSN 0x{psn:02X}, expected PPID 0x{want_ppid:02X} PSN 0x{want_psn:02X}: {}",
+                hex_spaced_upper(msg)
+            )));
+        }
+    }
+    Ok(Pat72Reply { ppid, psn, payload: data[3..].to_vec() })
+}
+
 pub fn pat_profile() -> &'static diagh::Profile {
     diagh::profile(ROW).expect("PAT profile row 133 is listed in diagh::PROFILES")
 }
@@ -229,6 +296,17 @@ impl<L: DiagHLink> PatClient<L> {
         match self.link.recv(timeout.filter(|t| *t != 0.0).unwrap_or(self.p2))? {
             None => Err(DiagHError::NoResponse(format!("no PAT reply to PPID 0x{ppid:02X}"))),
             Some(r) => parse_info71_reply(&r, Some(ppid)),
+        }
+    }
+
+    /// Send `45 07 72 <ppid> <psn> <num_bytes> <sum>` and parse the reply. Echo-only silence is
+    /// `DiagHError::NoResponse`.
+    pub fn read_ppid_psn(&mut self, ppid: u8, psn: u8, num_bytes: u8, timeout: Option<f64>) -> Result<Pat72Reply, DiagHError> {
+        let req = info72_request(ppid, psn, num_bytes);
+        self.link.send(&req)?;
+        match self.link.recv(timeout.filter(|t| *t != 0.0).unwrap_or(self.p2))? {
+            None => Err(DiagHError::NoResponse(format!("no PAT reply to INFO72 PPID 0x{ppid:02X} PSN 0x{psn:02X}"))),
+            Some(r) => parse_info72_reply(&r, Some((ppid, psn))),
         }
     }
 
@@ -338,6 +416,60 @@ impl PatField {
     }
 }
 
+/// The six selector positions EAT-P018 names on PPID 0xB5: gear, position switch, position indicator.
+const EAT_P018_GEARS: &[(&str, &str, &str)] = &[
+    ("P", "ATPP_B", "ATINDP_B"),
+    ("R", "ATPRVS_B", "ATINDR_B"),
+    ("N", "ATPN_B", "ATINDN_B"),
+    ("D", "ATPD_B", "ATINDD_B"),
+    ("2", "ATP2_B", "ATIND2_B"),
+    ("1", "ATP1_B", "ATIND1_B"),
+];
+
+/// Derived selector view of EAT-P018 PPID 0xB5. The 12 bits are HDS-linked (`tblEcuSignalXRef` row 12083); the
+/// P/R/N/D/2/1 switch and indicator names define the mapping, but only the Park capture has been confirmed on the
+/// car so far. A selector sweep is still pending, so this is a derived helper, not a separately verified signal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatGear {
+    pub selector_switches_on: Vec<&'static str>,
+    pub selector_indicators_on: Vec<&'static str>,
+    pub selector: Option<&'static str>,
+    pub indicator: Option<&'static str>,
+    pub agrees: bool,
+}
+
+impl PatGear {
+    pub fn display(&self) -> String {
+        let sw = if self.selector_switches_on.is_empty() {
+            "none".to_string()
+        } else {
+            self.selector_switches_on.join(", ")
+        };
+        let ind = if self.selector_indicators_on.is_empty() {
+            "none".to_string()
+        } else {
+            self.selector_indicators_on.join(", ")
+        };
+        match (self.selector, self.indicator) {
+            (Some(s), Some(i)) if s == i => format!("{s} (selector switch {sw} ON, {s} indicator {ind} ON)"),
+            (Some(s), Some(i)) => format!("{s}? (selector switch {sw} ON, indicator {i} {ind} ON)"),
+            (Some(s), None) => format!("{s}? (selector switch {sw} ON, no single selector indicator ON: {ind})"),
+            (None, _) => format!("unclear (selector switches ON: {sw}; indicators ON: {ind})"),
+        }
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "selector": self.selector,
+            "indicator": self.indicator,
+            "agrees": self.agrees,
+            "selector_switches_on": self.selector_switches_on,
+            "selector_indicators_on": self.selector_indicators_on,
+            "note": "derived from HDS EAT-P018 P/R/N/D/2/1 switch and indicator names; selector sweep not yet captured",
+        })
+    }
+}
+
 /// Decoded view of one PAT PPID reply.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PatPacket {
@@ -380,6 +512,45 @@ impl PatPacket {
             .and_then(|f| f.value)
     }
 
+    /// PPID 0x21's HDS-table VSP field (offset 6, km/h). Its layout is shared with EAT-P022 and unverified on
+    /// EAT-P018; 0x10/0x33 shaft-speed packets returned valid empty replies on the car, so this is the only speed
+    /// field the car has returned so far.
+    pub fn vehicle_speed_kmh(&self) -> Option<f64> {
+        (self.ppid == 0x21).then(|| self.field("VSP")).flatten().and_then(|f| f.value)
+    }
+
+    /// Derived P/R/N/D/2/1 selector state for EAT-P018 PPID 0xB5 when all selector switch/indicator fields decoded.
+    pub fn gear(&self) -> Option<PatGear> {
+        if self.ppid != 0xB5 || self.confidence != PatConfidence::HdsLinked {
+            return None;
+        }
+        let on = |sym: &str| -> Option<bool> {
+            let f = self.field(sym)?;
+            if f.error.is_some() {
+                return None;
+            }
+            match f.text {
+                Some("ON") => Some(true),
+                Some("OFF") => Some(false),
+                _ => None,
+            }
+        };
+        let mut switches_on = Vec::new();
+        let mut indicators_on = Vec::new();
+        for &(_, sw, ind) in EAT_P018_GEARS {
+            if on(sw)? {
+                switches_on.push(sw);
+            }
+            if on(ind)? {
+                indicators_on.push(ind);
+            }
+        }
+        let gear_for = |sym: &str| EAT_P018_GEARS.iter().find(|g| g.1 == sym || g.2 == sym).map(|g| g.0);
+        let selector = (switches_on.len() == 1).then(|| gear_for(switches_on[0])).flatten();
+        let indicator = (indicators_on.len() == 1).then(|| gear_for(indicators_on[0])).flatten();
+        Some(PatGear { agrees: selector.is_some() && selector == indicator, selector, indicator, selector_switches_on: switches_on, selector_indicators_on: indicators_on })
+    }
+
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
             "ppid": format!("0x{:02X}", self.ppid),
@@ -390,6 +561,8 @@ impl PatPacket {
             "ecu_id": self.ecu_id(),
             "atf_temperature_c": self.atf_temperature_c(),
             "atf_voltage_v": self.atf_voltage_v(),
+            "vehicle_speed_kmh": self.vehicle_speed_kmh(),
+            "gear": self.gear().map(|g| g.to_json()),
             "fields": self.fields.iter().map(PatField::to_json).collect::<Vec<_>>(),
         })
     }

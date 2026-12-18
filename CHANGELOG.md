@@ -5,6 +5,14 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+- **PAT INFO72 reads, gear selector and vehicle speed summaries.** `pat-session --info72 PPID:PSN:BYTES[,..]` sends HDS's
+  INFO72 form `45 07 72 <ppid> <psn> <bytes> <checksum>` and parses `05 <len> 72 <ppid> <psn> <payload> <checksum>`, replaying
+  the issue #20 captures (`00:00:05` returns the 5-byte A/T ID, `00:00:16` returns 22 bytes, `01:00:05`/`17:00:05`/`18:00:16`
+  return valid empty replies). B5 output now includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch
+  and indicator names; Park is capture-confirmed, a selector sweep is pending), and 0x21 prints an unverified
+  `Vehicle speed` line from its VSP field. Still capture/fake-tested only; never run on a car.
+
 ### Fixed
 - **Interrupted or failed immobilizer writes hand the unit back.** After a learning mode was sent, any failure now sends
   HDS's Cancellation (`0x35`) before the row-17 stop, and replies are accepted only from the immobilizer module (`0xD8`).
