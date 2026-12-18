@@ -2,16 +2,20 @@
 //! reads INFO71 PPIDs (`45 05 71 <ppid> <sum>`) and/or INFO72 PPID+PSN+byte-count queries
 //! (`45 07 72 <ppid> <psn> <bytes> <sum>`) and decodes the replies, then sends the row's stop message.
 //! HDS configures PAT as ISO_K at 10400 baud (`VEHICLE.sub_1f94`); `--baud` overrides it for adapters/tests.
-//! Only INFO71/INFO72 reads are sent: no clear, no mode change, no write or actuator request.
+//! `--iso9141-init` performs ISO 9141-2's 5-baud slow init at 0x33 first (serial break, Linux only) and skips HDS's
+//! row-133 wake blob, for dumb VAG KKL cables that need the slow init before direct `45 05 71`/`45 07 72` requests
+//! (the sequence in GitHub issue #20's VAG KKL trace). Only INFO71/INFO72 reads are sent: no clear, no mode change,
+//! no write or actuator request.
 //!
-//!   pat-session PORT [--ppid 00,21,B5,B6] [--info72 PPID:PSN:BYTES[,..]] [--all] [--baud 10400] [--cycles N]
-//!               [--interval-ms MS] [--log FILE] [--json]
+//!   pat-session PORT [--ppid 00,21,B5,B6] [--info72 PPID:PSN:BYTES[,..]] [--all] [--iso9141-init] [--baud 10400]
+//!               [--cycles N] [--interval-ms MS] [--log FILE] [--json]
 //!
 //! Default PPIDs are the ECU ID 0x00, the observed ATF temperature packet 0x21 and EAT-P018's HDS-linked PPIDs 0xB5
 //! and 0xB6. `--all` reads every PPID probed in GitHub issue #20; `--info72` reads the captured PPID+PSN form
 //! (e.g. `--info72 00:00:05,01:00:05,17:00:05,18:00:16`); giving `--info72` alone skips the default INFO71 PPIDs.
-//! `--cycles`/`--interval-ms` poll repeatedly (ATF temperature changes as the car warms). Never run on a car unless
-//! the owner asks; tests use captured replies behind strict fakes.
+//! `--iso9141-init` replaces the row-133 wake blob with the 5-baud handshake (0x33 -> 55 08 08 -> F7 -> CC) and then
+//! reads directly; it is refused on non-Linux systems. `--cycles`/`--interval-ms` poll repeatedly (ATF temperature
+//! changes as the car warms). Never run on a car unless the owner asks; tests use captured replies behind strict fakes.
 use crate::db::Database;
 use crate::diagh::{self, DiagHError, DiagHLink, HalfDuplexLink};
 use crate::hexfmt::hex_spaced_upper;
@@ -20,7 +24,7 @@ use crate::pat::{
     decode_packet, info71_request, info72_request, pat_profile, PatClient, DEFAULT_PPIDS, INFOREAD, PROBED_PPIDS, ROW,
 };
 use crate::probes::diagh_session::LoggedLine;
-use crate::transport::diagh_serial::SerialLine;
+use crate::transport::diagh_serial::{SerialLine, SlowInit};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::time::Duration;
@@ -30,7 +34,7 @@ const DEFAULT_INTERVAL_MS: u64 = 1000;
 
 fn usage() -> String {
     format!(
-        "usage: pat-session PORT [--ppid LIST] [--info72 PPID:PSN:BYTES[,..]] [--all] [--baud N] [--cycles N] [--interval-ms MS] [--log FILE] [--json]   (DIAG-H row {ROW} PAT; default PPIDs 00,21,B5,B6; default baud {PAT_BAUD})"
+        "usage: pat-session PORT [--ppid LIST] [--info72 PPID:PSN:BYTES[,..]] [--all] [--iso9141-init] [--baud N] [--cycles N] [--interval-ms MS] [--log FILE] [--json]   (DIAG-H row {ROW} PAT; default PPIDs 00,21,B5,B6; default baud {PAT_BAUD})"
     )
 }
 
@@ -103,7 +107,7 @@ impl Info72Data {
     fn from_reply(ppid: u8, psn: u8, payload: Vec<u8>, ecu_id: Option<String>) -> Info72Data {
         let note = if payload.is_empty() {
             "Valid empty PAT INFO72 reply (05 06 72 <ppid> <psn> <sum>): the ECU answered with no payload for this PPID/PSN; support in other conditions is unknown."
-        } else if ppid == 0x00 && psn == 0x00 {
+        } else if ppid == 0x00 && psn == 0x00 && payload.len() >= 5 {
             "PAT INFO72 PPID 0x00 PSN 0x00 payload starts with the 5-byte A/T ID; any bytes after it are raw/unverified."
         } else {
             "Raw PAT INFO72 payload; no HDS signal layout is mapped for this PPID/PSN."
@@ -143,6 +147,7 @@ struct DriveOpts<'a> {
     baud: u32,
     repeat: Repeat,
     as_json: bool,
+    slow_init: Option<SlowInit>,
 }
 
 fn drive<L: DiagHLink, W: Write>(
@@ -151,21 +156,37 @@ fn drive<L: DiagHLink, W: Write>(
     db: Option<&Database>,
     out: &mut W,
 ) -> Result<(), String> {
-    let DriveOpts { ppids, info72, baud, repeat, as_json } = opts;
+    let DriveOpts { ppids, info72, baud, repeat, as_json, slow_init } = opts;
     let Repeat { cycles, interval_ms } = repeat;
     let p = pat_profile();
     if !as_json {
-        let wake = diagh::split(p.wake).map_err(|e| e.to_string())?;
-        let _ = writeln!(out, "row {ROW} PAT ({baud} baud 8N1): wake-up");
-        for m in &wake {
-            let _ = writeln!(out, "  TX {}", hex_spaced_upper(m));
+        if let Some(init) = &slow_init {
+            let _ = writeln!(
+                out,
+                "row {ROW} PAT ({baud} baud 8N1): ISO 9141-2 slow init address 0x{:02X}, key bytes {:02X} {:02X} (echo {}), ready 0x{:02X}; skipping row-133 wake-up",
+                init.address,
+                init.kb1,
+                init.kb2,
+                init.echo_bytes,
+                init.ready_byte()
+            );
+        } else {
+            let wake = diagh::split(p.wake).map_err(|e| e.to_string())?;
+            let _ = writeln!(out, "row {ROW} PAT ({baud} baud 8N1): wake-up");
+            for m in &wake {
+                let _ = writeln!(out, "  TX {}", hex_spaced_upper(m));
+            }
         }
     }
-    let wake_replies = match client.wake() {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = client.stop();
-            return Err(e.to_string());
+    let wake_replies = if slow_init.is_some() {
+        Vec::new()
+    } else {
+        match client.wake() {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = client.stop();
+                return Err(e.to_string());
+            }
         }
     };
     let wake_rx: Vec<String> = wake_replies
@@ -173,7 +194,7 @@ fn drive<L: DiagHLink, W: Write>(
         .filter_map(|(cmd, data)| diagh::build(*cmd, data).ok())
         .map(|m| hex_spaced_upper(&m))
         .collect();
-    if !as_json {
+    if !as_json && slow_init.is_none() {
         if wake_rx.is_empty() {
             let _ = writeln!(out, "  no wake reply");
         } else {
@@ -416,11 +437,25 @@ fn drive<L: DiagHLink, W: Write>(
                 })
             })
             .collect();
-        let wake_tx: Vec<String> = diagh::split(p.wake)
-            .map_err(|e| e.to_string())?
-            .iter()
-            .map(|m| hex_spaced_upper(m))
-            .collect();
+        let wake_tx: Vec<String> = if slow_init.is_some() {
+            Vec::new()
+        } else {
+            diagh::split(p.wake)
+                .map_err(|e| e.to_string())?
+                .iter()
+                .map(|m| hex_spaced_upper(m))
+                .collect()
+        };
+        let slow_init_doc = slow_init.as_ref().map(|init| {
+            json!({
+                "address": format!("0x{:02X}", init.address),
+                "kb1": format!("0x{:02X}", init.kb1),
+                "kb2": format!("0x{:02X}", init.kb2),
+                "echo_bytes": init.echo_bytes,
+                "ready": format!("0x{:02X}", init.ready_byte()),
+                "skipped_wake_blob": true,
+            })
+        });
         let info72_doc: Vec<Value> = info72
             .iter()
             .map(|&(ppid, psn, num_bytes)| {
@@ -441,6 +476,7 @@ fn drive<L: DiagHLink, W: Write>(
             "cycles": cycles,
             "interval_ms": interval_ms,
             "wake": { "tx": wake_tx, "replies": wake_rx },
+            "iso9141_init": slow_init_doc,
             "info72_requests": info72_doc,
             "readings": arr,
             "stop_tx": stop_tx,
@@ -451,13 +487,14 @@ fn drive<L: DiagHLink, W: Write>(
 }
 
 pub fn run<W: Write>(args: &[String], out: &mut W) -> Result<(), String> {
-    let (mut port, mut ppids, mut info72, mut all, mut baud, mut cycles, mut interval_ms, mut log_path, mut as_json) =
-        (None::<String>, None::<Vec<u8>>, None::<Vec<(u8, u8, u8)>>, false, PAT_BAUD, 1usize, DEFAULT_INTERVAL_MS, None::<String>, false);
+    let (mut port, mut ppids, mut info72, mut all, mut baud, mut cycles, mut interval_ms, mut log_path, mut as_json, mut iso9141_init) =
+        (None::<String>, None::<Vec<u8>>, None::<Vec<(u8, u8, u8)>>, false, PAT_BAUD, 1usize, DEFAULT_INTERVAL_MS, None::<String>, false, false);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--json" => as_json = true,
             "--all" => all = true,
+            "--iso9141-init" => iso9141_init = true,
             "--ppid" => {
                 let v = args.get(i + 1).ok_or_else(usage)?;
                 ppids = Some(parse_ppids(v)?);
@@ -514,17 +551,114 @@ pub fn run<W: Write>(args: &[String], out: &mut W) -> Result<(), String> {
     };
     let db = Database::open(None).ok();
     let repeat = Repeat { cycles, interval_ms };
-    let opts = DriveOpts { ppids: &ppids, info72: &info72, baud, repeat, as_json };
     let make = |path: &str| SerialLine::open_baud(path, baud).map_err(|e| format!("cannot open {path} at {baud} baud: {e}"));
+    let mut line = make(&port)?;
+    let slow_init = if iso9141_init {
+        Some(line.iso9141_slow_init().map_err(|e| format!("ISO 9141-2 slow init failed: {e}"))?)
+    } else {
+        None
+    };
+    let opts = DriveOpts { ppids: &ppids, info72: &info72, baud, repeat, as_json, slow_init };
     match log_path {
-        None => {
-            let line = make(&port)?;
-            drive(PatClient::new(HalfDuplexLink::new(line, true)), opts, db.as_ref(), out)
-        }
+        None => drive(PatClient::new(HalfDuplexLink::new(line, true)), opts, db.as_ref(), out),
         Some(path) => {
-            let line = make(&port)?;
-            let file = std::fs::File::create(&path).map_err(|e| format!("cannot create {path}: {e}"))?;
+            let mut file = std::fs::File::create(&path).map_err(|e| format!("cannot create {path}: {e}"))?;
+            if let Some(init) = &opts.slow_init {
+                let _ = writeln!(
+                    file,
+                    "0.0000 INIT 5BAUD 33 (ISO 9141-2 slow init; RX 55 {:02X} {:02X}; TX {:02X} ~KB2; RX {:02X} ready, {} echo bytes ignored)",
+                    init.kb1,
+                    init.kb2,
+                    !init.kb2,
+                    init.ready_byte(),
+                    init.echo_bytes
+                );
+                let _ = file.flush();
+            }
             drive(PatClient::new(HalfDuplexLink::new(LoggedLine::new(line, file), true)), opts, db.as_ref(), out)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::rc::Rc;
+
+    struct FakeLink {
+        sent: Rc<RefCell<Vec<Vec<u8>>>>,
+        replies: VecDeque<Vec<u8>>,
+    }
+
+    impl DiagHLink for FakeLink {
+        fn send(&mut self, message: &[u8]) -> Result<(), DiagHError> {
+            self.sent.borrow_mut().push(message.to_vec());
+            Ok(())
+        }
+        fn recv(&mut self, _timeout: f64) -> Result<Option<Vec<u8>>, DiagHError> {
+            Ok(self.replies.pop_front())
+        }
+    }
+
+    fn fake_slow_link() -> (Rc<RefCell<Vec<Vec<u8>>>>, FakeLink) {
+        let mut replies = VecDeque::new();
+        replies.push_back(hex_bytes("05 0A 71 00 28 03 01 01 00 53"));
+        let sent = Rc::new(RefCell::new(vec![]));
+        (sent.clone(), FakeLink { sent, replies })
+    }
+
+    fn hex_bytes(s: &str) -> Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+
+    fn opts(slow_init: Option<SlowInit>, as_json: bool) -> DriveOpts<'static> {
+        DriveOpts {
+            ppids: &[0x00],
+            info72: &[],
+            baud: PAT_BAUD,
+            repeat: Repeat { cycles: 1, interval_ms: 0 },
+            as_json,
+            slow_init,
+        }
+    }
+
+    #[test]
+    fn slow_init_mode_skips_the_wake_blob_and_reports_the_handshake() {
+        let init = SlowInit { address: 0x33, kb1: 0x08, kb2: 0x08, echo_bytes: 1 };
+        let (_sent, link) = fake_slow_link();
+        let mut out = vec![];
+        drive(PatClient::new(link), opts(Some(init.clone()), false), None, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("ISO 9141-2 slow init address 0x33, key bytes 08 08 (echo 1), ready 0xCC; skipping row-133 wake-up"), "{text}");
+        assert!(text.contains("ECU ID 2803010100"), "{text}");
+
+        let (_sent, link) = fake_slow_link();
+        let mut out = vec![];
+        drive(PatClient::new(link), opts(Some(init), true), None, &mut out).unwrap();
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["iso9141_init"]["address"], "0x33");
+        assert_eq!(v["iso9141_init"]["kb1"], "0x08");
+        assert_eq!(v["iso9141_init"]["kb2"], "0x08");
+        assert_eq!(v["iso9141_init"]["echo_bytes"], 1);
+        assert_eq!(v["iso9141_init"]["ready"], "0xCC");
+        assert_eq!(v["iso9141_init"]["skipped_wake_blob"], true);
+        assert_eq!(v["wake"]["tx"].as_array().unwrap().len(), 0, "the HDS wake blob is skipped after slow init");
+        assert_eq!(v["readings"][0]["packet"]["ecu_id"], "2803010100");
+    }
+
+    #[test]
+    fn slow_init_mode_sends_only_reads_and_stop_after_the_handshake() {
+        let init = SlowInit { address: 0x33, kb1: 0x08, kb2: 0x08, echo_bytes: 0 };
+        let (sent, link) = fake_slow_link();
+        let mut out = vec![];
+        drive(PatClient::new(link), opts(Some(init), false), None, &mut out).unwrap();
+        let sent = sent.borrow();
+        assert_eq!(sent[0], info71_request(0x00), "first frame after slow init is the INFO71 read, not a wake blob");
+        assert_eq!(sent.last().unwrap(), &pat_profile().stop.to_vec());
+        for frame in sent.iter() {
+            assert!(frame[0] == 0x45 || frame == &pat_profile().stop.to_vec(), "unexpected frame after slow init: {frame:02X?}");
         }
     }
 }

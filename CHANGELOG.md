@@ -16,7 +16,9 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   summary line. B5 output now
   includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names; Park is
   capture-confirmed, a selector sweep is pending), and 0x21 prints an unverified `Vehicle speed` line from its VSP field.
-  Still capture/fake-tested only; never run on a car.
+  `pat-session --iso9141-init` adds the ISO 9141-2 5-baud slow init at 0x33 (0x55, 08 08/94 94, ~KB2, 0xCC) via serial break,
+  Linux only, and skips the HDS wake blob for dumb VAG KKL cables; mock-tested only. Still capture/fake-tested only; never
+  run on a car.
 
 ### Fixed
 - **Interrupted or failed immobilizer writes hand the unit back.** After a learning mode was sent, any failure now sends

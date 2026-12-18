@@ -224,6 +224,37 @@ mod sys {
             }
         }
 
+        /// Start/stop a break (TX held low), the USB K-line adapter's 5-baud slow-init bit-bang on Linux.
+        #[cfg(target_os = "linux")]
+        pub fn set_break(&self, on: bool) -> io::Result<()> {
+            let req = if on { libc::TIOCSBRK } else { libc::TIOCCBRK };
+            if unsafe { libc::ioctl(self.fd, req as _) } < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        }
+
+        #[cfg(not(target_os = "linux"))]
+        pub fn set_break(&self, _on: bool) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
+        }
+
+        /// Drop bytes already received (break residue and echoes) before the 10400-baud handshake.
+        #[cfg(target_os = "linux")]
+        pub fn flush_input(&self) -> io::Result<()> {
+            if unsafe { libc::tcflush(self.fd, libc::TCIFLUSH) } != 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        }
+
+        #[cfg(not(target_os = "linux"))]
+        pub fn flush_input(&self) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
+        }
+
         pub fn close(&self) {
             unsafe {
                 libc::ioctl(self.fd, libc::TIOCNXCL as _); // the flag outlives us while another fd is open (a pty)
@@ -330,6 +361,14 @@ mod sys {
                     return vec![];
                 }
             }
+        }
+
+        pub fn set_break(&self, _on: bool) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
+        }
+
+        pub fn flush_input(&self) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Unsupported, "ISO 9141-2 slow init is implemented on Linux only"))
         }
 
         pub fn close(&self) {

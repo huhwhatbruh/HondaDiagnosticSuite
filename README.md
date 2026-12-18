@@ -92,7 +92,8 @@ checked; everything else is **untested, not unsupported**. Details, per-car note
 
 Honda's own K-line (ISO 14230) and older DIAG-H links are in the source and simulator only; 113 of Honda's 182 systems use those
 older links. A read-only probe for PAT (A/T, DIAG-H row 133) decodes the EAT-P018 packets and the observed ATF temperature
-packet (PPID `0x21`) from captured frames (INFO71/INFO72 reads, a derived gear selector summary and 0x21 vehicle speed), and
+packet (PPID `0x21`) from captured frames (INFO71/INFO72 reads, a derived gear selector summary and 0x21 vehicle speed, and
+a Linux-only `--iso9141-init` 5-baud slow init option for VAG KKL cables), and
 `hondascan immobi` speaks DIAG-H to the immobilizer/key functions; both have
 only run against fakes/captures, never on a car. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
 
