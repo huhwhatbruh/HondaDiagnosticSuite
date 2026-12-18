@@ -91,8 +91,8 @@ checked; everything else is **untested, not unsupported**. Details, per-car note
 | Generic OBD-II on K-line (older cars) | `elm-obd:PORT` | Tested on the simulator only |
 
 Honda's own K-line (ISO 14230) and older DIAG-H links are in the source and simulator only; 113 of Honda's 182 systems use those
-older links. A read-only probe for PAT (A/T, DIAG-H row 133) decodes the EAT-P018 packets from captured frames and has never
-run on a car. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
+older links. A read-only probe for PAT (A/T, DIAG-H row 133) decodes the EAT-P018 packets and the observed ATF temperature
+packet (PPID `0x21`) from captured frames; it has never run on a car. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
 
 ## Safety and trust
 

@@ -32,8 +32,9 @@ pub const INFOREAD: u8 = 0x45;
 pub const INFO71: u8 = 0x71;
 /// Command byte observed in every positive PAT reply (`05 0A 71 00 ...`).
 pub const POSITIVE: u8 = 0x05;
-/// Default PPIDs: the ECU ID plus the two PPIDs linked to EAT-P018 (`tblEcuSignalXRef` row 12083).
-pub const DEFAULT_PPIDS: &[u8] = &[0x00, 0xB5, 0xB6];
+/// Default PPIDs: the ECU ID, the observed 0x21 ATF temperature packet, and the two PPIDs linked to EAT-P018
+/// (`tblEcuSignalXRef` row 12083).
+pub const DEFAULT_PPIDS: &[u8] = &[0x00, 0x21, 0xB5, 0xB6];
 /// Every PPID probed in GitHub issue #20 (catalogued EAT-P018 plus the observed extras and valid empty replies).
 pub const PROBED_PPIDS: &[u8] = &[0x00, 0x21, 0x71, 0xB5, 0xB6, 0xC5, 0xE2, 0xE0, 0x23, 0x73, 0x10, 0x33];
 
