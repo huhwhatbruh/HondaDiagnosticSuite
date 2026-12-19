@@ -26,8 +26,10 @@
 //!   parked, matching the prior P0420 freeze frame (RPM/speed/MAP/TPS), so it is consistent with a stored snapshot,
 //!   not live data (origin unverified).
 //! - Candidate PPIDs `0x70`/`0x74`/`0xFE`/`0xFF`: HDS PAT tables linked to no ECU and not probed in the issue #20
-//!   captures yet. `0x70` includes LCA (T/C clutch solenoid), `0xFF` is a freeze-data-style record with DRVNC/DRVNM
-//!   speeds (km/h) and DRLC/DRSH solenoids, `0xFE` is a DTC record header; decoded unverified.
+//!   captures yet. `0x70` includes LCA (T/C clutch solenoid); `0xFF` is a freeze-data-style record with DRVNC/DRVNM
+//!   speeds (km/h) and DRLC/DRSH solenoids, `0xFE` is a DTC record header. The `0xFE`/`0xFF` rows define the 42 signals
+//!   of PAT's two `tblSnapshotPacket` rows 337/338 (`0000`/`0001`, size byte 0; PVT repeats them at 424/425), so they
+//!   look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs; decoded unverified.
 //!
 //! Read only: this module builds only INFO71 and INFO72 requests. It never sends `CB_CLEAR = 0x41`,
 //! `CB_CHANGE_MODEC = 0x23` or `CB_ACQUIRE_INFO_A = 0x7D`, and no write/actuator command exists here.
@@ -287,8 +289,10 @@ pub const PAT_74_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x74, symbol: "SHB", description: "A/T SHIFT SOL VLV. B", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
 ];
 
-/// PPID 0xFE layout from HDS PAT `tblPids` rows 38156..38161 (linked to no ECU): DTC record header fields. The two
-/// odometer pid rows DRODOH/DRODOL share the DRODO signal and combine big-endian (converter 2592).
+/// PPID 0xFE layout from HDS PAT `tblPids` rows 38156..38161 (linked to no ECU): DTC record header fields. These rows
+/// and the `0xFF` rows define the 42 signals of PAT's `tblSnapshotPacket` rows 337/338 (`0000`/`0001`, size byte 0),
+/// so they look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. The two odometer pid rows
+/// DRODOH/DRODOL share the DRODO signal and combine big-endian (converter 2592).
 pub const PAT_FE_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xFE, symbol: "DRPCD1", description: "HONDA DTC : MAIN CODE", parts: &[(0, 0xFF)], converter: None, unit: "" },
     PatSignalDef { ppid: 0xFE, symbol: "DRPCD2", description: "HONDA DTC : SUB CODE", parts: &[(1, 0xFF)], converter: None, unit: "" },
@@ -300,8 +304,10 @@ pub const PAT_FE_SIGNALS: &[PatSignalDef] = &[
 /// PPID 0xFF layout from HDS PAT `tblPids` rows 38162..38204 (linked to no ECU): a 15-byte freeze-data-style record
 /// with countershaft/mainshaft speeds DRVNC/DRVNM (km/h), engine speed DRNEB, gear ratio DRGR (high/low bytes at 8/9,
 /// no converter), ETR DRETR, T/C clutch solenoid DRLC, shift solenoids DRSH-A..E, DRSHIFTLOCK, switches and sensors.
-/// Four extra pids rows at offsets 1/2/4/5 (QLSDFTON/QLSDFTOF/QLSDETRF/DFTERRCD) have no signal link and overlap, so
-/// they are not decoded here.
+/// These rows and the `0xFE` rows define the 42 signals of PAT's `tblSnapshotPacket` rows 337/338 (`0000`/`0001`, size
+/// byte 0; PVT repeats them at rows 424/425 with its own duplicate `0xFE`/`0xFF` rows 42539..42571), so the block looks
+/// like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. Four extra pids rows at offsets 1/2/4/5
+/// (QLSDFTON/QLSDFTOF/QLSDETRF/DFTERRCD) have no signal link and overlap, so they are not decoded here.
 pub const PAT_FF_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xFF, symbol: "DRINT", description: "SAMPLING INTERVAL", parts: &[(0, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
     PatSignalDef { ppid: 0xFF, symbol: "DRVNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
@@ -1002,12 +1008,12 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0xFE => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xFE layout (rows 38156..38161) is a DTC record header (DRPCD1/DRPCD2 main/sub code, DRODO distance, DRMAPS shift map, DRTWAD ECT sensor voltage), not a live shaft-speed/lock-up packet; its signal rows link to no ECU and it has not been probed in issue #20 captures yet. Decoded fields are unverified.",
+            "HDS PAT tblPids 0xFE layout (rows 38156..38161) is a DTC record header (DRPCD1/DRPCD2 main/sub code, DRODO distance, DRMAPS shift map, DRTWAD ECT sensor voltage), not a live shaft-speed/lock-up packet; its signal rows link to no ECU and, with the 0xFF rows, define the 42 signals of PAT's tblSnapshotPacket rows 337/338 (PVT repeats them at rows 424/425), so they look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. It has not been probed in issue #20 captures yet. Decoded fields are unverified.",
             PAT_FE_SIGNALS,
         ),
         0xFF => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xFF layout (rows 38162..38204, 15-byte record) is a freeze-data-style record: DRVNC/DRVNM countershaft/mainshaft speed (km/h), DRNEB RPM, DRTH/DRETR %, DRGR, DRLC (A/T T.C.C. solenoid), DRSH-A..E, DRSHIFTLOCK, switches, DRTATF and DRAP; four extra pids rows at offsets 1/2/4/5 (QLSDFTON/QLSDFTOF/QLSDETRF/DFTERRCD) have no signal link and overlap, so they are omitted. Its signal rows link to no ECU and it has not been probed in issue #20 captures yet. Decoded fields are unverified.",
+            "HDS PAT tblPids 0xFF layout (rows 38162..38204, 15-byte record) is a freeze-data-style record: DRVNC/DRVNM countershaft/mainshaft speed (km/h), DRNEB RPM, DRTH/DRETR %, DRGR, DRLC (A/T T.C.C. solenoid), DRSH-A..E, DRSHIFTLOCK, switches, DRTATF and DRAP; four extra pids rows at offsets 1/2/4/5 (QLSDFTON/QLSDFTOF/QLSDETRF/DFTERRCD) have no signal link and overlap, so they are omitted. Its signal rows link to no ECU and, with the 0xFE rows, define the 42 signals of PAT's tblSnapshotPacket rows 337/338 (PVT repeats them at rows 424/425), so they look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. It has not been probed in issue #20 captures yet. Decoded fields are unverified.",
             PAT_FF_SIGNALS,
         ),
         0xE2 => (

@@ -18,7 +18,8 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   unverified; the contributor's NM/Nc ratio check corroborates the RPM decoding). Candidate unlinked layouts 0x70/0x74/0xFE/0xFF
   (0x70 includes the LCA torque-converter clutch solenoid; 0xFF has the DRVNC/DRVNM shaft-speed and DRLC/DRSH freeze-data-style
   fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are also decoded unverified, not probed
-  yet. B5 output now includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names;
+  yet. The 0xFE/0xFF rows define the 42 signals of PAT's two `tblSnapshotPacket` rows 337/338 (PVT repeats them at rows
+  424/425) and link to no ECU, so they look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. B5 output now includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names;
   the issue #20 selector sweep matched all 16 B5 replies, with `od_indicator_on` reporting `AINDOD_B` for D with O/D OFF), and
   0x21 prints an unverified `Vehicle speed` line from its VSP field.
   `pat-session --iso9141-init` adds the ISO 9141-2 5-baud slow init at 0x33 (0x55, 08 08/94 94, ~KB2, 0xCC) via serial break,
