@@ -15,8 +15,9 @@
 //! - EAT-P018 (`28030*0100`, HDS ECU row 12083): 29 signals on PPIDs `0xB5` and `0xB6` only (`tblEcuSignalXRef`,
 //!   `tblSignal`, `tblPids` rows 37955..38020). `0xC5` is not linked to EAT-P018.
 //! - PPID `0x21`: HDS PAT table rows 37412..37424 (same layout as EAT-P022 `0x21`). Not in EAT-P018's HDS signal
-//!   list, but in three Element thermal captures offsets 8/9 (`TATF` voltage, `TFT` degC) tracked ATF temperature
-//!   (16 -> 49 -> 67 degC, 3.14 -> 1.71 -> 1.16 V); other fields remain unverified on EAT-P018.
+//!   list, but Element captures offsets 8/9 (`TATF` voltage, `TFT` degC) track ATF temperature on a smooth NTC-like
+//!   curve: 16/29/30/31/44/49/67 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.16 V (44 degC is HC35); other fields remain
+//!   unverified on EAT-P018.
 //! - PPID `0x71`: rows 37569..37581 have the same layout, but its 13 signal rows are linked to no ECU and the Element
 //!   payload stayed byte-identical across every session and thermal state (`5B 57` at offsets 8/9). It is NOT
 //!   labelled ATF temperature here; all fields are unverified.
@@ -29,7 +30,11 @@
 //!   in `tblEcuSignalXRef`, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park on the Element EAT-P018)
 //!   returned dynamic 20-byte payloads; big-endian 16-bit `NEW`/`Nc`/`NM` at offsets 14/16/18 (HDS converter 2070)
 //!   tracked idle engine/mainshaft RPM (HC32 means 934/871 A/C off, 808/749 A/C on; Pearson 0.9976/0.9897) while `Nc`
-//!   and 0x21 VSP stayed 0. Still marked unverified on EAT-P018 until an independent reference.
+//!   and 0x21 VSP stayed 0. HC35's KOEO raw payload decodes ECT 68 degC and zero RPM words; across 24 samples
+//!   (HC28/HC30/HC31/HC35) `NEB <= NEW < NEB + 50 RPM` (19 nonzero, 5 zero), matching NEB as the 50-RPM coarse engine
+//!   speed byte and NEW as the 16-bit fine value. Still marked unverified on EAT-P018 until an independent reference.
+//! - PPID `0x20` (EAT-P022/P023-linked twin of `0x70`): HC35 (KOEO Park) returned a valid empty reply; a warm-idle
+//!   repeat is pending. Decoded unverified.
 //! - PPIDs `0x70`/`0x74`/`0xFE`/`0xFF`: HDS PAT tables linked to no ECU; HC30/HC31.1 (2026-12-19) probed all four and
 //!   got valid empty replies. `0x70` includes LCA (T/C clutch solenoid); `0xFF` is a freeze-data-style record with
 //!   DRVNC/DRVNM speeds (km/h) and DRLC/DRSH solenoids, `0xFE` is a DTC record header. The `0xFE`/`0xFF` rows define
@@ -59,9 +64,9 @@ pub const DEFAULT_PPIDS: &[u8] = &[0x00, 0x21, 0xB5, 0xB6];
 /// Every PPID probed via INFO71 in GitHub issue #20 (catalogued EAT-P018 plus the observed extras and valid empty
 /// replies; the initial trace also probed 0x01 and 0x11 empty, and 0x17/0x18 through INFO72; HC23/HC24 probed
 /// 0x60/0x61 and 0x22/0x72/0x25/0x75 empty and returned 0x62's stored snapshot; HC30/HC31.1/HC32 probed
-/// 0x70/0xFF/0x12/0x74/0xFE/0x21/0xB5/0x62, with 0x70/0xFF/0x74/0x12/0x21 dynamic or empty as documented).
+/// 0x70/0xFF/0x12/0x74/0xFE/0x21/0xB5/0x62, and HC35 probed 0x20 empty (KOEO Park)).
 pub const PROBED_PPIDS: &[u8] = &[
-    0x00, 0x01, 0x10, 0x11, 0x12, 0x21, 0x22, 0x23, 0x25, 0x33, 0x60, 0x61, 0x62, 0x70, 0x71, 0x72, 0x73, 0x74,
+    0x00, 0x01, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22, 0x23, 0x25, 0x33, 0x60, 0x61, 0x62, 0x70, 0x71, 0x72, 0x73, 0x74,
     0x75, 0xB5, 0xB6, 0xC5, 0xE0, 0xE2, 0xFE, 0xFF,
 ];
 
@@ -1117,7 +1122,7 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x21 => (
             PatConfidence::ThermalObserved,
-            "HDS PAT tblPids 0x21 layout (shared with EAT-P022, not linked to EAT-P018 by tblEcuSignalXRef). On the Element captures TATF/TFT (offsets 8/9) tracked ATF temperature 16 -> 49 -> 67 degC and 3.14 -> 1.71 -> 1.16 V; the other fields remain unverified on EAT-P018.",
+            "HDS PAT tblPids 0x21 layout (shared with EAT-P022, not linked to EAT-P018 by tblEcuSignalXRef). On the Element captures TATF/TFT (offsets 8/9) track ATF temperature on a smooth NTC-like curve: 16/29/30/31/44/49/67 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.16 V (44 degC is HC35's 61 54); other fields remain unverified on EAT-P018.",
             PAT_21_SIGNALS,
         ),
         0x71 => (
@@ -1142,12 +1147,12 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x20 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x20 layout (rows 37404..37411, 8 fields; linked to EAT-P022/EAT-P023, not EAT-P018) is the same shape as 0x70: C.P.C. solenoid currents, VSP (km/h) at offset 4, shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20). Not probed on EAT-P018 yet (HC30's 0x70 returned empty); decoded fields are unverified.",
+            "HDS PAT tblPids 0x20 layout (rows 37404..37411, 8 fields; linked to EAT-P022/EAT-P023, not EAT-P018) is the same shape as 0x70: C.P.C. solenoid currents, VSP (km/h) at offset 4, shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20). HC35 (2026-12-19, KOEO Park) probed it and got a valid empty reply (05 05 71 20 65); availability with the engine running is untested. Decoded fields are unverified.",
             PAT_70_SIGNALS,
         ),
         0x12 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x12 layout (rows 37379..37403, 20 bytes, same shape as 0x62; linked to EAT-P022/EAT-P023 ECUs, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park) returned dynamic 20-byte payloads; big-endian NEW/Nc/NM at offsets 14/16/18 decode as engine/mainshaft RPM (HC32 means 934/871 A/C off, 808/749 A/C on, Pearson 0.9976/0.9897) while Nc and 0x21 VSP stayed 0. Unverified on EAT-P018 until an independent reference.",
+            "HDS PAT tblPids 0x12 layout (rows 37379..37403, 20 bytes, same shape as 0x62; linked to EAT-P022/EAT-P023 ECUs, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park) returned dynamic 20-byte payloads; big-endian NEW/Nc/NM at offsets 14/16/18 decode as engine/mainshaft RPM (HC32 means 934/871 A/C off, 808/749 A/C on, Pearson 0.9976/0.9897) while Nc and 0x21 VSP stayed 0. HC35 KOEO raw payload decodes ECT 68 degC and zero RPM words; across 24 samples (HC28/HC30/HC31/HC35) NEB <= NEW < NEB + 50 RPM (19 nonzero, 5 zero), matching NEB 50-RPM coarse and NEW 16-bit fine engine speed. Unverified on EAT-P018 until an independent reference.",
             PAT_12_SIGNALS,
         ),
         0x60 => (
