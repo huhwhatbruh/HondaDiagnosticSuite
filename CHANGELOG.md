@@ -15,11 +15,15 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   ATPDRV/ATNP/ATPR; same shapes as the EAT-P022/P023-linked 0x10/0x11/0x12 tables) are decoded from HDS's stored converter
   coefficients and marked unverified, with a `Transmission:` summary line; HC23 probed 0x60/0x61 empty, and 0x62 repeated the
   same stored-snapshot-style 20-byte record (consistent with the prior P0420 freeze frame, not live B5 Park; origin
-  unverified; the contributor's NM/Nc ratio check corroborates the RPM decoding). Candidate unlinked layouts 0x70/0x74/0xFE/0xFF
-  (0x70 includes the LCA torque-converter clutch solenoid; 0xFF has the DRVNC/DRVNM shaft-speed and DRLC/DRSH freeze-data-style
-  fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are also decoded unverified, not probed
-  yet. The 0xFE/0xFF rows define the 42 signals of PAT's two `tblSnapshotPacket` rows 337/338 (PVT repeats them at rows
-  424/425) and link to no ECU, so they look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. B5 output now includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names;
+  unverified; the contributor's NM/Nc ratio check corroborates the RPM decoding; 0x62 stayed byte-identical in HC30 and
+  HC31.1). The EAT-P022/P023-linked 0x12 layout (same 20-byte shape) is also decoded unverified: HC30-HC32 returned
+  dynamic 20-byte payloads on the EAT-P018, with big-endian 16-bit NEW/Nc/NM at offsets 14/16/18 tracking idle
+  engine/mainshaft RPM while Nc and 0x21 VSP stayed zero (independent validation pending). Candidate unlinked layouts
+  0x70/0x74/0xFE/0xFF (0x70 includes the LCA torque-converter clutch solenoid; 0xFF has the DRVNC/DRVNM shaft-speed and
+  DRLC/DRSH freeze-data-style fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are
+  also decoded unverified; HC30/HC31.1 probed all four and got valid empty replies. The 0xFE/0xFF rows define the 42
+  signals of PAT's two `tblSnapshotPacket` rows 337/338 (PVT repeats them at rows 424/425) and link to no ECU, so they
+  look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. B5 output now includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names;
   the issue #20 selector sweep matched all 16 B5 replies, with `od_indicator_on` reporting `AINDOD_B` for D with O/D OFF), and
   0x21 prints an unverified `Vehicle speed` line from its VSP field.
   `pat-session --iso9141-init` adds the ISO 9141-2 5-baud slow init at 0x33 (0x55, 08 08/94 94, ~KB2, 0xCC) via serial break,
