@@ -25,7 +25,9 @@
 //! - PPIDs `0x22`/`0x72`/`0x25`/`0x75` and `0x60`/`0x61`: HDS PAT tables linked to no EAT-P018 ECU; HC24/HC23
 //!   (2026-12-18) got valid empty replies on all six. PPID `0x62` returned the same 20-byte payload three times while
 //!   parked, matching the prior P0420 freeze frame (RPM/speed/MAP/TPS), so it is consistent with a stored snapshot,
-//!   not live data (origin unverified).
+//!   not live data (origin unverified). All 22 `0x62` signals are HDS `freeze=1` duplicates shared with `0x60`/`0x61`
+//!   (`0x12` uses the `freeze=0` twins) and `tblHipSignal` maps 38 freeze=1 PAT signals (20 of 0x62's); no direct
+//!   P0420/freeze-blocks/snapshot-data table link exists.
 //! - PPID `0x12`: HDS PAT table rows 37379..37403 (22 signals, same 20-byte shape as 0x62; linked to EAT-P022/EAT-P023
 //!   in `tblEcuSignalXRef`, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park on the Element EAT-P018)
 //!   returned dynamic 20-byte payloads; big-endian 16-bit `NEW`/`Nc`/`NM` at offsets 14/16/18 (HDS converter 2070)
@@ -1102,7 +1104,7 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
     let (confidence, note, defs): (PatConfidence, &'static str, &[PatSignalDef]) = match ppid {
         0x00 => (
             PatConfidence::Identify,
-            "PAT ECU ID from INFO71 PPID 0x00 (HDS keep-awake 45 05 71 00 45); match the 5-byte ID against HDS PAT ECU patterns (28030*0100 = EAT-P018).",
+            "PAT ECU ID from INFO71 PPID 0x00 (HDS keep-awake 45 05 71 00 45; tblAppSystemEcuId rows 489..493 map system 133 to tblPids 37327..37331 ECUID1..5 at offsets 0..4); match the 5-byte ID against HDS PAT ECU patterns (28030*0100 = EAT-P018).",
             &[],
         ),
         0xB0 => (
@@ -1167,7 +1169,7 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x62 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x62 layout (same shape as the EAT-P022/EAT-P023-linked 0x12 table, but its own signal rows link to no ECU; not linked to EAT-P018). HC23/HC24 (2026-12-18, parked, ignition on, engine off) returned the same 20-byte payload three times in two sessions ~4 min apart (28 22 22 2B 15 21 7E 7F 02 44 49 2F 8B 5E 07 E0 04 92 07 05); it matches the prior P0420 freeze frame (RPM 2016, 34 km/h, MAP 47 kPa, TPS 16.86%, ECT 86 vs 87 degC) while live B5 reported Park, so it is consistent with a stored snapshot, not live data; data origin and field layout are unverified.",
+            "HDS PAT tblPids 0x62 layout (same shape as the EAT-P022/EAT-P023-linked 0x12 table, but its own signal rows link to no ECU; not linked to EAT-P018). All 22 0x62 signals are the freeze=1 duplicate rows shared with 0x60/0x61 (0x12 uses the freeze=0 twins); no freeze=1 PAT signal links to an ECU, and tblHipSignal groups 38 of them (20 of 0x62's 22, not ABSTH/RELTH). HC23/HC24 (2026-12-18, parked, ignition on, engine off) returned the same 20-byte payload three times in two sessions ~4 min apart (28 22 22 2B 15 21 7E 7F 02 44 49 2F 8B 5E 07 E0 04 92 07 05); it matches the prior P0420 freeze frame (RPM 2016, 34 km/h, MAP 47 kPa, TPS 16.86%, ECT 86 vs 87 degC) while live B5 reported Park, so it is consistent with a stored snapshot, not live data; there is no direct HDS table link to P0420/tblFreezeDataBlks/tblSnapshotPacketData and data origin and field layout are unverified.",
             PAT_62_SIGNALS,
         ),
         0x70 => (

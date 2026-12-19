@@ -16,7 +16,9 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   coefficients and marked unverified, with a `Transmission:` summary line; HC23 probed 0x60/0x61 empty, and 0x62 repeated the
   same stored-snapshot-style 20-byte record (consistent with the prior P0420 freeze frame, not live B5 Park; origin
   unverified; the contributor's NM/Nc ratio check corroborates the RPM decoding; 0x62 stayed byte-identical in HC30 and
-  HC31.1). The EAT-P022/P023-linked 0x12 layout (same 20-byte shape) is also decoded unverified: HC30-HC32 returned
+  HC31.1, and its 22 signals are HDS `freeze=1` duplicates shared with `0x60`/`0x61` that `tblHipSignal` groups with 38
+  freeze=1 PAT signals, while no freeze=1 PAT signal links to an ECU and no HDS table links 0x62 to P0420/freeze blocks/
+  snapshot data; origin still unverified). The EAT-P022/P023-linked 0x12 layout (same 20-byte shape) is also decoded unverified: HC30-HC32 returned
   dynamic 20-byte payloads on the EAT-P018, with big-endian 16-bit NEW/Nc/NM at offsets 14/16/18 tracking idle
   engine/mainshaft RPM while Nc and 0x21 VSP stayed zero (independent validation pending). HC33 added 210 more `0x12`
   samples (idle means 1355/1292, 944/874, 780/712, 721/655 engine/mainshaft; `0x62` matched HC24, `0x74`/`0xFE` empty)
