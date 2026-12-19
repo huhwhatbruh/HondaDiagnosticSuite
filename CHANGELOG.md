@@ -18,7 +18,11 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   unverified; the contributor's NM/Nc ratio check corroborates the RPM decoding; 0x62 stayed byte-identical in HC30 and
   HC31.1). The EAT-P022/P023-linked 0x12 layout (same 20-byte shape) is also decoded unverified: HC30-HC32 returned
   dynamic 20-byte payloads on the EAT-P018, with big-endian 16-bit NEW/Nc/NM at offsets 14/16/18 tracking idle
-  engine/mainshaft RPM while Nc and 0x21 VSP stayed zero (independent validation pending). Candidate unlinked layouts
+  engine/mainshaft RPM while Nc and 0x21 VSP stayed zero (independent validation pending). HC33 added 210 more `0x12`
+  samples (idle means 1355/1292, 944/874, 780/712, 721/655 engine/mainshaft; `0x62` matched HC24, `0x74`/`0xFE` empty)
+  and 214 B5 replies corroborating `ACC_B` (byte 5 bit 0x02, "A/C Clutch": 0/106 with A/C off, 50/106 with A/C on).
+  An unverified `0x20` layout (same shape as `0x70`, linked to EAT-P022/P023, with VSP and LCA) is ready for the next
+  probe. Candidate unlinked layouts
   0x70/0x74/0xFE/0xFF (0x70 includes the LCA torque-converter clutch solenoid; 0xFF has the DRVNC/DRVNM shaft-speed and
   DRLC/DRSH freeze-data-style fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are
   also decoded unverified; HC30/HC31.1 probed all four and got valid empty replies. The 0xFE/0xFF rows define the 42

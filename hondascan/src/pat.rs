@@ -1020,6 +1020,11 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE) is linked to no EAT-P018 ECU. HC24 (2026-12-18, parked, ignition on, engine off) probed both and got valid empty replies (05 05 71 25 60 / 05 05 71 75 10); decoded fields are unverified.",
             PAT_25_SIGNALS,
         ),
+        0x20 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x20 layout (rows 37404..37411, 8 fields; linked to EAT-P022/EAT-P023, not EAT-P018) is the same shape as 0x70: C.P.C. solenoid currents, VSP (km/h) at offset 4, shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20). Not probed on EAT-P018 yet (HC30's 0x70 returned empty); decoded fields are unverified.",
+            PAT_70_SIGNALS,
+        ),
         0x12 => (
             PatConfidence::Unverified,
             "HDS PAT tblPids 0x12 layout (rows 37379..37403, 20 bytes, same shape as 0x62; linked to EAT-P022/EAT-P023 ECUs, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park) returned dynamic 20-byte payloads; big-endian NEW/Nc/NM at offsets 14/16/18 decode as engine/mainshaft RPM (HC32 means 934/871 A/C off, 808/749 A/C on, Pearson 0.9976/0.9897) while Nc and 0x21 VSP stayed 0. Unverified on EAT-P018 until an independent reference.",
@@ -1096,9 +1101,10 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             &[],
         ),
     };
-    // Shared HDS layouts (0x71 uses 0x21's rows; 0x72 uses 0x22's; 0x75 uses 0x25's): filter by the table's own PPID
+    // Shared HDS layouts (0x71 uses 0x21's rows; 0x72 uses 0x22's; 0x75 uses 0x25's; 0x20 uses 0x70's shape): filter by the table's own PPID
     // and keep the requested PPID on fields.
     let def_ppid = match ppid {
+        0x20 => 0x70,
         0x71 => 0x21,
         0x72 => 0x22,
         0x75 => 0x25,
