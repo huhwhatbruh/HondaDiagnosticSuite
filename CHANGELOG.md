@@ -22,7 +22,8 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   samples (idle means 1355/1292, 944/874, 780/712, 721/655 engine/mainshaft; `0x62` matched HC24, `0x74`/`0xFE` empty)
   and 214 B5 replies corroborating `ACC_B` (byte 5 bit 0x02, "A/C Clutch": 0/106 with A/C off, 50/106 with A/C on).
   An unverified `0x20` layout (same shape as `0x70`, linked to EAT-P022/P023, with VSP and LCA) is ready for the next
-  probe, along with unverified `0x24` (nine signal-linked fields; overlapping/unlinked rows omitted). Candidate unlinked layouts
+  probe, along with unverified `0x24` (nine signal-linked fields; overlapping/unlinked rows omitted) and the `0xB0`/`0xC0`
+  switch/indicator pages (47/31 fields). Candidate unlinked layouts
   0x70/0x74/0xFE/0xFF (0x70 includes the LCA torque-converter clutch solenoid; 0xFF has the DRVNC/DRVNM shaft-speed and
   DRLC/DRSH freeze-data-style fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are
   also decoded unverified; HC30/HC31.1 probed all four and got valid empty replies. The 0xFE/0xFF rows define the 42
