@@ -71,7 +71,7 @@ per-OS install steps and troubleshooting: [Getting started](https://github.com/h
 |---|---|---|---|
 | 2015 Honda Accord 2.4 L (K24W1), CVT | GODIAG GD101, J2534 | Engine/CVT, SRS, instrument cluster; codes, freeze frame, readiness, live data, recorded drives | **Confirmed** |
 | 2014 Honda Odyssey 3.5 L V6 | GODIAG GD101, J2534 | Engine, transmission, ACM, airbags, camera; ABS/VSA, power steering and meter did not answer | Partial |
-| 2015 Accord · 2018 CR-V · 2018 Fit/Jazz · 2022 Civic | ELM327 (macOS/Linux), XHorse M-VCI (macOS) | Engine, ABS, power steering, airbags, meter, gateway and more; codes and live data | Reported |
+| 2015 Accord · 2015 Fit (JDM) · 2018 CR-V · 2018 Fit/Jazz · 2022 Civic | ELM327 (macOS/Linux), XHorse M-VCI (macOS/Linux) | Engine, ABS, power steering, airbags, meter, gateway and more; codes and live data (2015 Fit: ABS/VSA did not answer) | Reported |
 | 2019 Civic Sport Plus 1.5 | ELM327 (Bluetooth) | Some data read; an ELM327 reply fix landed after that report and has not been re-tested | Partial |
 | 2021 Civic | ELM327 | Steering, airbags, meter, camera, gateway; engine/transmission/ABS hit `BUFFER FULL`; a retry was added and not re-tested | Partial |
 
@@ -84,7 +84,7 @@ checked; everything else is **untested, not unsupported**. Details, per-car note
 | Adapter | `-a` | Status |
 |---|---|---|
 | GODIAG GD101, J2534 mode | `gd101-j2534` | **Confirmed on a car** (Linux; Windows uses GODIAG's driver) |
-| XHorse M-VCI (Mini-VCI) | `mvci` | Run on a car on macOS by a contributor; Linux and Windows not tried |
+| XHorse M-VCI (Mini-VCI) | `mvci` | Run on cars by contributors on macOS and Linux (clone); Windows not tried |
 | ELM327 / OBDLink and clones | `elm:/dev/ttyUSB0` | Reported on several cars; clones vary |
 | Any SAE J2534 pass-through | `j2534:LIB`, `j2534:NAME` | Supported; 64-bit DLLs with the 64-bit archive, 32-bit with the 32-bit one |
 | SocketCAN / slcan | `socketcan:can0`, `slcan:DEV` | Supported; tested on the simulator |

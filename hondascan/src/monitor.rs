@@ -5,7 +5,8 @@
 //!   read, so the live view and the monitor never fetch the same group twice.
 //! - trouble codes of every system every DTC_EVERY seconds (a new code is reported at once, with its freeze data).
 //! - a full snapshot (every data, freeze-data and OBD-status group of every system) at the start and every SNAPSHOT_EVERY
-//!   seconds, one group per idle slot.
+//!   seconds, one group per idle slot, or at least one every SNAPSHOT_SLOT seconds while the watch list is overdue (a slow
+//!   adapter such as the XHorse M-VCI would otherwise keep the snapshot queue starved for the whole session).
 //! - car off: after a failed read the next task is a quick presence check (TesterPresent, no retry, one P2), so the verdict
 //!   does not wait behind slow reads. Each check asks the next address along, so one module that goes quiet on its own (an
 //!   ACC-only unit) is not taken for the car. ABSENT_AFTER failures in a row end the session; then every WAKE_EVERY seconds
@@ -38,6 +39,7 @@ pub fn watch(system_type: &str) -> &'static [(i64, f64)] {
 
 pub const DTC_EVERY: f64 = 120.0;
 pub const SNAPSHOT_EVERY: f64 = 600.0;
+pub const SNAPSHOT_SLOT: f64 = 1.0; // slowest gap between snapshot groups while due watch/DTC reads keep the bus busy
 pub const ABSENT_AFTER: u32 = 4;
 pub const WAKE_EVERY: f64 = 5.0;
 pub const SNAPSHOT_USAGES: [&str; 3] = ["DataList", "FreezeData", "OBD Status"];
@@ -69,6 +71,7 @@ pub struct Monitor {
     dtc_due: HashMap<(u32, String), f64>,
     pub snap_queue: Vec<(EcuInfo, i64)>,
     snap_due: f64,
+    snap_next: f64, // earliest forced snapshot slot while a watch/DTC task is due now
     fails: u32,
     failed_at: Option<u32>,
     pub asleep: bool,
@@ -82,7 +85,7 @@ impl Monitor {
     pub fn new(live: Arc<LiveData>) -> Monitor {
         let mut m = Monitor {
             live, ecus: vec![], last: HashMap::new(), tried: HashSet::new(), unsupported: HashSet::new(), addresses: vec![], dtc_due: HashMap::new(),
-            snap_queue: vec![], snap_due: 0.0, fails: 0, failed_at: None, asleep: false, wake_due: 0.0, dtc_every: DTC_EVERY, wake_every: WAKE_EVERY,
+            snap_queue: vec![], snap_due: 0.0, snap_next: 0.0, fails: 0, failed_at: None, asleep: false, wake_due: 0.0, dtc_every: DTC_EVERY, wake_every: WAKE_EVERY,
         };
         m.reset(&[], 0.0);
         m
@@ -100,6 +103,7 @@ impl Monitor {
         self.dtc_due = self.ecus.iter().map(|e| (key(e), now)).collect();
         self.snap_queue = vec![];
         self.snap_due = now;
+        self.snap_next = now;
         self.fails = 0;
         self.failed_at = None;
         self.asleep = false;
@@ -184,10 +188,12 @@ impl Monitor {
             }
             self.snap_queue = queue.into_iter().map(|(_, v)| v).collect();
             self.snap_due = now + SNAPSHOT_EVERY;
+            self.snap_next = now + SNAPSHOT_SLOT;
         }
         if let Some((e, did)) = self.snap_queue.first() {
-            if best.0.is_none_or(|b| b > now) {
-                // idle time goes to the snapshot, one group per slot; anything due now still goes first
+            if best.0.is_none_or(|b| b > now) || now >= self.snap_next {
+                // idle time goes to the snapshot, one group per slot; anything due now still goes first, except that a
+                // watch list that is always overdue (slow adapter) yields one slot every SNAPSHOT_SLOT for snapshots
                 return (Some(now), Some(Task::Snapshot(e.clone(), *did)));
             }
         }
@@ -211,6 +217,7 @@ impl Monitor {
                 if let Some(p) = self.snap_queue.iter().position(|(x, y)| x == e && y == d) {
                     self.snap_queue.remove(p);
                 }
+                self.snap_next = now + SNAPSHOT_SLOT;
             }
             Task::Wake => self.wake_due = now + self.wake_every,
             _ => {}

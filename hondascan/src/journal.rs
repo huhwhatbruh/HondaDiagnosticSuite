@@ -238,7 +238,7 @@ pub fn render_summary(s: &Value) -> String {
         p(String::new());
         p("## Drive".into());
         p(format!("- distance {} km (speed integral); odometer change {}; data gaps {}", py(get(tr, "distance_km")), kv(get(tr, "odometer_km"), " km"), py(get(tr, "gaps"))));
-        let run = if !get(tr, "engine_run_s").is_null() { format!("; engine running since its start (PCM): {} s", py(get(tr, "engine_run_s"))) } else { String::new() };
+        let run = if !get(tr, "engine_run_s").is_null() { format!("; PCM Eng Run Time (ERUNTM): {} s", py(get(tr, "engine_run_s"))) } else { String::new() };
         p(format!("- time (recorded): {}{run}", kv(get(tr, "times_s"), " s")));
         let economy = if truthy(eco) {
             format!("{} mpg (US), {} L/100 km from the {}", py(get(eco, "mpg_us")), py(get(eco, "l_per_100km")), py(get(f, "economy_source")))

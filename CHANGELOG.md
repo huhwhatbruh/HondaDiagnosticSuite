@@ -41,6 +41,13 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   run on a car.
 
 ### Fixed
+- **Slow adapters now complete the periodic full data snapshot.** When the regular live-data watch list was always
+  overdue (a 2015 Fit on an XHorse M-VCI answered about 6 requests/s while the watch list asked for ~11 reads/s),
+  the monitor's idle-slot path never ran, so a 38-minute session took no full snapshot and read only 22 of 94
+  signal-bearing data-list groups. One snapshot group now runs at least once a second while watch or trouble-code
+  reads are due; fast adapters keep the idle-slot behavior.
+- **The drive summary no longer calls ERUNTM engine-spinning time.** It is labeled `PCM Eng Run Time (ERUNTM)`,
+  because on the 2015 Fit it kept counting through a 119-second idle-stop engine-off interval.
 - **Interrupted or failed immobilizer writes hand the unit back.** After a learning mode was sent, any failure now sends
   HDS's Cancellation (`0x35`) before the row-17 stop, and replies are accepted only from the immobilizer module (`0xD8`).
   `hondascan immobi recover --port PORT|j2534:LIB|sim --yes` checks the pending record's VIN through the PCM, sends
