@@ -220,6 +220,22 @@ pub const PAT_12_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x12, symbol: "NM", description: "MAINSHAFT SPEED", parts: &[(18, 0xFF), (19, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
 ];
 
+/// PPID 0x24 layout from HDS PAT `tblPids` rows 37452..37475 (linked to EAT-P022/EAT-P023, not EAT-P018): the nine
+/// signal-linked fields (C.P.C. solenoid currents, VSP, SHA/SHB). The table also has overlapping or unlinked rows
+/// (`IACTDR`, `IACTCPC`, `IACTDN`, `SHO/P`, `VEL(H)/(L)`, `VLVEL`, `VLVABS`, `PDN(H)/(L)`) with no `tblSignal` links, so
+/// they are omitted; decoded unverified.
+pub const PAT_24_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x24, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x24, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x24, symbol: "ICMDB", description: "A/T C.P.C. SOL VLV. B COMMAND", parts: &[(2, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x24, symbol: "IACTB", description: "A/T C.P.C. SOL VLV. B ACTUAL", parts: &[(3, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x24, symbol: "ICMDC", description: "A/T C.P.C. SOL VLV. C COMMAND", parts: &[(4, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x24, symbol: "IACTC", description: "A/T C.P.C. SOL VLV. C ACTUAL", parts: &[(5, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x24, symbol: "VSP", description: "VEHICLE SPEED", parts: &[(6, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x24, symbol: "SHA", description: "A/T SHIFT SOL VLV. A", parts: &[(7, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x24, symbol: "SHB", description: "A/T SHIFT SOL VLV. B", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+];
+
 /// PPID 0x60 layout from HDS PAT `tblPids` rows 37489..37507 (same shape as the EAT-P022/EAT-P023-linked 0x10
 /// table, but its own signal rows link to no ECU and it is not linked to EAT-P018).
 /// Carries the transmission-speed candidates VNC (output/countershaft, km/h) and VNM (input/mainshaft, km/h), shift
@@ -1019,6 +1035,11 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             PatConfidence::Unverified,
             "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE) is linked to no EAT-P018 ECU. HC24 (2026-12-18, parked, ignition on, engine off) probed both and got valid empty replies (05 05 71 25 60 / 05 05 71 75 10); decoded fields are unverified.",
             PAT_25_SIGNALS,
+        ),
+        0x24 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x24 layout (rows 37452..37475, linked to EAT-P022/EAT-P023, not EAT-P018) has nine signal-linked fields: C.P.C. solenoid currents, VSP (km/h) at offset 6 and SHA/SHB at offset 7 bits 0x01/0x02. Other rows overlap or link no signal (IACTDR/IACTCPC/IACTDN/SHO-P/VEL/VLVABS/PDN) and are omitted. Not probed on EAT-P018 yet; decoded fields are unverified.",
+            PAT_24_SIGNALS,
         ),
         0x20 => (
             PatConfidence::Unverified,
