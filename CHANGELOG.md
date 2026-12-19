@@ -25,10 +25,9 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   and 214 B5 replies corroborating `ACC_B` (byte 5 bit 0x02, "A/C Clutch": 0/106 with A/C off, 50/106 with A/C on).
   HC35 (KOEO Park) added a raw `0x12` payload decoding ECT 68 degC with zero RPM words; 24 NEB/NEW samples across
   HC28-HC35 satisfy NEB <= NEW < NEB + 50 RPM; `0x20` returned a valid empty reply at KOEO (warm-idle repeat pending);
-  the `0x21` thermal curve now includes 29/30/31 degC and HC35's 44 degC / 1.902 V. An unverified `0x20` layout (same
-  shape as `0x70`, linked to EAT-P022/P023, with VSP and LCA) is ready for the next probe, along with unverified `0x24`
-  (nine signal-linked fields; overlapping/unlinked rows omitted) and the `0xB0`/`0xC0` switch/indicator pages (47/31
-  fields). Candidate unlinked layouts
+  the `0x21` thermal curve now includes 29/30/31 degC and HC35's 44 degC / 1.902 V. Unverified `0x20` (same shape as
+  `0x70`, linked to EAT-P022/P023, with VSP and LCA), `0x24` (nine signal-linked fields; overlapping/unlinked rows
+  omitted), and the `0xB0`/`0xC0` switch/indicator pages (47/31 fields) are also decoded. Candidate unlinked layouts
   0x70/0x74/0xFE/0xFF (0x70 includes the LCA torque-converter clutch solenoid; 0xFF has the DRVNC/DRVNM shaft-speed and
   DRLC/DRSH freeze-data-style fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are
   also decoded unverified; HC30/HC31.1 probed all four and got valid empty replies. The 0xFE/0xFF rows define the 42
@@ -48,6 +47,13 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   reads are due; fast adapters keep the idle-slot behavior.
 - **The drive summary no longer calls ERUNTM engine-spinning time.** It is labeled `PCM Eng Run Time (ERUNTM)`,
   because on the 2015 Fit it kept counting through a 119-second idle-stop engine-off interval.
+- **Car-off read timeouts are explained in the session summary.** When a session ends with `car off` and trailing
+  unanswered reads are removed from `unanswered`, `summary.json` now records `car_off_timeouts` (omitted when zero)
+  and `summary.md` appends `(N at car off)` to the failed-read count, keeping `reads.failed` as the total.
+- **JDM chassis numbers in `F190` are recorded as separate read-only metadata.** When no 17-character ISO 3779 VIN
+  is returned, a valid length-prefixed, zero-padded JDM chassis number (such as `GK3-1234567`) is saved as `chassis`
+  in `summary.json` and shown in the `summary.md` header while `vin` stays `UNKNOWN`. The strict 17-character VIN
+  guard used by write, hand-back, and immobilizer gates is unchanged.
 - **Interrupted or failed immobilizer writes hand the unit back.** After a learning mode was sent, any failure now sends
   HDS's Cancellation (`0x35`) before the row-17 stop, and replies are accepted only from the immobilizer module (`0xD8`).
   `hondascan immobi recover --port PORT|j2534:LIB|sim --yes` checks the pending record's VIN through the PCM, sends

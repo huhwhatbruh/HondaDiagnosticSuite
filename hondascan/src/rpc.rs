@@ -9,7 +9,7 @@
 //! confirm: true, sim_only?}, the K-line ones (klineservice.rs, read only, no clear: kline_systems, kline_scan, kline_dtcs {address, system},
 //! kline_live {address, system}, kline_ecu_id {address, system?, destination?}, obd_scan, obd_live {pids?}; `hello` and `connect` say
 //! `"kline": "iso14230" | "iso9141" | null`), catalog {system}, live {address, system, dids?}, read {address, did}, ecu_info {address, system}, status,
-//! snapshot (status plus the latest value of every signal read; memory only, for the phone gateway, phone.rs), vehicles, vehicle {vin}, session {id}, maintenance {vin}, baseline_freeze {vin, label?}, marker_add {vin, kind, note,
+//! snapshot (status plus the latest value of every signal read; memory only, for the phone gateway, phone.rs), vehicles, vehicle {vin}, session {id}, maintenance {vin}, condition {vin}, baseline_freeze {vin, label?}, marker_add {vin, kind, note,
 //! mileage_km?}, marker_remove {id}, self_check, health_report {vin?, save?}, export {out?}, audit {vin?, limit?},
 //! share_status, share_set {enabled}, share_preview (the opt-in car report, share.rs),
 //! memory_read, memory_probe, ram_watch,
@@ -413,8 +413,9 @@ impl Session {
             "health_report" => {
                 let vin = a.maybe_string("vin")?;
                 let save = match a.get("save") {
-                    None => true,
-                    Some(v) => v.as_bool().unwrap_or(false),
+                    None | Some(Value::Null) => true,
+                    Some(Value::Bool(b)) => *b,
+                    Some(o) => return Err(type_error(format!("save must be a boolean, not {}", crate::actservice::py_repr(o)))),
                 };
                 a.done()?;
                 s.health_report(vin.as_deref().filter(|v| !v.trim().is_empty()), save)?
@@ -429,7 +430,10 @@ impl Session {
                 s.share_status()?
             }
             "share_set" => {
-                let enabled = a.flag("enabled");
+                let enabled = match a.required("enabled")? {
+                    Value::Bool(b) => *b,
+                    o => return Err(type_error(format!("enabled must be a boolean, not {}", crate::actservice::py_repr(o)))),
+                };
                 a.done()?;
                 s.share_set(enabled)?
             }
@@ -441,7 +445,13 @@ impl Session {
                 let vin = a.maybe_string("vin")?;
                 let limit = match a.get("limit") {
                     None | Some(Value::Null) => 200,
-                    Some(n) => num(n)? as usize,
+                    Some(n) => {
+                        let v = num(n)?;
+                        if v < 0 {
+                            return Err(ServiceError::value("limit must not be negative"));
+                        }
+                        v as usize
+                    }
                 };
                 a.done()?;
                 let root = s.root()?;

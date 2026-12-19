@@ -19,7 +19,7 @@ Column {
     }
 
     // live reads run only while this screen is the one showing
-    readonly property bool active: visible && key !== "" && key !== "overview" && key !== "history"
+    readonly property bool active: visible && key !== "" && key !== "overview" && key !== "history" && key !== "perf"
     onActiveChanged: active ? AppModel.watchSystem(key) : AppModel.unwatchSystem()
     onKeyChanged: if (active) {
         AppModel.watchSystem(key)
@@ -98,7 +98,7 @@ Column {
                     Text {
                         visible: !!(root.d && root.d.dtcs && root.d.dtcs.length === 0)
                         x: Theme.inset; topPadding: 12; bottomPadding: 12
-                        text: "No stored or pending codes."
+                        text: "No trouble codes."
                         color: Theme.mutedFg
                         font { family: Theme.sans; pixelSize: Theme.t12 }
                     }
@@ -126,9 +126,10 @@ Column {
                                 model: list.modelData.items
                                 Row {
                                     required property var modelData
+                                    width: parent.width
                                     spacing: 12
-                                    Text { text: modelData.code; color: list.modelData.passed ? Theme.ok : Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
-                                    Text { text: modelData.text; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                                    Text { id: stCode; text: modelData.code; color: list.modelData.passed ? Theme.ok : Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
+                                    Text { width: Math.max(0, parent.width - stCode.implicitWidth - 12); wrapMode: Text.WordWrap; text: modelData.text; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
                                 }
                             }
                         }

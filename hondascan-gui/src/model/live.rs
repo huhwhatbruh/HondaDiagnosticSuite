@@ -35,6 +35,7 @@ impl qobject::AppModel {
         self.as_mut().rust_mut().watching = Some(key);
         self.as_mut().publish_ops();
         if self.rust().catalogs.contains_key(&e.system) { return self.begin_watch(&e); }
+        self.as_mut().rust_mut().catalog_errors.remove(&e.system);
         let sys = e.system.clone();
         self.rpc("catalog", json!({ "system": sys }), move |m, r| m.on_catalog(e, r));
     }
@@ -97,16 +98,21 @@ impl qobject::AppModel {
     }
 
     pub(super) fn on_glance_live(mut self: Pin<&mut Self>, idx: usize, r: Reply) {
+        if *self.link() != 2 { return; }
         if let Some(Some(g)) = self.as_mut().rust_mut().glance_polls.get_mut(idx) { g.live.answered(r, GLANCE_EVERY); }
         self.publish_glances();
     }
 
-    pub(super) fn on_system_live(mut self: Pin<&mut Self>, r: Reply) {
-        if let Some(v) = &mut self.as_mut().rust_mut().sysview { v.live.answered(r, SYSTEM_EVERY); }
+    pub(super) fn on_system_live(mut self: Pin<&mut Self>, key: String, r: Reply) {
+        if *self.link() != 2 { return; }
+        if let Some(v) = &mut self.as_mut().rust_mut().sysview {
+            if v.ecu.key() != key { return; }
+            v.live.answered(r, SYSTEM_EVERY);
+        }
         self.publish_system();
     }
 
-    /// Run a change on the open system view, remember its pins when they changed, and show the result.
+    /// Run a change on the open system view and show the result.
     pub(super) fn with_view<R>(mut self: Pin<&mut Self>, f: impl FnOnce(&mut SysView) -> R) -> Option<R> {
         let out = self.as_mut().rust_mut().sysview.as_mut().map(f);
         self.publish_system();

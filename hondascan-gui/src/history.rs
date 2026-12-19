@@ -315,15 +315,13 @@ impl History {
             "rows": records.iter().map(|r| { let row = audit_row(r);
                 json!({ "time": row[0].0, "system": row[1].0, "function": row[2].0, "outcome": row[3].0, "tone": row[3].1 }) }).collect::<Vec<_>>()
         }));
-        let report = self.report.as_ref().map(|r| json!({
-            // the egui named the verdict through ui/health.rs `verdict_label`, which is not ported here: the raw
-            // backend verdict string goes out and the QML screen names it
+        let report = self.report.as_ref().filter(|r| r.vin().is_none() || r.vin() == self.vin.as_deref()).map(|r| json!({
+            // raw verdict string alongside the human-readable label from baseline::verdict_label
             "title": "Health report", "subtitle": "the last one written",
             "verdict": r.verdict, "verdict_text": crate::baseline::verdict_label(&r.verdict), "summary": r.summary, "path": r.path }));
         let backup = json!({
             "title": "Backup and export", "subtitle": "both files are written together",
             "note": "The backup is a complete archive of this machine’s data (a database snapshot, vehicles, audit, reports and the app’s settings) with a manifest and checksums. The JSON export is the same records in readable form. Restore by unpacking the archive with the app closed.",
-            "buttons": ["Back up data", "Export JSON"],
             "paths": self.export.as_ref().map_or(Vec::new(), |e| [("Backup", &e.backup_path), ("JSON", &e.json_path)].iter()
                 .filter(|(_, p)| !p.is_empty()).map(|(l, p)| json!({ "label": l, "path": p })).collect::<Vec<_>>()),
             "stats": self.export.as_ref().map(|e| format!("{} session{} · {} vehicle{} · {} bytes", e.sessions,
@@ -554,6 +552,7 @@ mod tests {
         assert_eq!(b["rows"][1]["tone"].as_i64(), Some(2), "newest first, and a changed snapshot reads modified at a fault tone");
         assert_eq!(j["audit"]["count"], "1 record");
         assert_eq!(j["report"]["verdict"], "attention", "the raw verdict string: the naming lives on the screen");
+        assert_eq!(j["report"]["verdict_text"], crate::baseline::verdict_label("attention"));
         assert_eq!(j["report"]["title"], "Health report");
         let p = j["backup"]["paths"].as_array().unwrap();
         assert_eq!((p[0]["label"].as_str(), p[0]["path"].as_str()), (Some("Backup"), Some("backups/a.tar.gz")));
@@ -574,5 +573,20 @@ mod tests {
         assert_eq!(e["baselines"]["empty"], "No reference snapshot yet. Save one on a good day to compare later changes against it.");
         assert_eq!(e["audit"]["count"], "0 records");
         assert_eq!(e["audit"]["empty"], "No writes recorded for this car. Every write the backend runs is logged here; an actuator test is recorded when it is handed back.");
+    }
+
+    #[test]
+    fn last_report_is_filtered_by_selected_vin() {
+        let mut h = history(&["VIN1", "VIN2"], &json!({ "sessions": [], "codes": [], "trends": {} }));
+        h.report = Some(crate::api::parse(json!({
+            "verdict": "healthy", "summary": "all good", "path": "reports/r.html", "report": { "vin": "VIN1" }
+        })).unwrap());
+        assert_eq!(h.history_json()["report"]["verdict"], "healthy");
+        h.select("VIN2");
+        assert!(h.history_json()["report"].is_null(), "a report for another VIN is not shown");
+        h.report = Some(crate::api::parse(json!({
+            "verdict": "attention", "summary": "check", "path": "reports/r2.html"
+        })).unwrap());
+        assert_eq!(h.history_json()["report"]["verdict"], "attention", "a report with no VIN still shows");
     }
 }

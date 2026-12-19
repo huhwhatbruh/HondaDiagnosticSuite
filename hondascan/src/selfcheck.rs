@@ -163,8 +163,9 @@ fn executable(path: &Path) -> bool {
     }
 }
 
-/// A write or actuator test the last process left in flight (`audit/pending.json`). A warn either way: nothing is
-/// checked on the car here, and the next connection hands it back (service::connect).
+/// A write, actuator test, or immobilizer operation the last process left in flight (`audit/pending.json`). A warn either
+/// way: nothing is checked on the car here. Writes and actuator tests are handed back by the next connection
+/// (service::connect); immobilizer records require `hondascan immobi recover`.
 fn pending(root: &Path) -> (&'static str, String) {
     let Some(p) = crate::audit::read_pending(root) else {
         return ("ok", "no write or actuator was left in flight".into());
@@ -173,6 +174,12 @@ fn pending(root: &Path) -> (&'static str, String) {
         return ("warn", format!("the pending record could not be read: {error}"));
     }
     let kind = p["kind"].as_str().unwrap_or("operation");
+    if kind == "immobi" {
+        let name = p["name"].as_str().or(p["key"].as_str()).unwrap_or("?");
+        let vin = p["vin"].as_str().unwrap_or("");
+        let on = if vin.is_empty() { String::new() } else { format!(" on {vin}") };
+        return ("warn", format!("an immobilizer operation '{name}'{on} was left in flight; run `hondascan immobi recover --port ... --yes` to hand it back"));
+    }
     let what = match kind {
         "write" => format!("write '{}' (key {})", p["name"].as_str().unwrap_or("?"), p["key"].as_str().unwrap_or("?")),
         "actuator" => format!("actuator test '{}'", p["test"].as_str().or(p["name"].as_str()).unwrap_or("?")),
@@ -219,6 +226,18 @@ mod tests {
         let (status, detail) = pending(&dir);
         assert_eq!(status, "warn");
         assert!(detail.contains("write") && detail.contains("E-VTC learn") && detail.contains("evtc_learn") && detail.contains("hands it back"), "{detail}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_immobi_pending_record_directs_to_immobi_recover() {
+        let dir = std::env::temp_dir().join(format!("hs-rs-{}-selfcheck-immobi", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::audit::write_pending(&dir, &json!({"schema": 1, "kind": "immobi", "vin": "V", "name": "Add key", "key": "immobi_add_key"})).unwrap();
+        let (status, detail) = pending(&dir);
+        assert_eq!(status, "warn");
+        assert!(detail.contains("Add key") && detail.contains("hondascan immobi recover --port ... --yes") && !detail.contains("next connection"), "{detail}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

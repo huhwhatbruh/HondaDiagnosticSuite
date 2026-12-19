@@ -99,10 +99,10 @@ Column {
                     Rectangle {
                         required property var modelData
                         width: parent.width; height: 34; color: "transparent"
-                        Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: modelData.when; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
-                        Text { x: 190; anchors.verticalCenter: parent.verticalCenter; text: modelData.kind; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
-                        Text { x: 280; width: parent.width - 530; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.note; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
-                        Text { anchors { right: rm.left; rightMargin: 16; verticalCenter: parent.verticalCenter } text: modelData.miles; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                        Text { id: mWhen; x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: modelData.when; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                        Text { id: mKind; anchors { left: mWhen.right; leftMargin: 16; verticalCenter: parent.verticalCenter } text: modelData.kind; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                        Text { anchors { left: mKind.right; leftMargin: 16; right: mMiles.left; rightMargin: 16; verticalCenter: parent.verticalCenter } elide: Text.ElideRight; text: modelData.note; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                        Text { id: mMiles; anchors { right: rm.left; rightMargin: 16; verticalCenter: parent.verticalCenter } text: modelData.miles; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                         Button { id: rm; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "Remove"; onClicked: AppModel.removeMarker(modelData.id) }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                     }
@@ -145,11 +145,14 @@ Column {
         Panel {
             visible: !!h.report
             width: parent.width; title: h.report ? h.report.title : ""; note: h.report ? h.report.subtitle : ""
-            Row {
-                x: Theme.inset; topPadding: 10; bottomPadding: 10; spacing: 10
-                Text { text: h.report ? h.report.verdict_text : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
-                Text { text: h.report ? h.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
-                Button { visible: !!(h.report && h.report.path); text: "Open"; onClicked: AppModel.openPath(h.report.path) }
+            Column {
+                x: Theme.inset; width: parent.width - 2 * Theme.inset; topPadding: 10; bottomPadding: 10; spacing: 6
+                Row {
+                    spacing: 10
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: h.report ? h.report.verdict_text : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
+                    Button { visible: !!(h.report && h.report.path); text: "Open"; onClicked: AppModel.openPath(h.report.path) }
+                }
+                Text { visible: !!(h.report && h.report.summary); width: parent.width; wrapMode: Text.WordWrap; text: h.report ? h.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             }
         }
 

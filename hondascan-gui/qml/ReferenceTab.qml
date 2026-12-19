@@ -24,20 +24,21 @@ Rectangle {
         id: col
         x: Theme.inset; y: 12; width: parent.width - 2 * Theme.inset; spacing: 8
         Text { visible: !!root.ref.loading; text: "Loading…"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
+        Text { visible: !root.ref.loading && !!root.ref.error; width: parent.width; wrapMode: Text.WordWrap; text: root.ref.error ? root.ref.error : ""; color: Theme.fault; font { family: Theme.sans; pixelSize: Theme.t14 } }
         Row {
-            visible: !root.ref.loading
+            visible: !root.ref.loading && !root.ref.error
             spacing: 12
             Field { id: search; width: 300; placeholderText: root.ref.hint ? root.ref.hint : ""; onTextEdited: root.refresh() }
             Text { anchors.verticalCenter: parent.verticalCenter; text: root.ref.counts ? root.ref.counts : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         }
-        Text { visible: !root.ref.loading; width: parent.width; wrapMode: Text.WordWrap; text: root.ref.note ? root.ref.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+        Text { visible: !root.ref.loading && !root.ref.error; width: parent.width; wrapMode: Text.WordWrap; text: root.ref.note ? root.ref.note : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         Row {
-            visible: !root.ref.loading
+            visible: !root.ref.loading && !root.ref.error
             spacing: 8
             Repeater { model: root.ref.headers ? root.ref.headers : []; Text { required property int index; required property string modelData; width: root.widths[index]; text: modelData; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } } }
         }
         ListView {
-            visible: !root.ref.loading
+            visible: !root.ref.loading && !root.ref.error
             width: parent.width; height: Math.min(560, contentHeight); clip: true
             model: root.ref.rows ? root.ref.rows : []
             boundsBehavior: Flickable.StopAtBounds

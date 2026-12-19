@@ -152,7 +152,7 @@ Item {
         x: root.cx - width / 2; y: root.rowY - 1
         // the opening between the two endpoints' inner edges, kept symmetric about the centre
         readonly property real wideEnd: Math.max(ends.itemAt(0) ? ends.itemAt(0).implicitWidth : 20, ends.itemAt(1) ? ends.itemAt(1).implicitWidth : 20)
-        width: root.rad * 1.732 - wideEnd - 14
+        width: Math.max(0, root.rad * 1.732 - wideEnd - 14)
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         text: root.label

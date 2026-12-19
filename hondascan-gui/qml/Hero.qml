@@ -21,7 +21,8 @@ Rectangle {
         return all
     }
     readonly property int confirmed: codes.filter(c => c.kind === "confirmed").length
-    readonly property bool reading: AppModel.scanning || ecus.some(e => (codeState[e.key] || {}).loading === true)
+    readonly property bool readingCodes: ecus.some(e => (codeState[e.key] || {}).loading === true)
+    readonly property bool reading: AppModel.scanning || readingCodes
     readonly property int unread: { const h = JSON.parse(AppModel.health); return h.unread ? h.unread.length : 0 }
     readonly property bool running: engine.NE !== undefined && engine.NE.v !== null && engine.NE.v > 400
 
@@ -32,10 +33,11 @@ Rectangle {
             const more = alerts.length > 1 ? " (" + (alerts.length - 1) + " more warning" + (alerts.length > 2 ? "s" : "") + " in the bar above.)" : ""
             return [alerts[0].title + ".", alerts[0].text + more]
         }
-        if (reading) return ["Reading your car…", "Asking every system for its codes."]
+        if (AppModel.scanning) return ["Scanning your car…", "Looking for control units."]
+        if (readingCodes) return ["Reading trouble codes…", "Reading codes from the selected systems."]
         if (codes.length > 0) return [codes.length + " trouble code" + (codes.length > 1 ? "s" : "") + " to look at.", "Open one on the right for what Honda says can cause it."]
-        if (unread > 0) return [unread + " system" + (unread > 1 ? "s" : "") + " did not give " + (unread > 1 ? "their" : "its") + " codes.",
-                                "It is not known whether " + (unread > 1 ? "they hold" : "it holds") + " codes: open a system to read again."]
+        if (unread > 0) return ["Codes not read yet in " + unread + " system" + (unread > 1 ? "s" : "") + ".",
+                                "Choose systems under Read codes on the right, or open a system to read its codes."]
         if (running) return ["Nothing flagged right now.", "No active warnings or trouble codes — the bar above stays empty while all is well."]
         return ["Ignition on, engine off.", "Start it and these numbers come alive."]
     }

@@ -16,12 +16,16 @@ pub fn drive_json(status: Option<&Status>) -> Value {
     let dash = || "—".to_string();
     let stat = |label: &str, text: String, unit: &str, hint: &str| json!({ "label": label, "text": text, "unit": unit, "hint": hint });
     let unit_if = |known: bool, unit: &'static str| if known { unit } else { "" };
+    let (engine_label, engine_s, engine_hint) = match t.engine_run_s {
+        Some(s) => ("PCM Eng Run Time", s, "ERUNTM counter (keeps counting during idle-stop)"),
+        None => ("Engine time", t.times_s.engine, "time with engine running (RPM > 0)"),
+    };
     json!({
         "note": format!("Recording {} · saved per VIN", clock(t.duration_s)),
         "message": "",
         "stats": [
             stat("Distance", fmt(t.distance_km * MI), "mi", "integral of vehicle speed over time"),
-            stat("Engine time", clock(t.engine_run_s.unwrap_or(t.times_s.engine)), "", "since engine start (PCM)"),
+            stat(engine_label, clock(engine_s), "", engine_hint),
             stat("Fuel used", fuel.map_or_else(dash, |l| format!("{:.2}", l / GAL)), unit_if(fuel.is_some(), "gal"),
                  "the engine's own fuel counter, else estimated from airflow"),
             stat("Economy", t.fuel.economy.as_ref().map_or_else(dash, |e| format!("{:.1}", e.mpg_us)), unit_if(t.fuel.economy.is_some(), "mpg"),
@@ -69,5 +73,20 @@ mod tests {
         let asleep = Status { asleep: true, ..Default::default() };
         assert_eq!(drive_json(Some(&asleep))["message"], "The car is off. The last drive is saved in History.");
         assert!(drive_json(Some(&asleep))["stats"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn engine_time_labels_eruntm_separately_from_rpm_running_time() {
+        let pcm = driving(Trip { duration_s: 10.0, engine_run_s: Some(125.0), times_s: Times { engine: 60.0, idle: 0.0 }, ..Default::default() });
+        let j = drive_json(Some(&pcm));
+        assert_eq!(j["stats"][1]["label"], "PCM Eng Run Time");
+        assert_eq!(j["stats"][1]["text"], "2:05");
+        assert!(j["stats"][1]["hint"].as_str().unwrap().contains("idle-stop"));
+
+        let fallback = driving(Trip { duration_s: 10.0, engine_run_s: None, times_s: Times { engine: 60.0, idle: 0.0 }, ..Default::default() });
+        let j = drive_json(Some(&fallback));
+        assert_eq!(j["stats"][1]["label"], "Engine time");
+        assert_eq!(j["stats"][1]["text"], "1:00");
+        assert_eq!(j["stats"][1]["hint"], "time with engine running (RPM > 0)");
     }
 }

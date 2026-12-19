@@ -160,7 +160,8 @@ pub fn dtc_line(d: &Value) -> String {
 pub fn render_summary(s: &Value) -> String {
     let mut l: Vec<String> = vec![];
     let mut p = |x: String| l.push(x);
-    p(format!("# Session {} · {}", py(get(s, "id")), py(get(s, "vin"))));
+    let chassis = get(s, "chassis").as_str().filter(|c| !c.is_empty()).map_or(String::new(), |c| format!(" (chassis {c})"));
+    p(format!("# Session {} · {}{chassis}", py(get(s, "id")), py(get(s, "vin"))));
     p(String::new());
     let dur = s.get("duration_s").map_or(0.0, num);
     p(format!(
@@ -170,7 +171,8 @@ pub fn render_summary(s: &Value) -> String {
         py(get(s, "adapter")),
         if truthy(get(s, "end_reason")) { py(get(s, "end_reason")) } else { "still running".into() }
     ));
-    p(format!("- {} systems; scan {} s; {} reads, {} failed", arr(get(s, "ecus")).len(), py(get(s, "scan_s")), py(get(get(s, "reads"), "ok")), py(get(get(s, "reads"), "failed"))));
+    let car_off = get(s, "car_off_timeouts").as_u64().filter(|&n| n > 0).map_or(String::new(), |n| format!(" ({n} at car off)"));
+    p(format!("- {} systems; scan {} s; {} reads, {} failed{car_off}", arr(get(s, "ecus")).len(), py(get(s, "scan_s")), py(get(get(s, "reads"), "ok")), py(get(get(s, "reads"), "failed"))));
     if let Some(w) = s.get("wakeup").and_then(Value::as_array) {
         let who: Vec<String> = w.iter().map(|a| format!("{:02X}", a.as_u64().unwrap_or(0))).collect();
         p(format!("- all-ECU wakeup (3E 00 on 18DBEFF1) answered by: {}", if who.is_empty() { "nobody".to_string() } else { who.join(" ") }));

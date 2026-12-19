@@ -17,10 +17,10 @@ fn sent(r: &Recovery) -> String { if r.actions.is_empty() { String::new() } else
 fn why_not(r: &Recovery) -> String { r.error.clone().unwrap_or_else(|| "no requests were sent, and the backend did not say why".into()) }
 
 /// The backend exited: the adapter to ask a fresh backend to `recover` on, or None when nothing was in flight (or no adapter is known).
-/// The adapter saved in the settings wins over the one in use, as the egui app did.
+/// The adapter in use wins over the one saved in the settings, so recovery targets the adapter that was actually connected.
 pub fn recover_adapter(writing: bool, actuating: bool, saved: Option<&str>, current: &str) -> Option<String> {
     if !writing && !actuating { return None; }
-    let spec = saved.filter(|s| !s.is_empty()).unwrap_or(current);
+    let spec = if !current.is_empty() { current } else { saved.unwrap_or("") };
     (!spec.is_empty()).then(|| spec.to_string())
 }
 
@@ -46,10 +46,18 @@ pub fn on_connect(r: &Recovery) -> Option<Notice> {
 
 /// At start-up: an operation the last run left in flight (the backend hands control back when it connects).
 pub fn interrupted(p: &Pending) -> Notice {
-    let what = if p.kind == "actuator" { "a bi-directional test" } else { "a write" };
+    if let Some(err) = p.error.as_deref().filter(|e| !e.is_empty()) {
+        return notice(Level::Error, "Could not read pending write record",
+            format!("audit/pending.json could not be parsed ({err}). Inspect it before reconnecting."), 30.0);
+    }
+    let (title, what) = if p.kind == "actuator" {
+        ("A bi-directional test was interrupted", "a bi-directional test")
+    } else {
+        ("A write was interrupted", "a write")
+    };
     let which = if p.name.is_empty() { String::new() } else { format!(" ({})", p.name) };
     let car = if p.vin.is_empty() { "the car".to_string() } else { p.vin.clone() };
-    notice(Level::Warn, "A write was interrupted", format!("The app stopped while {what}{which} was in flight on {car}. The backend hands control back when it connects."), 20.0)
+    notice(Level::Warn, title, format!("The app stopped while {what}{which} was in flight on {car}. The backend hands control back when it connects."), 20.0)
 }
 
 #[cfg(test)]
@@ -66,9 +74,10 @@ mod tests {
     }
 
     #[test]
-    fn a_write_or_a_test_in_flight_asks_for_a_hand_back_on_the_saved_adapter_else_the_one_in_use() {
-        assert_eq!(recover_adapter(true, false, Some("gd101-j2534:/dev/ttyACM0"), "sim"), Some("gd101-j2534:/dev/ttyACM0".into()), "the saved adapter wins");
-        assert_eq!(recover_adapter(false, true, Some(""), "elm:/dev/ttyUSB0"), Some("elm:/dev/ttyUSB0".into()), "an empty saved one falls back to the one in use");
+    fn a_write_or_a_test_in_flight_asks_for_a_hand_back_on_the_adapter_in_use_else_the_saved_one() {
+        assert_eq!(recover_adapter(true, false, Some("gd101-j2534:/dev/ttyACM0"), "sim"), Some("sim".into()), "the adapter in use wins");
+        assert_eq!(recover_adapter(false, true, Some("elm:/dev/ttyUSB0"), ""), Some("elm:/dev/ttyUSB0".into()), "an empty current adapter falls back to the saved one");
+        assert_eq!(recover_adapter(true, false, Some(""), "elm:/dev/ttyUSB0"), Some("elm:/dev/ttyUSB0".into()), "an empty saved one does not override the one in use");
         assert_eq!(recover_adapter(true, true, None, ""), None, "with no adapter known there is nothing to connect to");
     }
 
@@ -97,8 +106,14 @@ mod tests {
     #[test]
     fn start_up_names_what_the_last_run_left_in_flight() {
         let p = Pending { kind: "actuator".into(), name: "Radiator fan".into(), vin: "1HGCR2F3XFA000000".into(), ..Default::default() };
-        assert!(interrupted(&p).body.starts_with("The app stopped while a bi-directional test (Radiator fan) was in flight on 1HGCR2F3XFA000000."));
+        let n = interrupted(&p);
+        assert_eq!(n.title, "A bi-directional test was interrupted");
+        assert!(n.body.starts_with("The app stopped while a bi-directional test (Radiator fan) was in flight on 1HGCR2F3XFA000000."));
         let w = interrupted(&Pending::default());
+        assert_eq!(w.title, "A write was interrupted");
         assert!(w.body.starts_with("The app stopped while a write was in flight on the car."), "{}", w.body);
+        let bad = interrupted(&Pending { error: Some("expected value at line 1".into()), ..Default::default() });
+        assert_eq!((bad.level, bad.title.as_str()), (Level::Error, "Could not read pending write record"));
+        assert!(bad.body.contains("expected value at line 1"), "{}", bad.body);
     }
 }

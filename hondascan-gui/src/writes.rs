@@ -29,7 +29,8 @@ pub fn result_text(r: &WriteResult) -> String {
         format!("routine status 0x{:02X} -> {}", r.pending.unwrap_or(0), v(r.new_value))
     } else if r.poll_ms > 0 {
         let n = |v: Option<u32>| v.map_or_else(|| "?".to_string(), |x| x.to_string());
-        format!("SLPLMOD {} -> {}", n(r.old_value), n(r.new_value))
+        let label = if r.old_label.is_empty() { "read-back" } else { r.old_label.as_str() };
+        format!("{label} {} -> {}", n(r.old_value), n(r.new_value))
     } else {
         format!("read-back {} -> {}", bit(r.old), bit(r.new))
     };
@@ -119,11 +120,13 @@ mod tests {
 
     #[test]
     fn a_polling_write_names_its_status_code() {
-        let r = WriteResult { old_value: Some(0), new_value: Some(2), poll_ms: 100, ..Default::default() };
+        let r = WriteResult { old_label: "SLPLMOD".into(), old_value: Some(0), new_value: Some(2), poll_ms: 100, ..Default::default() };
         assert_eq!(result_text(&r), "SLPLMOD 0 -> 2");
-        let r = WriteResult { old_value: Some(0), new_value: Some(3), error_value: Some(1), poll_ms: 100,
+        let r = WriteResult { old_label: "CUSTOM".into(), old_value: Some(0), new_value: Some(3), error_value: Some(1), poll_ms: 100,
             errors: vec!["routine reported an error".into()], ..Default::default() };
-        assert_eq!(result_text(&r), "SLPLMOD 0 -> 3; routine reported an error");
+        assert_eq!(result_text(&r), "CUSTOM 0 -> 3; routine reported an error");
+        let r = WriteResult { old_value: Some(0), new_value: Some(1), poll_ms: 100, ..Default::default() };
+        assert_eq!(result_text(&r), "read-back 0 -> 1");
     }
 
     #[test]

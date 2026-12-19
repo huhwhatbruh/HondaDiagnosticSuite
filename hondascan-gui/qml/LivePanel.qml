@@ -157,16 +157,16 @@ Column {
                     Tappable {
                         id: pin
                         anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                        width: 44; height: 24
+                        width: 52; height: 24
                         background: Item {}   // the face below draws the focus ring
-                        text: "Pin " + row.modelData.name
-                        hint: "Show as a gauge"
+                        text: (row.modelData.pinned ? "Unpin " : "Pin ") + row.modelData.name
+                        hint: row.modelData.pinned ? "Hide gauge" : "Show as a gauge"
                         onClicked: AppModel.togglePin(row.modelData.did, row.modelData.i)
                         ControlFace { anchors.fill: parent; hovered: pin.hovered; down: pin.down; focusRing: pin.visualFocus }
                         Text {
                             anchors.centerIn: parent
                             anchors.verticalCenterOffset: pin.down ? 1 : 0
-                            text: "Pin"
+                            text: row.modelData.pinned ? "Unpin" : "Pin"
                             color: Theme.foreground
                             font { family: Theme.sans; pixelSize: Theme.t12 }
                         }

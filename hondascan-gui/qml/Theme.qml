@@ -2,8 +2,7 @@ pragma Singleton
 import QtQuick
 import com.hondascan.app
 
-// The look: an instrument, not a poster. Two polarities from one set of names (the research behind it: positive polarity reads
-// small figures faster, so Day is the workshop default; Night is for a dark garage or the road):
+// The look: an instrument, not a poster. Two polarities from one set of names (Night is the default; Day is for a bright workshop):
 //   Day   "Championship White": a warm paper ground (never #FFFFFF) with charcoal ink and hairline rules.
 //   Night "Crystal Black": a matte olive-charcoal ground (never #000000) with bone ink.
 // Contrast (WCAG 2.2, measured on these values 2026-12-07): words at least 4.5:1 on what they sit on (ink 13-16:1, labels

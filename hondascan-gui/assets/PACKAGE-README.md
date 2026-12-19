@@ -16,7 +16,7 @@ Project page, wiki and issue tracker: https://github.com/huhwhatbruh/HondaDiagno
 | `data/`, `drivers/` | What the program needs. Keep them next to the executables |
 | `60-hondascan.rules` | Linux only: udev rule for USB adapters (below) |
 | `manifest.json`, `VERSION` | The version and the list of files here |
-| `OFL-Noto.txt` | Licence of the app's font (the fonts are inside the app) |
+| `OFL-Noto.txt`, `OFL-Barlow.txt` | Licences of the app's fonts (the fonts are inside the app) |
 
 ## Set-up
 

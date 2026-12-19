@@ -3,7 +3,8 @@
 //!
 //! Nothing leaves the machine unless the person answered Share (the first-launch card, `hondascan share on`): the answer and a
 //! random install id live in `sharing.json` in the data directory. After that a report goes out by itself when a recorded
-//! session has ended or a request returned an error (errlog.rs), and the report differs from the last one sent (at most `MAX_PER_DAY` a day); `bundle` is the text `preview` shows, so what is
+//! session has ended or a request returned an error (errlog.rs), and the report contains an error or car/platform key not yet
+//! recorded in `sent_errors`/`sent_cars` (at most `MAX_PER_DAY` a day); `bundle` is the text `preview` shows, so what is
 //! reviewed is what goes out.
 //!
 //! The report is built from an allow-list, not by scrubbing the history: per car the model part of the VIN (make, descriptor,
@@ -157,11 +158,16 @@ fn simulated(adapter: &str) -> bool {
     crate::preflight::simulated(adapter)
 }
 
+fn is_com_port(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() > 3 && bytes[..3].eq_ignore_ascii_case(b"COM") && bytes[3..].iter().all(u8::is_ascii_digit)
+}
+
 /// The adapter's type from the `-a` spec the session recorded (`gd101-j2534:/dev/ttyACM0` -> `gd101-j2534`): never a device
 /// path, a port name or a DLL path.
 pub fn adapter_kind(spec: &str) -> String {
     match spec.split_once(':') {
-        Some((head, _)) if head.len() > 1 && head.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => head.to_string(),
+        Some((head, _)) if head.len() > 1 && head.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') && !is_com_port(head) => head.to_string(),
         None if !spec.is_empty() && spec.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') && !spec.to_ascii_uppercase().starts_with("COM") => spec.to_string(),
         _ => "other".to_string(),
     }
@@ -317,8 +323,9 @@ fn check_endpoint(url: &str) -> Result<(), ServiceError> {
     Err(ServiceError::value("the sharing endpoint must be https (or http on this machine)"))
 }
 
-/// The report to send now, when one is due: sharing is on, an endpoint exists, a car has a finished real session, the
-/// report differs from the last one sent, and fewer than MAX_PER_DAY went in the last 24 hours. Reads only.
+/// The report to send now, when one is due: sharing is on, an endpoint exists, a bundle can be built (a finished real session
+/// or a recorded error), an error or car/platform key is not yet in `sent_errors`/`sent_cars`, and fewer than MAX_PER_DAY went
+/// in the last 24 hours. Reads only.
 pub fn due(store: &Store, root: &Path) -> Option<String> {
     let st = status(root);
     if st["enabled"] != json!(true) || st["can_send"] != json!(true) {

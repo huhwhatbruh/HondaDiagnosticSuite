@@ -613,6 +613,7 @@ fn main() -> Res<()> {
     }
     std::fs::write(out.join("README.md"), readme)?;
     std::fs::copy(here.join("assets/fonts/OFL-Noto.txt"), out.join("OFL-Noto.txt"))?;
+    std::fs::copy(here.join("assets/fonts/OFL-Barlow.txt"), out.join("OFL-Barlow.txt"))?;
     let rules = krate.join("packaging/60-hondascan.rules");
     if target_os == "linux" && rules.exists() {
         std::fs::copy(rules, out.join("60-hondascan.rules"))?;

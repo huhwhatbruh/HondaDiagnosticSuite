@@ -36,7 +36,10 @@ Column {
             border.width: 1
             // arrives from the right edge on a critically damped spring and fades in (with reduce motion, the fade alone)
             CriticalSpring { id: slide; to: 0; value: Theme.reduceMotion ? 0 : 32; duration: 0.32 }
-            opacity: 1 - slide.value / 40
+            property real fadeIn: Theme.reduceMotion ? 0 : 1
+            opacity: Theme.reduceMotion ? fadeIn : 1 - slide.value / 40
+            Behavior on fadeIn { enabled: Theme.reduceMotion; NumberAnimation { duration: Theme.fade } }
+            Component.onCompleted: if (Theme.reduceMotion) fadeIn = 1
             transform: Translate { x: slide.value }
 
             // the level as a badge at the head of the notice: its colour and its symbol, so it never rests on colour alone

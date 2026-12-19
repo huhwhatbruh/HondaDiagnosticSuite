@@ -67,11 +67,12 @@ Item {
             Button { text: "Add service marker"; enabled: !!root.c.can_marker; hint: root.c.marker_hint ? root.c.marker_hint : ""; onClicked: root.markerRequested() }
             Button { text: "Print health report"; enabled: !!root.c.can_report; hint: root.c.report_hint ? root.c.report_hint : ""; onClicked: AppModel.printReport() }
         }
-        Row {
+        Flow {
             visible: !!root.c.report
+            width: parent.width
             spacing: 10
-            Text { text: root.c.report ? root.c.report.text : ""; color: root.c.report ? root.toneColor(root.c.report.tone) : Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
-            Text { text: root.c.report ? root.c.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+            Text { width: Math.min(implicitWidth, parent.width); wrapMode: Text.WordWrap; text: root.c.report ? root.c.report.text : ""; color: root.c.report ? root.toneColor(root.c.report.tone) : Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+            Text { width: Math.min(implicitWidth, parent.width); wrapMode: Text.WordWrap; text: root.c.report ? root.c.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             Button { visible: !!(root.c.report && root.c.report.path); text: "Open"; onClicked: AppModel.openPath(root.c.report.path) }
         }
     }

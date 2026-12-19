@@ -108,3 +108,46 @@ pub fn explain(symbol: &str, value: Option<f64>) -> Option<String> {
         None => format!("0x{v:04X} · not seen on a known drive"),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn def(symbol: &str, description: &str, unit: &str) -> SignalDef {
+        SignalDef { symbol: symbol.into(), description: description.into(), unit: unit.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn friendly_uses_plain_names_sensor_voltage_suffix_and_fallbacks() {
+        let ect = friendly(&def("ECT", "ENGINE COOLANT TEMP", "degC"));
+        assert_eq!(ect.name, "Coolant temperature");
+        assert!(ect.about.is_some());
+        assert_eq!(ect.raw, "ENGINE COOLANT TEMP · ECT");
+
+        let vb = friendly(&def("VB", "BATTERY VOLTAGE", "V"));
+        assert_eq!(vb.name, "Battery voltage");
+
+        let ect_v = friendly(&def("ECT", "ECT SENSOR", "V"));
+        assert_eq!(ect_v.name, "Coolant temperature (sensor voltage)");
+        assert_eq!(ect_v.about.as_deref(), Some("The raw voltage the computer reads from this sensor."));
+
+        let unknown = friendly(&def("FOO", "UNKNOWN SENSOR VALUE", "kPa"));
+        assert_eq!(unknown.name, "Unknown sensor value");
+        assert!(unknown.about.is_none());
+
+        let blank = friendly(&def("BAR", "", ""));
+        assert_eq!(blank.name, "BAR");
+        assert_eq!(blank.raw, "BAR");
+
+        let dedup = friendly(&def("BAZ", "BAZ", ""));
+        assert_eq!(dedup.raw, "BAZ");
+    }
+
+    #[test]
+    fn explain_decodes_known_and_unknown_shift_maps_only() {
+        assert_eq!(explain("SFTMAPST", Some(0x3000 as f64)).as_deref(), Some("Stopped, idling · 0x3000"));
+        assert_eq!(explain("SFTMAPST", Some(0x9999 as f64)).as_deref(), Some("0x9999 · not seen on a known drive"));
+        assert_eq!(explain("SFTMAPST", None), None);
+        assert_eq!(explain("ECT", Some(90.0)), None);
+    }
+}

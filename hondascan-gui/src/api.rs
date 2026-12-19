@@ -154,6 +154,7 @@ pub struct WriteFn { pub key: String, pub system: String, pub name: String, pub 
 #[serde(default)]
 pub struct WriteResult { pub write: String, pub name: String, pub ok: bool, pub kind: String, pub pending: Option<u32>,
     pub old: Option<bool>, pub new: Option<bool>,
+    pub old_label: String,
     pub old_value: Option<u32>, pub new_value: Option<u32>, pub error_value: Option<u32>, pub poll_ms: u64,
     pub timeout_s: f64, pub errors: Vec<String> }
 
@@ -187,6 +188,7 @@ pub struct Pending {
     pub schema: u32, pub at: f64, pub pid: u32, pub kind: String, pub vin: String, pub vin_address: u32,
     pub address: u32, pub system: String, pub name: String, pub frame_log: Option<String>,
     pub key: Option<String>, pub test: Option<String>,
+    pub error: Option<String>, pub raw: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]

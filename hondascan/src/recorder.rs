@@ -125,6 +125,8 @@ pub struct Recorder {
     scan_s: f64,
     /// Who answered the scan's all-ECU wakeup (None: none was sent); shown in the summary only when set.
     pub wakeup: Option<Vec<u32>>,
+    /// Length-prefixed JDM chassis number from F190 when no 17-char VIN was returned; read-only metadata, shown only when set.
+    pub chassis: Option<String>,
     pub trip: Trip,
     pub maps: Maps,
     pub condition: Condition,
@@ -142,6 +144,7 @@ pub struct Recorder {
     rejected: Vec<(String, String)>,    // "system DID" -> error: the ECU answered with a negative response
     unanswered: Vec<(String, u64)>,     // "system DID" -> reads that got no answer (timeout, transport error)
     silence: BTreeMap<(u32, String), u64>, // (address, key) -> unanswered reads since that ECU last answered
+    car_off_timeouts: u64,              // unanswered reads excused from `unanswered` when the session ended `car off`
     latency: Vec<(String, Stat)>,       // system -> Stat, in ms
     t_flush: Instant,
     t_summary: Instant,
@@ -176,10 +179,10 @@ impl Recorder {
         let prior = store.prior_maps(vin, sid, 30);
         let maps = limits.map_or_else(|| Maps::new(&prior), |(warm, min_cell)| Maps::with_limits(&prior, warm, min_cell));
         let r = Recorder {
-            store, capture, vin: vin.into(), adapter: adapter.into(), ecus, t0, journal, sid, prev_codes, scan_s, wakeup: None,
+            store, capture, vin: vin.into(), adapter: adapter.into(), ecus, t0, journal, sid, prev_codes, scan_s, wakeup: None, chassis: None,
             trip: Trip::new(), maps, condition: Condition::new(), alerts: Alerts::new(), stats: vec![], last_sample: HashMap::new(),
             codes: vec![], selftests: SelfTests::default(), first_read: HashSet::new(), appeared: vec![], gone: vec![], cleared: vec![],
-            reads_ok: 0, reads_failed: 0, rejected: vec![], unanswered: vec![], silence: BTreeMap::new(), latency: vec![],
+            reads_ok: 0, reads_failed: 0, rejected: vec![], unanswered: vec![], silence: BTreeMap::new(), car_off_timeouts: 0, latency: vec![],
             t_flush: Instant::now(), t_summary: Instant::now(), identified: HashSet::new(), woken: HashSet::new(),
         };
         r.journal.event("session_start", json!({"vin": vin, "adapter": adapter, "scan_s": scan_s, "ecus": r.ecus.iter().map(EcuInfo::to_json).collect::<Vec<_>>()}));
@@ -459,6 +462,12 @@ impl Recorder {
         if let Some(w) = &self.wakeup {
             out["wakeup"] = json!(w); // only when sent, so the frozen summaries of earlier sessions stay comparable
         }
+        if let Some(c) = &self.chassis {
+            out["chassis"] = json!(c); // only when read, so existing summaries stay unchanged
+        }
+        if self.car_off_timeouts > 0 {
+            out["car_off_timeouts"] = json!(self.car_off_timeouts);
+        }
         let missing = self.missing_core();
         if !missing.is_empty() {
             out["missing"] = crate::preflight::missing_json(&missing); // likewise: only when a core system is silent
@@ -539,7 +548,9 @@ impl Recorder {
             // the reads that found the car gone are not the car failing to answer
             for ((_, key), n) in std::mem::take(&mut self.silence) {
                 if let Some(p) = self.unanswered.iter().position(|(k, _)| *k == key) {
-                    self.unanswered[p].1 -= n;
+                    let excused = n.min(self.unanswered[p].1);
+                    self.unanswered[p].1 -= excused;
+                    self.car_off_timeouts += excused;
                     if self.unanswered[p].1 == 0 {
                         self.unanswered.remove(p);
                     }

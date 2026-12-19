@@ -12,7 +12,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ![Honda Diagnostic Suite desktop app: Overview](docs/screenshots/overview.png)
 
-> **Confirmed on a 2015 Accord (K24W1, CVT).** Seven cars are on the tested list so far, and every report improves it. I still need more Hondas:
+> **Confirmed on a 2015 Accord (K24W1, CVT).** Eight cars are on the tested list so far, and every report improves it. I still need more Hondas:
 > **[open a vehicle report](../../issues/new?template=vehicle_report.md)** · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles)
 
 [Download v0.10.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.10.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)

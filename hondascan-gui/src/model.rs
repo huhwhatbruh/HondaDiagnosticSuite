@@ -55,7 +55,7 @@ pub mod qobject {
         #[qproperty(QString, share_text, cxx_name = "shareText")] // the report a send would post, for the card's "See what is sent"; empty until asked
         type AppModel = super::AppModelRust;
 
-        /// The person's answer to the sharing question (the card's two buttons, or the sidebar's tick box). Share turns it on, anything else
+        /// The person's answer to the sharing question (the dialog's two buttons). Share turns it on, anything else
         /// turns it off; either way the card is not asked again.
         #[qinvokable]
         #[cxx_name = "shareAnswer"]
@@ -373,6 +373,7 @@ pub struct AppModelRust {
     act_status: Option<ActStatus>,
     write_fns: Vec<WriteFn>,
     catalogs: HashMap<String, Arc<Catalog>>,
+    catalog_errors: HashMap<String, String>,
     /// One live poll per glance card (glance::DEFS), started once its system's catalog is here; the first also feeds the hero.
     glance_polls: Vec<Option<Glance>>,
     /// The system screen that is open: its live data, and the system whose catalog is being fetched for it.
@@ -388,7 +389,7 @@ impl Default for AppModelRust {
             link: 0, scanning: false, vin: QString::default(), adapter: QString::default(), adapters: QString::from("[]"),
             last_adapter: QString::default(), ecus: QString::from("[]"), dtcs: QString::from("{}"), health: QString::from("{}"),
             engine: QString::from("{}"), glances: QString::from("[]"), glances_live: QString::from("[]"), status: QString::from("{}"), system: QString::from("{}"), system_live: QString::from("{}"), drive: QString::from("{}"), maps: QString::from("{}"), history: QString::from("{}"), selftests: QString::from("null"), selfcheck: QString::from("{}"), car_wires: QString::from("[]"), car_body: QString::from("{}"), maintenance: QString::from("{}"), condition: QString::from("{}"), freeze_info: QString::from("{}"), act: QString::from("null"), actuator: QString::from("{}"), writes: QString::from("{}"), write_running: QString::default(), read_checked: QString::from("{}"), kline: q(&crate::kline::Kline::default().view()), kline_state: Default::default(), perf: q(&crate::perf::Perf::default().view()), perf_state: Default::default(), perf_on: false, version: QString::default(), backend_error: QString::default(), share_ask: false, share_can: false, share_on: false, share_text: QString::default(), theme: QString::default(), reduce_motion: false,
-            backend: None, settings: None, ecu_list: Vec::new(), dtc_state: HashMap::new(), read_codes: ReadCodes::default(), history_state: History::default(), map_sel: "IG".into(), status_data: None, self_check: None, self_check_err: None, backend_version: String::new(), settings_writable: false, maintenance_data: None, maintenance_err: None, last_report: None, act_tests: Vec::new(), act_status: None, write_fns: Vec::new(), catalogs: HashMap::new(),
+            backend: None, settings: None, ecu_list: Vec::new(), dtc_state: HashMap::new(), read_codes: ReadCodes::default(), history_state: History::default(), map_sel: "IG".into(), status_data: None, self_check: None, self_check_err: None, backend_version: String::new(), settings_writable: false, maintenance_data: None, maintenance_err: None, last_report: None, act_tests: Vec::new(), act_status: None, write_fns: Vec::new(), catalogs: HashMap::new(), catalog_errors: HashMap::new(),
             glance_polls: DEFS.iter().map(|_| None).collect(), sysview: None, watching: None, status_at: Instant::now(), status_busy: false,
         }
     }
@@ -473,11 +474,14 @@ impl qobject::AppModel {
             r.maintenance_data = None;
             r.maintenance_err = None;
             r.status_data = None;
+            r.status_busy = false;
+            r.catalog_errors.clear();
             r.kline_state = Default::default();
             r.perf_state = Default::default();
         }
         self.as_mut().publish_perf();
         self.as_mut().publish_kline();
+        self.as_mut().set_condition(QString::from("{}"));
         self.as_mut().set_maps(q(&maps_json(None, "IG")));
         self.as_mut().set_write_running(QString::default());
         self.as_mut().set_vin(QString::default());
@@ -697,9 +701,19 @@ impl qobject::AppModel {
     }
 
     fn on_catalog(mut self: Pin<&mut Self>, e: Ecu, r: Reply) {
-        let Ok(v) = r else { return };
-        let Ok(cat) = parse::<Catalog>(v) else { return };
-        self.as_mut().rust_mut().catalogs.insert(e.system.clone(), Arc::new(cat));
+        if *self.link() != 2 { return; }
+        let cat = match r.and_then(|v| parse::<Catalog>(v).map_err(|err| format!("unreadable catalog: {err}"))) {
+            Ok(cat) => cat,
+            Err(err) => {
+                self.as_mut().rust_mut().catalog_errors.insert(e.system, err);
+                return;
+            }
+        };
+        {
+            let mut rm = self.as_mut().rust_mut();
+            rm.catalog_errors.remove(&e.system);
+            rm.catalogs.insert(e.system.clone(), Arc::new(cat));
+        }
         for (idx, def) in DEFS.iter().enumerate() {
             let mine = self.rust().glance_polls[idx].is_none() && ecu_for(def, &self.rust().ecu_list).is_some_and(|x| x.system == e.system);
             if mine { self.as_mut().start_glance(idx, &e); }
@@ -718,6 +732,7 @@ impl qobject::AppModel {
 
     fn on_status(mut self: Pin<&mut Self>, r: Reply) {
         self.as_mut().rust_mut().status_busy = false;
+        if *self.link() != 2 { return; }
         if let Ok(v) = r {
             let status: Option<crate::api::Status> = parse(v.clone()).ok();
             if let Some(a) = status.as_ref().and_then(|s| s.actuator.clone()) {
@@ -735,6 +750,7 @@ impl qobject::AppModel {
 
     /// The monitor pushed a system's code list: say which codes are new, and keep the list (the last read's self-test records stay).
     fn on_monitor_codes(mut self: Pin<&mut Self>, data: &Value) {
+        if *self.link() != 2 { return; }
         let (a, sys) = (data["address"].as_u64().unwrap_or(0) as u32, data["system"].as_str().unwrap_or(""));
         let Some(e) = self.rust().ecu_list.iter().find(|e| e.address == a && e.system == sys).cloned() else { return };
         let Ok(list) = parse::<Vec<Dtc>>(data["dtcs"].clone()) else { return };
@@ -756,6 +772,7 @@ impl qobject::AppModel {
 
     /// The car woke into a new session: its systems and codes are read again, and the live reads start over.
     fn on_new_session(mut self: Pin<&mut Self>, data: &Value) {
+        if *self.link() != 2 { return; }
         let Ok(s) = parse::<ScanResult>(data.clone()) else { return };
         {
             let mut rm = self.as_mut().rust_mut();
@@ -829,7 +846,8 @@ impl qobject::AppModel {
         screen.extend(self.rust().sysview.as_ref().map(|v| (v.ecu.address, v.live.dids.clone())));
         self.as_mut().poll_perf();
         if let Some((e, dids)) = ask_sys {
-            self.rpc("live", json!({ "address": e.address, "system": e.system, "dids": dids }), |m, r| m.on_system_live(r));
+            let key = e.key();
+            self.rpc("live", json!({ "address": e.address, "system": e.system, "dids": dids }), move |m, r| m.on_system_live(key, r));
         }
         for idx in 0..DEFS.len() {
             let ask = match self.as_mut().rust_mut().glance_polls.get_mut(idx) {

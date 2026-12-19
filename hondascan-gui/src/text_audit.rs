@@ -43,9 +43,15 @@ fn no_screen_text_carries_leftover_wording() {
         }
     }
     // the words most cards now get from Rust (the part before each file's own tests: strings in tests describe cases, not cards)
-    for name in ["actuator", "baseline", "drive", "glance", "history", "kline", "maps", "perf", "reference", "selfcheck", "selftests", "writes"] {
+    for name in [
+        "actuator", "adapters", "baseline", "condition", "drive", "glance", "handback", "history",
+        "kline", "live", "maintenance", "maps", "model", "names", "perf", "reference", "scannote",
+        "selfcheck", "selftests", "systems", "sysview", "vehicle", "writes",
+        "model/kline", "model/live", "model/maintenance", "model/ops", "model/perf", "model/screens",
+    ] {
         let src = source(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), &format!("{name}.rs"));
-        for (n, line) in src.split("#[cfg(test)]").next().unwrap_or("").lines().enumerate() {
+        let body = src.split("\n#[cfg(test)]\nmod tests").next().unwrap_or(&src);
+        for (n, line) in body.lines().enumerate() {
             if line.trim_start().starts_with("//") || !line.contains('"') { continue; }
             for bad in banned(line) { hits.push(format!("{name}.rs:{}: “{bad}”", n + 1)); }
         }
@@ -98,8 +104,32 @@ fn the_checker_catches_a_banned_phrase() {
 }
 
 #[test]
+fn the_drive_card_names_eruntm_for_engine_time() {
+    let drive = source(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), "drive.rs");
+    let body = drive.split("\n#[cfg(test)]\nmod tests").next().unwrap_or(&drive);
+    assert!(body.contains("PCM Eng Run Time") && body.contains("ERUNTM"), "drive.rs Engine time label/hint must name PCM Eng Run Time / ERUNTM to match hondascan/src/journal.rs");
+}
+
+#[test]
 fn the_share_card_says_how_often_a_report_goes_out_as_the_backend_does() {
     let per_day = constant("share.rs", "MAX_PER_DAY");
     assert_eq!(per_day, 5.0, "ShareDialog.qml says at most five a day; change its wording with MAX_PER_DAY in hondascan/src/share.rs");
-    assert!(source(QML, "ShareDialog.qml").contains("only when there is something new, at most five a day"), "ShareDialog.qml must say how often reports go out");
+    let share = source(QML, "ShareDialog.qml");
+    assert!(share.contains("only when there is something new, at most five a day"), "ShareDialog.qml must say how often reports go out");
+    assert!(share.contains("hondascan share off"), "ShareDialog.qml must say how to turn sharing off (hondascan share off)");
+    assert!(!share.to_lowercase().contains("sidebar"), "ShareDialog.qml must not claim the sharing toggle is in the sidebar");
+}
+
+#[test]
+fn the_hero_and_ranges_match_backend_thresholds() {
+    let min_rpm = constant("maps.rs", "MIN_RPM");
+    assert!(source(QML, "Hero.qml").contains(&format!("engine.NE.v > {min_rpm:.0}")), "Hero.qml running threshold must match MIN_RPM in hondascan/src/maps.rs");
+
+    let (vb_low, vb_high) = (constant("alerts.rs", "VB_LOW"), constant("alerts.rs", "VB_HIGH"));
+    let (ect_warn, ect_fault) = (constant("alerts.rs", "ECT_WARN"), constant("alerts.rs", "ECT_FAULT"));
+    let ranges = source(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), "ranges.rs");
+    assert!(ranges.contains(&format!("({vb_low:.1}, Tone::Fault)")) && ranges.contains(&format!("({vb_high:.1}, Tone::Warn)")),
+        "ranges.rs VB thresholds must match VB_LOW={vb_low} / VB_HIGH={vb_high} in hondascan/src/alerts.rs");
+    assert!(ranges.contains(&format!("({ect_warn:.1}, Tone::Data)")) && ranges.contains(&format!("({ect_fault:.1}, Tone::Warn)")),
+        "ranges.rs ECT thresholds must match ECT_WARN={ect_warn} / ECT_FAULT={ect_fault} in hondascan/src/alerts.rs");
 }

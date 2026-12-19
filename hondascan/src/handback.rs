@@ -97,6 +97,7 @@ fn execute(hc: &mut HondaCan, pending: &Value, actions: &mut Vec<String>, errors
                 }
                 hc.client(address).routine = Some(WritePolicy::single(*w));
                 send(hc, address, stop, "stop", actions, errors);
+                hc.client(address).routine = None;
             }
             Ok(send(hc, address, &[0x10, 0x01], "session 01", actions, errors))
         }
@@ -120,6 +121,7 @@ fn execute(hc: &mut HondaCan, pending: &Value, actions: &mut Vec<String>, errors
             send(hc, address, &[0x10, 0x03], "diagnostic session", actions, errors);
             let return_control = [0x2F, (t.did >> 8) as u8, (t.did & 0xFF) as u8, RETURN_CONTROL];
             send(hc, address, &return_control, "return control", actions, errors);
+            hc.client(address).io = None;
             Ok(send(hc, address, &[0x10, 0x01], "session 01", actions, errors))
         }
     }

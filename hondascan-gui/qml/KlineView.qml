@@ -56,7 +56,7 @@ Item {
             title: root.open ? "Trouble codes · " + root.open.system : ""
             Column {
                 width: parent.width
-                Table { visible: !!root.open && root.open.codes && root.open.codes.length > 0; width: parent.width; headers: ["Code", "State", "Description"]; weights: [1, 1, 5]; rows: root.open && root.open.codes ? root.open.codes : [] }
+                Table { visible: !!(root.open && root.open.codes && root.open.codes.length > 0); width: parent.width; headers: ["Code", "State", "Description"]; weights: [1, 1, 5]; rows: root.open && root.open.codes ? root.open.codes : [] }
                 Note { visible: !!root.open && root.open.codesRead && root.open.codes.length === 0; text: "No trouble codes stored in this system." }
                 Note { visible: !!root.open && !root.open.codesRead && !root.busy; text: "The codes were not read." }
             }
@@ -67,7 +67,7 @@ Item {
             title: root.open ? "Live data · " + root.open.system : ""
             Column {
                 width: parent.width
-                Table { visible: !!root.open && root.open.live && root.open.live.length > 0; width: parent.width; headers: ["Signal", "Value"]; weights: [3, 2]; rows: root.open && root.open.live ? root.open.live : [] }
+                Table { visible: !!(root.open && root.open.live && root.open.live.length > 0); width: parent.width; headers: ["Signal", "Value"]; weights: [3, 2]; rows: root.open && root.open.live ? root.open.live : [] }
                 Note { visible: !!root.open && root.open.liveRead && root.open.live.length === 0; text: "HDS lists no live data for this system." }
                 Note { visible: !!root.open && !root.open.liveRead && !root.busy; text: "The live values were not read." }
             }
@@ -85,8 +85,8 @@ Item {
                     model: root.kl.obd ? root.kl.obd.lights : []
                     Text { required property string modelData; x: Theme.inset; height: 34; verticalAlignment: Text.AlignVCenter; text: modelData; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
                 }
-                Text { visible: root.kl.obd && root.kl.obd.vin !== ""; x: Theme.inset; height: 34; verticalAlignment: Text.AlignVCenter; text: root.kl.obd ? "VIN " + root.kl.obd.vin : ""; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t14 } }
-                Note { visible: root.kl.obd && root.kl.obd.lights.length === 0 && !root.busy; text: "No ECU answered. Check that the ignition is ON and the adapter is on the car’s diagnostic port." }
+                Text { visible: !!(root.kl.obd && root.kl.obd.vin !== ""); x: Theme.inset; height: 34; verticalAlignment: Text.AlignVCenter; text: root.kl.obd ? "VIN " + root.kl.obd.vin : ""; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t14 } }
+                Note { visible: !!(root.kl.obd && root.kl.obd.lights.length === 0 && !root.busy); text: "No ECU answered. Check that the ignition is ON and the adapter is on the car’s diagnostic port." }
             }
         }
         Panel {
@@ -95,8 +95,8 @@ Item {
             title: "Trouble codes"
             Column {
                 width: parent.width
-                Table { visible: root.kl.obd && root.kl.obd.codes.length > 0; width: parent.width; headers: ["Code", "State", "Description"]; weights: [1, 1, 5]; rows: root.kl.obd ? root.kl.obd.codes : [] }
-                Note { visible: root.kl.obd && root.kl.obd.codes.length === 0; text: "No stored or pending trouble codes." }
+                Table { visible: !!(root.kl.obd && root.kl.obd.codes.length > 0); width: parent.width; headers: ["Code", "State", "Description"]; weights: [1, 1, 5]; rows: root.kl.obd ? root.kl.obd.codes : [] }
+                Note { visible: !!(root.kl.obd && root.kl.obd.codes.length === 0); text: "No trouble codes." }
             }
         }
         Panel {

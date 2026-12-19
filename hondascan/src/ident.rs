@@ -39,6 +39,24 @@ pub fn vin_of(data: &[u8]) -> Option<String> {
     (v.chars().count() == 17 && !v.chars().any(|c| "IOQ".contains(c))).then_some(v)
 }
 
+/// A JDM Honda F190 chassis number (`[len, ASCII..., 0x00...]`, e.g. `0x0B` + `"GK3-1234567"` + zero padding).
+/// Separate from `vin_of`, which stays strictly 17-character ISO 3779 for write/recovery safety gates.
+pub fn chassis_of(data: &[u8]) -> Option<String> {
+    let &len = data.first()?;
+    let n = len as usize;
+    if n == 0 || 1 + n > data.len() || !data[1 + n..].iter().all(|&b| b == 0x00) {
+        return None;
+    }
+    let body = &data[1..1 + n];
+    let dash = body.iter().position(|&b| b == b'-')?;
+    let (prefix, serial) = (&body[..dash], &body[dash + 1..]);
+    let ok_prefix = (2..=6).contains(&prefix.len())
+        && prefix[0].is_ascii_uppercase()
+        && prefix[1..].iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    let ok_serial = (5..=8).contains(&serial.len()) && serial.iter().all(|b| b.is_ascii_digit());
+    (ok_prefix && ok_serial).then(|| String::from_utf8(body.to_vec()).ok()).flatten()
+}
+
 /// Err only for an OS error from the bus; a refusal or silence skips the DID.
 pub fn read_identity(client: &mut UdsClient) -> Result<Value, std::io::Error> {
     let mut out = Map::new();
@@ -54,20 +72,29 @@ pub fn read_identity(client: &mut UdsClient) -> Result<Value, std::io::Error> {
     Ok(Value::Object(out))
 }
 
-/// The first valid VIN any of the ECUs at `addresses` reports.
-pub fn read_vin(hc: &mut HondaCan, addresses: &[u32]) -> Result<Option<String>, std::io::Error> {
+/// The first valid 17-char VIN and, if none is found, the first valid length-prefixed JDM chassis number from `F190`.
+pub fn read_vin_and_chassis(hc: &mut HondaCan, addresses: &[u32]) -> Result<(Option<String>, Option<String>), std::io::Error> {
+    let mut chassis = None;
     for a in addresses {
         match hc.client(*a).read_did(VIN_DID) {
             Ok(d) => {
                 if let Some(v) = vin_of(&d) {
-                    return Ok(Some(v));
+                    return Ok((Some(v), None));
+                }
+                if chassis.is_none() {
+                    chassis = chassis_of(&d);
                 }
             }
             Err(UdsError::Io(e)) => return Err(e),
             Err(_) => {}
         }
     }
-    Ok(None)
+    Ok((None, chassis))
+}
+
+/// The first valid VIN any of the ECUs at `addresses` reports.
+pub fn read_vin(hc: &mut HondaCan, addresses: &[u32]) -> Result<Option<String>, std::io::Error> {
+    Ok(read_vin_and_chassis(hc, addresses)?.0)
 }
 
 /// HDS's ECU ID: the system's ECUID1..n signals (one byte each) read from the car as hex, in order, or None.
@@ -157,4 +184,45 @@ pub fn read_ecu_info(live: &LiveData, system: &str, client: &mut UdsClient) -> R
         "part_number_raw": part,
         "ecu_maker": maker,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vin_of_keeps_rejecting_jdm_chassis_numbers() {
+        let mut raw = vec![0x0B];
+        raw.extend_from_slice(b"GK3-1234567");
+        raw.resize(21, 0x00);
+        assert_eq!(vin_of(&raw), None);
+        assert_eq!(vin_of(b"1HGCR2F3XFA000000").as_deref(), Some("1HGCR2F3XFA000000"));
+        assert_eq!(vin_of(b"\x111HGCR2F3XFA000000\x00\x00").as_deref(), Some("1HGCR2F3XFA000000"));
+    }
+
+    #[test]
+    fn chassis_of_accepts_only_length_prefixed_zero_padded_jdm_format() {
+        let mut gk3 = vec![0x0B];
+        gk3.extend_from_slice(b"GK3-1234567");
+        gk3.resize(21, 0x00);
+        assert_eq!(chassis_of(&gk3).as_deref(), Some("GK3-1234567"));
+
+        let mut gp5 = vec![0x0B];
+        gp5.extend_from_slice(b"GP5-1000001");
+        assert_eq!(chassis_of(&gp5).as_deref(), Some("GP5-1000001"));
+
+        // Rejected cases: empty, bad length, non-zero tail, standard VIN, missing hyphen, lowercase, bad serial length.
+        assert_eq!(chassis_of(&[]), None);
+        assert_eq!(chassis_of(&[0x00]), None);
+        assert_eq!(chassis_of(&[0x0C, b'G', b'K', b'3', b'-', b'1', b'2', b'3', b'4', b'5', b'6', b'7']), None);
+        let mut dirty_tail = gk3.clone();
+        dirty_tail[20] = 0xFF;
+        assert_eq!(chassis_of(&dirty_tail), None);
+        assert_eq!(chassis_of(b"1HGCR2F3XFA000000"), None);
+        assert_eq!(chassis_of(b"\x111HGCR2F3XFA000000"), None);
+        assert_eq!(chassis_of(b"\x0BGK312345678"), None);
+        assert_eq!(chassis_of(b"\x0Bgk3-1234567"), None);
+        assert_eq!(chassis_of(b"\x08GK3-1234"), None);
+        assert_eq!(chassis_of(b"\x0DGK3-123456789"), None);
+    }
 }

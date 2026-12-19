@@ -77,7 +77,8 @@ Column {
                         Text { id: val; text: cell.s ? cell.s.text : ""; color: Theme.tone(cell.s ? cell.s.tone : 0); font { family: Theme.sans; pixelSize: Theme.t20; weight: Font.DemiBold; features: Theme.figures } }
                         Text { text: cell.s ? cell.s.unit : ""; color: Theme.mutedFg; anchors.baseline: val.baseline; font { family: Theme.sans; pixelSize: Theme.t12 } }
                     }
-                    Rectangle { visible: (cell.index + 1) % grid.cols !== 0; anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
+                    Rectangle { visible: cell.index < root.stats.length - 1 && (cell.index + 1) % grid.cols !== 0; anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
+                    Rectangle { visible: grid.cols === 3 && cell.index < 3 && root.stats.length > 3; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                     Accessible.name: s ? s.label + " " + s.text + " " + s.unit : ""
                     Accessible.description: s ? s.hint : ""
                 }

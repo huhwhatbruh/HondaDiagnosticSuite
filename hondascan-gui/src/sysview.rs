@@ -171,11 +171,12 @@ impl SysView {
     }
 
     /// The screen's structure without a reading in it: it changes only when a group opens or closes, a pin comes or goes, the
-    /// search or the pause changes, so QML keeps its rows between updates. Each signal is `{did, i, name}`; `live_json` has the rest.
+    /// search or the pause changes, so QML keeps its rows between updates. Each signal is `{did, i, name, pinned}`; `live_json` has the rest.
     pub fn layout_json(&self) -> Value {
+        let pins = self.pins();
         self.tree(&|did, i| {
             let def = &self.cat.dids.iter().find(|d| d.did == did).expect("a group of the catalog").signals[i];
-            json!({ "did": did, "i": i, "name": friendly(def).name })
+            json!({ "did": did, "i": i, "name": friendly(def).name, "pinned": pins.contains(&(did, i)) })
         }, false)
     }
 
@@ -276,8 +277,14 @@ mod tests {
         v.set_running(true);
         let pins = v.toggle_pin((0x2610, 2));
         assert!(pins.contains(&(0x2610, 2)) && v.to_json()["pins"].as_array().unwrap().len() == 4);
+        let pinned_of = |v: &SysView| {
+            let l = v.layout_json();
+            l["groups"].as_array().unwrap().iter().find(|g| g["did"] == 0x2610).unwrap()["signals"][2]["pinned"].as_bool()
+        };
+        assert_eq!(pinned_of(&v), Some(true));
         v.toggle_pin((0x2610, 2));
         assert_eq!(v.pins().len(), 3);
+        assert_eq!(pinned_of(&v), Some(false));
     }
 
     #[test]

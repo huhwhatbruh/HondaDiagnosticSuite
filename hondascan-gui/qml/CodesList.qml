@@ -18,6 +18,15 @@ Panel {
         return all
     }
     readonly property int confirmed: rows.filter(r => r.c.kind === "confirmed").length
+    readonly property int pending: rows.filter(r => r.c.kind === "pending").length
+    readonly property int stored: rows.filter(r => r.c.kind === "stored").length
+    readonly property string countText: {
+        const parts = []
+        if (confirmed > 0) parts.push(confirmed + " confirmed")
+        if (pending > 0) parts.push(pending + " pending")
+        if (stored > 0) parts.push(stored + " stored")
+        return parts.join(" · ")
+    }
     readonly property bool reading: AppModel.scanning || ecus.some(e => (state[e.key] || {}).loading === true)
     readonly property var unreadNames: { const h = JSON.parse(AppModel.health); return h.unread ? h.unread : [] }
 
@@ -38,8 +47,8 @@ Panel {
             Text { x: Theme.inset; anchors.verticalCenter: parent.verticalCenter; text: root.headline; color: root.tone; font { family: Theme.sans; pixelSize: Theme.t20; weight: Font.DemiBold } }
             Text {
                 anchors { right: parent.right; rightMargin: Theme.inset; verticalCenter: parent.verticalCenter }
-                visible: root.rows.length > 0
-                text: root.confirmed + " confirmed · " + (root.rows.length - root.confirmed) + " pending"
+                visible: root.rows.length > 0 && root.countText !== ""
+                text: root.countText
                 color: Theme.mutedFg
                 font { family: Theme.sans; pixelSize: Theme.t12 }
             }
@@ -71,7 +80,7 @@ Panel {
         Text {
             visible: root.rows.length === 0 && root.unreadNames.length === 0 && !root.reading
             x: Theme.inset; topPadding: 12
-            text: "No stored or pending codes in any system."
+            text: "No trouble codes in any system."
             color: Theme.mutedFg
             font { family: Theme.sans; pixelSize: Theme.t12 }
         }

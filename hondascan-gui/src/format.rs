@@ -105,5 +105,24 @@ mod tests {
         assert!((psi - 34.08).abs() < 0.01 && u == "psi", "a tire at 235 kPa is 34.1 psi");
         assert!((convert(1.0, "bar").0 - 14.504).abs() < 0.001 && (convert(1.0, "MPa").0 - 145.04).abs() < 0.01);
         assert_eq!(convert(5.0, "V"), (5.0, "V".to_string()), "units that are already written normally pass through");
+        assert_eq!(clock(65.0), "1:05");
+        assert_eq!(fmt(0.0), "0");
+    }
+
+    #[test]
+    fn tidy_states_display_and_more_units() {
+        assert_eq!(tidy("EVAP PURGE VALVE 1"), "EVAP purge valve 1");
+        assert_eq!(tidy("Mixed Case Text"), "Mixed Case Text");
+        assert_eq!(tidy("OK"), "OK");
+        assert!(state_on("ACTIVE") && state_on("on") && !state_on("OFF"));
+        assert!(state_off("INACTIVE") && state_off("---") && !state_off("OPEN"));
+        assert_eq!(display(None, "degC"), ("—".into(), String::new()));
+        assert_eq!(display(Some(&serde_json::json!("ON")), ""), ("ON".into(), String::new()));
+        assert_eq!(display(Some(&serde_json::json!(100.0)), "degC"), ("212".into(), "°F".into()));
+        assert_eq!(convert(10.0, "Km").1, "mi");
+        assert_eq!(convert(1.0, "Litre").1, "gal");
+        assert_eq!(convert(1000.0, "hPa").1, "psi");
+        assert_eq!(convert(2.0, "m/s2").1, "m/s²");
+        assert_eq!(convert(3.0, "gal_us/sec").1, "gal/s");
     }
 }

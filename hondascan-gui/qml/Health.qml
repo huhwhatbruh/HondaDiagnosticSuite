@@ -26,12 +26,18 @@ Panel {
     }
     function rowColor(h) { return h.unknown ? Theme.mutedFg : h.confirmed > 0 ? Theme.fault : (h.pending > 0 || h.stored > 0) ? Theme.warn : Theme.ok }
 
-    readonly property color totalTone: systems.length === 0 || s.unknown > 0 ? Theme.warn : s.faults > 0 ? Theme.fault : s.pending > 0 ? Theme.warn : Theme.ok
+    readonly property color totalTone: systems.length === 0 ? Theme.warn
+        : s.faults > 0 ? Theme.fault
+        : reading ? Theme.mutedFg
+        : (s.unknown > 0 || s.pending > 0 || s.stored > 0) ? Theme.warn
+        : Theme.ok
     readonly property string totalText: systems.length === 0 ? "No systems found"
+        : s.faults > 0 ? plural(s.faults, "confirmed fault", "confirmed faults") + (s.unknown > 0 ? " · " + plural(s.unknown, "system", "systems") + " not read" : "")
+        : reading ? "Reading…"
         : s.unknown > 0 ? plural(s.unknown, "system", "systems") + " not read"
-        : s.faults > 0 ? plural(s.faults, "confirmed fault", "confirmed faults")
         : s.pending > 0 ? plural(s.pending, "pending code", "pending codes")
-        : reading ? "Reading…" : "All clear"
+        : s.stored > 0 ? plural(s.stored, "stored code", "stored codes")
+        : "All clear"
     readonly property string totalBits: {
         const b = []
         if (s.faults > 0) b.push(s.faults + " confirmed")

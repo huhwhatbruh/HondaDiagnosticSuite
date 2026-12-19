@@ -41,8 +41,7 @@ impl qobject::AppModel {
 
     pub(super) fn publish_history(mut self: Pin<&mut Self>) {
         let v = {
-            let rm = self.as_mut().rust_mut();
-            let mut rm = rm;
+            let mut rm = self.as_mut().rust_mut();
             let report = rm.last_report.clone();
             rm.history_state.report = report;
             rm.history_state.ecus = rm.ecu_list.clone();
@@ -77,7 +76,7 @@ impl qobject::AppModel {
         }
     }
 
-    /// Spawn errors are ignored: a machine with no desktop still records the path, and saying so would only add noise to a successful write.
+    /// Switch the active engine map signal and republish the card.
     pub fn select_map(mut self: Pin<&mut Self>, symbol: &QString) {
         self.as_mut().rust_mut().map_sel = symbol.to_string();
         let sel = self.rust().map_sel.clone();
@@ -103,6 +102,11 @@ impl qobject::AppModel {
         let r = self.rust();
         let ecu = self.watched_ecu();
         let cat = ecu.as_ref().and_then(|e| r.catalogs.get(&e.system));
+        if cat.is_none() {
+            if let Some(err) = ecu.as_ref().and_then(|e| r.catalog_errors.get(&e.system)) {
+                return q(&json!({ "loading": false, "error": format!("Could not load data reference: {err}"), "title": "Data reference" }));
+            }
+        }
         q(&reference_json(cat.map(|c| &**c), ecu.as_ref().map_or("", |e| e.system.as_str()), &query.to_string()))
     }
 }

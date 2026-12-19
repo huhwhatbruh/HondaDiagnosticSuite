@@ -34,6 +34,7 @@ Rectangle {
     // select that one, or else the one used last time, once the list and the settings are both here; one that is not in the list
     // goes into the custom row, so no other adapter takes its place
     function pickSaved() {
+        if (list.length === 0) return
         const want = picked || AppModel.lastAdapter
         for (let i = 0; i < list.length; ++i) if (list[i].spec === want) { choice = i; return }
         if (want !== "") { choice = list.length - 1; custom = want }

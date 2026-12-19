@@ -35,6 +35,17 @@
 //!   and 0x21 VSP stayed 0. HC35's KOEO raw payload decodes ECT 68 degC and zero RPM words; across 24 samples
 //!   (HC28/HC30/HC31/HC35) `NEB <= NEW < NEB + 50 RPM` (19 nonzero, 5 zero), matching NEB as the 50-RPM coarse engine
 //!   speed byte and NEW as the 16-bit fine value. Still marked unverified on EAT-P018 until an independent reference.
+//! - PPIDs `0x10`/`0x11` (EAT-P022/EAT-P023-linked twins of `0x60`/`0x61`, using converter 2562 `*5/255` on voltage
+//!   fields instead of 2563 `*5/256`): valid empty replies in the Element captures; decoded unverified.
+//! - PPIDs `0x23`/`0x73`: `0x21`/`0x71` with `LC` (`A/T T.C.C. SOL VLV.`, offset 7 bit 0x20) instead of `SHE`
+//!   (`0x23` linked to EAT-P022/P023, `0x73` freeze=1 unlinked); valid empty replies in the Element captures; decoded
+//!   unverified.
+//! - PPIDs `0xE1`/`0xB7`: unprobed on the Element. `0xE1` (rows 38137..38144, unlinked) has 7 linked DFT monitor
+//!   fields (unlinked duplicate `QLSDETRN` row 38140 omitted). `0xB7` (rows 38021..38053, linked to
+//!   EAT-P044/P100/P101, not EAT-P018) has 3 linked ATFP motor fields (`TQEOPCNT`/`TQEOPOUT`/`NEOPOUT`); its 30
+//!   unlinked `ST-#` rows are omitted.
+//! - PPIDs `0xB1`..`0xB4` (rows 37678..37954, 72/75/88/42 = 277 `ST-#...` rows): zero `tblSignalPidXref`,
+//!   `tblEcuSignalXRef` or converter links (44 `ST-#` rows exist in `tblSignal` with no PID or ECU link); kept raw-only.
 //! - PPID `0x20` (EAT-P022/P023-linked twin of `0x70`): HC35 (KOEO Park) returned a valid empty reply; a warm-idle
 //!   repeat is pending. Decoded unverified.
 //! - PPIDs `0x70`/`0x74`/`0xFE`/`0xFF`: HDS PAT tables linked to no ECU; HC30/HC31.1 (2026-12-19) probed all four and
@@ -98,6 +109,9 @@ pub const CONV_TYPE_P: u16 = 3326; // Type P state table: OPEN, SHORT
 pub const CONV_OFF_ON: u16 = 2164; // OFF_ON_CNV state table: 0 OFF, 1 ON
 pub const CONV_ODOMTR_RAW: u16 = 2592; // RAWDATA(H) * 256 + RAWDATA(L) (DRODO)
 pub const CONV_PERCENT_240: u16 = 2623; // RAWDATA * 100 / 240 (stored 0.41666001081466675)
+pub const CONV_EAT_KGF: u16 = 2610; // RAWDATA*0.05_for_EAT (stored 0.05000000074505806 kgf/cm2)
+pub const CONV_NEOPOUT_EAT: u16 = 2064; // NEOPUT_EAT (stored 20.0; converters.csv out_unit 100 = RPM)
+pub const CONV_TQEOP_EAT: u16 = 3260; // TQEOP_EAT (stored 0.004999999888241291 N_m)
 
 /// A signal definition from HDS's PAT tables: one signal, its parts (offset, mask) in big-endian order, converter and unit.
 #[derive(Debug, Clone, Copy)]
@@ -198,6 +212,81 @@ pub const PAT_25_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x25, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
 ];
 
+/// PPID 0x10 layout from HDS PAT `tblPids` rows 37332..37350 (19 signals; linked to EAT-P022/EAT-P023 ECUs, not
+/// EAT-P018): twin shape of 0x60 with `TH`/`TW`/`PB` using converter 2562 (`*5/255`) rather than 0x60's 2563
+/// (`*5/256`). Element capture returned a valid empty reply (`05 05 71 10 75`); decoded unverified.
+pub const PAT_10_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x10, symbol: "NEB", description: "ENGINE SPEED", parts: &[(0, 0xFF)], converter: Some(CONV_RPM_50), unit: "RPM" },
+    PatSignalDef { ppid: 0x10, symbol: "VNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x10, symbol: "VNM", description: "MAINSHAFT SPEED", parts: &[(2, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x10, symbol: "TH", description: "TP Sensor", parts: &[(3, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
+    PatSignalDef { ppid: 0x10, symbol: "THDEG", description: "TP Sensor", parts: &[(4, 0xFF)], converter: Some(CONV_HALF_DEG), unit: "deg" },
+    PatSignalDef { ppid: 0x10, symbol: "TW", description: "ECT SENSOR", parts: &[(5, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
+    PatSignalDef { ppid: 0x10, symbol: "ECT", description: "ECT SENSOR", parts: &[(6, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+    PatSignalDef { ppid: 0x10, symbol: "VBSOL", description: "SOL SUPPLY", parts: &[(7, 0xFF)], converter: Some(CONV_SOLTAGE), unit: "V" },
+    PatSignalDef { ppid: 0x10, symbol: "SO", description: "SHIFT CONTROL", parts: &[(8, 0xFF)], converter: Some(CONV_SHIFT_STATE), unit: "" },
+    PatSignalDef { ppid: 0x10, symbol: "ATNP", description: "PNP Switch", parts: &[(9, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x10, symbol: "ATPR", description: "A/T R Switch", parts: &[(9, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x10, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x10, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
+    PatSignalDef { ppid: 0x10, symbol: "BKSW", description: "Brake Switch", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x10, symbol: "DIND", description: "D4/D5/D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x10, symbol: "PB", description: "MAP Sensor", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
+    PatSignalDef { ppid: 0x10, symbol: "MAP", description: "MAP Sensor", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x10, symbol: "PA", description: "Baro Sensor", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
+    PatSignalDef { ppid: 0x10, symbol: "BARO", description: "Baro Sensor", parts: &[(13, 0xFF)], converter: Some(CONV_BARO_KPA), unit: "kPa" },
+];
+
+/// PPID 0x11 layout from HDS PAT `tblPids` rows 37351..37378 (25 signals from 28 pid rows; linked to EAT-P022/EAT-P023
+/// ECUs, not EAT-P018): twin shape of 0x61 with `TW`/`PB`/`APS1AD`/`APS2AD` using converter 2562 (`*5/255`) rather
+/// than 0x61's 2563 (`*5/256`). Element capture returned a valid empty reply (`05 05 71 11 74`); decoded unverified.
+pub const PAT_11_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x11, symbol: "NEB", description: "ENGINE SPEED", parts: &[(0, 0xFF)], converter: Some(CONV_RPM_50), unit: "RPM" },
+    PatSignalDef { ppid: 0x11, symbol: "VNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x11, symbol: "VNM", description: "MAINSHAFT SPEED", parts: &[(2, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x11, symbol: "ABSTH", description: "TP Sensor", parts: &[(3, 0xFF)], converter: Some(CONV_PERCENT_255), unit: "%" },
+    PatSignalDef { ppid: 0x11, symbol: "RELTH", description: "RELATIVE TP SENSOR", parts: &[(4, 0xFF)], converter: Some(CONV_DEG_255), unit: "deg" },
+    PatSignalDef { ppid: 0x11, symbol: "TW", description: "ECT SENSOR", parts: &[(5, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
+    PatSignalDef { ppid: 0x11, symbol: "ECT", description: "ECT SENSOR", parts: &[(6, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+    PatSignalDef { ppid: 0x11, symbol: "VBSOL", description: "SOL SUPPLY", parts: &[(7, 0xFF)], converter: Some(CONV_SOLTAGE), unit: "V" },
+    PatSignalDef { ppid: 0x11, symbol: "SO", description: "SHIFT CONTROL", parts: &[(8, 0xFF)], converter: Some(CONV_SHIFT_STATE), unit: "" },
+    PatSignalDef { ppid: 0x11, symbol: "ATNP", description: "PNP Switch", parts: &[(9, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x11, symbol: "ATPR", description: "A/T R Switch", parts: &[(9, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x11, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x11, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
+    PatSignalDef { ppid: 0x11, symbol: "BKSW", description: "Brake Switch", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x11, symbol: "DIND", description: "D4/D5/D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x11, symbol: "PB", description: "MAP Sensor", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
+    PatSignalDef { ppid: 0x11, symbol: "MAP", description: "MAP Sensor", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x11, symbol: "PA", description: "Baro Sensor", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
+    PatSignalDef { ppid: 0x11, symbol: "BARO", description: "Baro Sensor", parts: &[(13, 0xFF)], converter: Some(CONV_BARO_KPA), unit: "kPa" },
+    PatSignalDef { ppid: 0x11, symbol: "NEW", description: "ENGINE SPEED2", parts: &[(14, 0xFF), (15, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x11, symbol: "Nc", description: "COUNTERSHAFT SPEED (rpm)", parts: &[(16, 0xFF), (17, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x11, symbol: "NM", description: "MAINSHAFT SPEED (rpm)", parts: &[(18, 0xFF), (19, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
+    PatSignalDef { ppid: 0x11, symbol: "APS", description: "APP SENSOR", parts: &[(20, 0xFF)], converter: Some(CONV_HALF_PERCENT), unit: "%" },
+    PatSignalDef { ppid: 0x11, symbol: "APS1AD", description: "APP SENSOR A (V)", parts: &[(21, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
+    PatSignalDef { ppid: 0x11, symbol: "APS2AD", description: "APP SENSOR B (V)", parts: &[(22, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
+];
+
+/// PPID 0x23 (and the freeze=1 twin at 0x73) from HDS PAT `tblPids` rows 37439..37451 / 37596..37608: 0x21 with
+/// `LC` (`A/T T.C.C. SOL VLV.`, offset 7 bit 0x20) instead of `SHE`. `0x23` is linked to EAT-P022/EAT-P023, `0x73`
+/// to no ECU. Element captures returned valid empty replies (`05 05 71 23 62` / `05 05 71 73 12`).
+pub const PAT_23_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0x23, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x23, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x23, symbol: "ICMDB", description: "A/T C.P.C. SOL VLV. B COMMAND", parts: &[(2, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x23, symbol: "IACTB", description: "A/T C.P.C. SOL VLV. B ACTUAL", parts: &[(3, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x23, symbol: "ICMDC", description: "A/T C.P.C. SOL VLV. C COMMAND", parts: &[(4, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x23, symbol: "IACTC", description: "A/T C.P.C. SOL VLV. C ACTUAL", parts: &[(5, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
+    PatSignalDef { ppid: 0x23, symbol: "VSP", description: "VEHICLE SPEED", parts: &[(6, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
+    PatSignalDef { ppid: 0x23, symbol: "SHA", description: "A/T SHIFT SOL VLV. A", parts: &[(7, 0x01)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x23, symbol: "SHB", description: "A/T SHIFT SOL VLV. B", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x23, symbol: "SHC", description: "A/T SHIFT SOL VLV. C", parts: &[(7, 0x04)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x23, symbol: "LC", description: "A/T T.C.C. SOL VLV.", parts: &[(7, 0x20)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x23, symbol: "TATF", description: "ATF TEMP SENSOR", parts: &[(8, 0xFF)], converter: Some(CONV_TATF), unit: "V" },
+    PatSignalDef { ppid: 0x23, symbol: "TFT", description: "ATF TEMP SENSOR", parts: &[(9, 0xFF)], converter: Some(CONV_TFT), unit: "degC" },
+];
+
 /// PPID 0x12 layout from HDS PAT `tblPids` rows 37379..37403 (22 signals; linked to EAT-P022/EAT-P023 ECUs, not
 /// EAT-P018): the same 20-byte shape as 0x62 with separate signal rows. `TW`/`PB` use converter 2562 (RAWDATA * 5 /
 /// 255) where 0x62's duplicate signals use 2563 (* 5 / 256); `NEW`/`Nc`/`NM` combine their two bytes big-endian with
@@ -217,7 +306,7 @@ pub const PAT_12_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x12, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0x12, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
     PatSignalDef { ppid: 0x12, symbol: "BKSW", description: "BRAKE SWITCH", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
-    PatSignalDef { ppid: 0x12, symbol: "DIND", description: "D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x12, symbol: "DIND", description: "D4/D5/D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0x12, symbol: "PB", description: "MAP SENSOR VOLTAGE", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_255), unit: "V" },
     PatSignalDef { ppid: 0x12, symbol: "MAP", description: "MAP SENSOR", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
     PatSignalDef { ppid: 0x12, symbol: "PA", description: "BARO SENSOR VOLTAGE", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
@@ -227,10 +316,10 @@ pub const PAT_12_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x12, symbol: "NM", description: "MAINSHAFT SPEED", parts: &[(18, 0xFF), (19, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
 ];
 
-/// PPID 0x24 layout from HDS PAT `tblPids` rows 37452..37475 (linked to EAT-P022/EAT-P023, not EAT-P018): the nine
-/// signal-linked fields (C.P.C. solenoid currents, VSP, SHA/SHB). The table also has overlapping or unlinked rows
-/// (`IACTDR`, `IACTCPC`, `IACTDN`, `SHO/P`, `VEL(H)/(L)`, `VLVEL`, `VLVABS`, `PDN(H)/(L)`) with no `tblSignal` links, so
-/// they are omitted; decoded unverified.
+/// PPID 0x24 layout from HDS PAT `tblPids` rows 37452..37475 (`freeze=0`, linked to EAT-P022/EAT-P023, not EAT-P018):
+/// the nine signal-linked fields (C.P.C. solenoid currents, VSP, SHA/SHB). The table also has 15 overlapping or
+/// unlinked rows (`IACTDR`, `IACTCPC` x2, `IACTDN`, `SHA` at offset 3, `SHO/P`, `VEL(H)/(L)`, `VLVEL`, `VLVABS`,
+/// `VLVABRSL`, `VLVABSRR`, `PDNAD`, `PDN(H)/(L)`) with no `tblSignal` links, so they are omitted; decoded unverified.
 pub const PAT_24_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x24, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
     PatSignalDef { ppid: 0x24, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
@@ -243,8 +332,8 @@ pub const PAT_24_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x24, symbol: "SHB", description: "A/T SHIFT SOL VLV. B", parts: &[(7, 0x02)], converter: Some(CONV_BOOL), unit: "" },
 ];
 
-/// PPID 0x60 layout from HDS PAT `tblPids` rows 37489..37507 (same shape as the EAT-P022/EAT-P023-linked 0x10
-/// table, but its own signal rows link to no ECU and it is not linked to EAT-P018).
+/// PPID 0x60 layout from HDS PAT `tblPids` rows 37489..37507 (`freeze=1` unlinked duplicate of the `freeze=0`
+/// EAT-P022/EAT-P023-linked `0x10` table; not linked to EAT-P018).
 /// Carries the transmission-speed candidates VNC (output/countershaft, km/h) and VNM (input/mainshaft, km/h), shift
 /// control SO and drive/neutral/reverse positions ATPDRV/ATNP/ATPR.
 pub const PAT_60_SIGNALS: &[PatSignalDef] = &[
@@ -269,7 +358,8 @@ pub const PAT_60_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x60, symbol: "BARO", description: "BARO SENSOR", parts: &[(13, 0xFF)], converter: Some(CONV_BARO_KPA), unit: "kPa" },
 ];
 
-/// PPID 0x61 layout from HDS PAT `tblPids` rows 37508..37535: 0x60 plus ABSTH/RELTH, two-byte NEW/Nc/NM speeds and APS.
+/// PPID 0x61 layout from HDS PAT `tblPids` rows 37508..37535 (`freeze=1` unlinked duplicate of `freeze=0` `0x11`):
+/// replaces `0x60`'s `TH`/`THDEG` with `ABSTH`/`RELTH` and adds two-byte `NEW`/`Nc`/`NM` speeds and `APS`/`APS1AD`/`APS2AD`.
 pub const PAT_61_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x61, symbol: "NEB", description: "ENGINE SPEED", parts: &[(0, 0xFF)], converter: Some(CONV_RPM_50), unit: "RPM" },
     PatSignalDef { ppid: 0x61, symbol: "VNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
@@ -285,7 +375,7 @@ pub const PAT_61_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x61, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0x61, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
     PatSignalDef { ppid: 0x61, symbol: "BKSW", description: "BRAKE SWITCH", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
-    PatSignalDef { ppid: 0x61, symbol: "DIND", description: "D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x61, symbol: "DIND", description: "D4/D5/D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0x61, symbol: "PB", description: "MAP SENSOR VOLTAGE", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
     PatSignalDef { ppid: 0x61, symbol: "MAP", description: "MAP SENSOR", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
     PatSignalDef { ppid: 0x61, symbol: "PA", description: "BARO SENSOR VOLTAGE", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
@@ -298,7 +388,8 @@ pub const PAT_61_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x61, symbol: "APS2AD", description: "APP SENSOR B (V)", parts: &[(22, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
 ];
 
-/// PPID 0x62 layout from HDS PAT `tblPids` rows 37536..37560: 0x61 without APS/APS1AD/APS2AD.
+/// PPID 0x62 layout from HDS PAT `tblPids` rows 37536..37560 (`freeze=1` unlinked duplicate of `freeze=0` `0x12`):
+/// `0x61` without `APS`/`APS1AD`/`APS2AD`.
 pub const PAT_62_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x62, symbol: "NEB", description: "ENGINE SPEED", parts: &[(0, 0xFF)], converter: Some(CONV_RPM_50), unit: "RPM" },
     PatSignalDef { ppid: 0x62, symbol: "VNC", description: "COUNTERSHAFT SPEED", parts: &[(1, 0xFF)], converter: Some(CONV_SPEED), unit: "km/h" },
@@ -314,7 +405,7 @@ pub const PAT_62_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x62, symbol: "ATPDRV", description: "DRIVE POSITION", parts: &[(9, 0x04)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0x62, symbol: "SCS", description: "SCS", parts: &[(9, 0x08)], converter: Some(CONV_TYPE_P), unit: "" },
     PatSignalDef { ppid: 0x62, symbol: "BKSW", description: "BRAKE SWITCH", parts: &[(9, 0x10)], converter: Some(CONV_BOOL), unit: "" },
-    PatSignalDef { ppid: 0x62, symbol: "DIND", description: "D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
+    PatSignalDef { ppid: 0x62, symbol: "DIND", description: "D4/D5/D INDICATOR", parts: &[(9, 0x40)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0x62, symbol: "PB", description: "MAP SENSOR VOLTAGE", parts: &[(10, 0xFF)], converter: Some(CONV_VOLT_5_256), unit: "V" },
     PatSignalDef { ppid: 0x62, symbol: "MAP", description: "MAP SENSOR", parts: &[(11, 0xFF)], converter: Some(CONV_MAP_KPA), unit: "kPa" },
     PatSignalDef { ppid: 0x62, symbol: "PA", description: "BARO SENSOR VOLTAGE", parts: &[(12, 0xFF)], converter: Some(CONV_PA_V), unit: "V" },
@@ -324,8 +415,8 @@ pub const PAT_62_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x62, symbol: "NM", description: "MAINSHAFT SPEED", parts: &[(18, 0xFF), (19, 0xFF)], converter: Some(CONV_RPM_RAW), unit: "RPM" },
 ];
 
-/// PPID 0x70 layout from HDS PAT `tblPids` rows 37561..37568 (linked to no ECU): CPC solenoid currents, VSP and
-/// shift solenoids SHA/SHB plus LCA (`A/T T.C.C. SOL VLV.`, torque converter clutch solenoid).
+/// PPID 0x70 layout from HDS PAT `tblPids` rows 37561..37568 (`freeze=1` unlinked duplicate of `freeze=0` `0x20`):
+/// CPC solenoid currents, VSP and shift solenoids SHA/SHB plus LCA (`A/T T.C.C. SOL VLV.`, torque converter clutch solenoid).
 pub const PAT_70_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x70, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
     PatSignalDef { ppid: 0x70, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
@@ -337,8 +428,8 @@ pub const PAT_70_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x70, symbol: "LCA", description: "A/T T.C.C. SOL VLV.", parts: &[(5, 0x20)], converter: Some(CONV_BOOL), unit: "" },
 ];
 
-/// PPID 0x74 layout from HDS PAT `tblPids` rows 37609..37617 (linked to no ECU): 0x70 plus ICMDC/IACTC, VSP at
-/// offset 6 and SHA/SHB at offset 7; no direct shaft-speed or lock-up field.
+/// PPID 0x74 layout from HDS PAT `tblPids` rows 37609..37617 (`freeze=1`, linked to no ECU): 0x70 plus ICMDC/IACTC,
+/// VSP at offset 6 and SHA/SHB at offset 7; no direct shaft-speed or lock-up field.
 pub const PAT_74_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0x74, symbol: "ICMDA", description: "A/T C.P.C. SOL VLV. A COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
     PatSignalDef { ppid: 0x74, symbol: "IACTA", description: "A/T C.P.C. SOL VLV. A ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_CURRENT), unit: "A" },
@@ -403,8 +494,18 @@ pub const PAT_B0_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xB0, symbol: "ATINDD3M", description: "D3 INDICATOR", parts: &[(9, 0x20)], converter: Some(CONV_BOOL), unit: "" },
 ];
 
-/// PPID 0xC0 layout from HDS PAT `tblPids` rows 38054..38084 (31 switch/indicator fields, including SLC/ACC at offset 4
-/// and pressure switches at offset 5; linked to no ECU; not probed yet).
+/// PPID 0xB7 layout from HDS PAT `tblPids` rows 38021..38053 (3 linked signals; linked to EAT-P044/EAT-P100/EAT-P101,
+/// not EAT-P018; not probed yet): ATFP motor torque command/actual (`TQEOPCNT`/`TQEOPOUT`, converter 3260) and speed
+/// (`NEOPOUT`, converter 2064; `signals.csv` has `<no units>` while `converters.csv` row 2064 `out_unit=100` is `RPM`,
+/// `tblUnit[33]`). The 30 trailing `ST-#110-8`..`ST-#118-1` rows have no `tblSignal` links and are omitted.
+pub const PAT_B7_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0xB7, symbol: "TQEOPCNT", description: "ATFP MOTOR TORQUE COMMAND", parts: &[(0, 0xFF)], converter: Some(CONV_TQEOP_EAT), unit: "N_m" },
+    PatSignalDef { ppid: 0xB7, symbol: "TQEOPOUT", description: "ATFP MOTOR TORQUE ACTUAL", parts: &[(1, 0xFF)], converter: Some(CONV_TQEOP_EAT), unit: "N_m" },
+    PatSignalDef { ppid: 0xB7, symbol: "NEOPOUT", description: "ATFP MOTOR SPEED", parts: &[(2, 0xFF)], converter: Some(CONV_NEOPOUT_EAT), unit: "RPM" },
+];
+
+/// PPID 0xC0 layout from HDS PAT `tblPids` rows 38054..38084 (`freeze=1`, 31 switch/indicator fields, including SLC/ACC
+/// at offset 4 and pressure switches at offset 5; linked to no ECU; not probed yet).
 pub const PAT_C0_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xC0, symbol: "ATPNP", description: "A/T NP SWITCH", parts: &[(0, 0x01)], converter: Some(CONV_BOOL), unit: "" },
     PatSignalDef { ppid: 0xC0, symbol: "ATPN", description: "A/T N SWITCH", parts: &[(0, 0x04)], converter: Some(CONV_BOOL), unit: "" },
@@ -515,7 +616,9 @@ pub const PAT_E2_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xE2, symbol: "APAT_B", description: "APAT_B", parts: &[(7, 0xFF)], converter: None, unit: "" },
 ];
 
-/// PPID 0xE0 layout from HDS PAT `tblPids` rows 38124..38136 (only used if a non-empty payload is ever seen).
+/// PPID 0xE0 layout from HDS PAT `tblPids` rows 38124..38136 (12 signal-linked fields; only used if a non-empty payload
+/// is ever seen). Row 38135 (`HJSPNSTP`, offset 8 bit `0x01`) has no `tblSignal` link and overlaps `FCCOMAT`, so it is
+/// omitted.
 pub const PAT_E0_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xE0, symbol: "ETR", description: "ETR", parts: &[(0, 0xFF)], converter: Some(CONV_PERCENT), unit: "%" },
     PatSignalDef { ppid: 0xE0, symbol: "ECL", description: "ECL", parts: &[(1, 0xFF)], converter: Some(CONV_PERCENT), unit: "%" },
@@ -528,8 +631,20 @@ pub const PAT_E0_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xE0, symbol: "OKAT40", description: "OKAT40", parts: &[(5, 0x02)], converter: None, unit: "" },
     PatSignalDef { ppid: 0xE0, symbol: "RNOP1JF", description: "RNOP1JF", parts: &[(6, 0x01)], converter: None, unit: "" },
     PatSignalDef { ppid: 0xE0, symbol: "GRATIO", description: "AT GEAR RATIO", parts: &[(7, 0xFF)], converter: None, unit: "" },
-    PatSignalDef { ppid: 0xE0, symbol: "HJSPNSTP", description: "HJSPNSTP", parts: &[(8, 0x01)], converter: None, unit: "" },
     PatSignalDef { ppid: 0xE0, symbol: "FCCOMAT", description: "FCCOMAT", parts: &[(8, 0xFF)], converter: None, unit: "" },
+];
+
+/// PPID 0xE1 layout from HDS PAT `tblPids` rows 38137..38144 (7 linked signals, linked to no ECU; not probed yet):
+/// DFT monitor status/pressure/error/result bytes. Row 38140 (`QLSDETRN` duplicate) has no `tblSignalPidXref` link
+/// and is omitted.
+pub const PAT_E1_SIGNALS: &[PatSignalDef] = &[
+    PatSignalDef { ppid: 0xE1, symbol: "DFTMON", description: "DFTMON", parts: &[(0, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE1, symbol: "QLSDFTON", description: "QLSDFTON", parts: &[(1, 0xFF)], converter: Some(CONV_EAT_KGF), unit: "kgf/cm2" },
+    PatSignalDef { ppid: 0xE1, symbol: "QLSDFTOF", description: "QLSDFTOF", parts: &[(2, 0xFF)], converter: Some(CONV_EAT_KGF), unit: "kgf/cm2" },
+    PatSignalDef { ppid: 0xE1, symbol: "QLSDETRN", description: "QLSDETRN", parts: &[(3, 0xFF)], converter: Some(CONV_EAT_KGF), unit: "kgf/cm2" },
+    PatSignalDef { ppid: 0xE1, symbol: "QLSDETRF", description: "QLSDETRF", parts: &[(4, 0xFF)], converter: Some(CONV_EAT_KGF), unit: "kgf/cm2" },
+    PatSignalDef { ppid: 0xE1, symbol: "DFTERRCD", description: "DFTERRCD", parts: &[(5, 0xFF)], converter: None, unit: "" },
+    PatSignalDef { ppid: 0xE1, symbol: "DFTRSLT", description: "DFTRSLT", parts: &[(6, 0xFF)], converter: None, unit: "" },
 ];
 
 /// Build the read-only INFO71 request for `ppid`: `45 05 71 <ppid> <checksum>`.
@@ -904,10 +1019,10 @@ impl PatPacket {
         (self.ppid == 0x21).then(|| self.field("VSP")).flatten().and_then(|f| f.value)
     }
 
-    /// One-line summary of the unverified 0x12 and 0x60/0x61/0x62 transmission fields when present: VNC/VNM km/h
+    /// One-line summary of the unverified 0x10..=0x12 and 0x60..=0x62 transmission fields when present: VNC/VNM km/h
     /// speeds, two-byte Nc/NM RPM speeds, shift state SO and drive position ATPDRV.
     pub fn transmission_summary(&self) -> Option<String> {
-        if !matches!(self.ppid, 0x12 | 0x60..=0x62) || self.confidence != PatConfidence::Unverified {
+        if !matches!(self.ppid, 0x10..=0x12 | 0x60..=0x62) || self.confidence != PatConfidence::Unverified {
             return None;
         }
         let mut parts = Vec::new();
@@ -1044,6 +1159,9 @@ fn convert(converter: Option<u16>, raw: u64) -> (Option<f64>, Option<&'static st
             (Some(x), text)
         }
         Some(CONV_PERCENT_240) => (Some(x * 0.41666001081466675), None),
+        Some(CONV_EAT_KGF) => (Some(x * 0.05000000074505806), None),
+        Some(CONV_NEOPOUT_EAT) => (Some(x * 20.0), None),
+        Some(CONV_TQEOP_EAT) => (Some(x * 0.004999999888241291), None),
         Some(_) => (None, None),
         None => (Some(x), None),
     }
@@ -1112,9 +1230,19 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             "HDS PAT tblPids 0xB0 layout (rows 37631..37677, 47 fields: shift/gear/OD/snow/LED/indicator switches, MAPS at offset 4, SLC/ACC at offset 5, pressure switches at offset 8) is linked to many older EAT ECUs but not EAT-P018; not probed yet. Decoded fields are unverified.",
             PAT_B0_SIGNALS,
         ),
+        0xB7 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0xB7 layout (rows 38021..38053, 3 linked signals: TQEOPCNT/TQEOPOUT ATFP motor torque, NEOPOUT speed) is linked to EAT-P044/EAT-P100/EAT-P101, not EAT-P018; 30 trailing ST-#110-8..ST-#118-1 rows have no tblSignal links and are omitted. Not probed yet; decoded fields are unverified.",
+            PAT_B7_SIGNALS,
+        ),
+        0xB1..=0xB4 => (
+            PatConfidence::Unknown,
+            "HDS PAT tblPids rows 37678..37954 (0xB1..0xB4: 72/75/88/42 = 277 ST-#... rows) have zero tblSignalPidXref, tblEcuSignalXRef or converter links (44 ST-# rows in tblSignal have no PID or ECU link); raw payload only.",
+            &[],
+        ),
         0xC0 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xC0 layout (rows 38054..38084, 31 switch/indicator fields: MAPS-less/indicator variant with SLC/ACC at offset 4 and pressure switches at offset 5) is linked to no ECU; not probed yet. Decoded fields are unverified.",
+            "HDS PAT tblPids 0xC0 layout (rows 38054..38084, freeze=1, 31 switch/indicator fields: MAPS-less/indicator variant with SLC/ACC at offset 4 and pressure switches at offset 5) is linked to no ECU; not probed yet. Decoded fields are unverified.",
             PAT_C0_SIGNALS,
         ),
         0xB5 | 0xB6 => (
@@ -1124,32 +1252,32 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x21 => (
             PatConfidence::ThermalObserved,
-            "HDS PAT tblPids 0x21 layout (shared with EAT-P022, not linked to EAT-P018 by tblEcuSignalXRef). On the Element captures TATF/TFT (offsets 8/9) track ATF temperature on a smooth NTC-like curve: 16/29/30/31/44/49/67 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.16 V (44 degC is HC35's 61 54); other fields remain unverified on EAT-P018.",
+            "HDS PAT tblPids 0x21 layout (freeze=0, shared with EAT-P022, not linked to EAT-P018 by tblEcuSignalXRef). On the Element captures TATF/TFT (offsets 8/9) track ATF temperature on a smooth NTC-like curve: 16/29/30/31/44/49/67 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.16 V (44 degC is HC35's 61 54); other fields remain unverified on EAT-P018.",
             PAT_21_SIGNALS,
         ),
         0x71 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x71 has the same layout as 0x21, but its signal rows are linked to no ECU and the Element payload stayed byte-identical across every session and thermal state (offsets 8/9 = 5B 57). It is NOT verified ATF temperature; treat every field as unverified.",
+            "HDS PAT tblPids 0x71 is the freeze=1 unlinked duplicate of freeze=0 0x21; its signal rows are linked to no ECU and the Element payload stayed byte-identical across every session and thermal state (offsets 8/9 = 5B 57). It is NOT verified ATF temperature; treat every field as unverified.",
             PAT_21_SIGNALS,
         ),
         0x22 | 0x72 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x22/0x72 layout (0x21 plus SHD) is linked to no EAT-P018 ECU. HC24 (2026-12-18, parked, ignition on, engine off) probed both and got valid empty replies (05 05 71 22 63 / 05 05 71 72 13); decoded fields are unverified.",
+            "HDS PAT tblPids 0x22/0x72 layout (0x21 plus SHD; 0x22 is freeze=0 linked to other ECUs, 0x72 is the freeze=1 unlinked duplicate) is linked to no EAT-P018 ECU. HC24 (2026-12-18, parked, ignition on, engine off) probed both and got valid empty replies (05 05 71 22 63 / 05 05 71 72 13); decoded fields are unverified.",
             PAT_22_SIGNALS,
         ),
         0x25 | 0x75 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE) is linked to no EAT-P018 ECU. HC24 (2026-12-18, parked, ignition on, engine off) probed both and got valid empty replies (05 05 71 25 60 / 05 05 71 75 10); decoded fields are unverified.",
+            "HDS PAT tblPids 0x25/0x75 layout (0x22 without SHE; 0x25 is freeze=0 linked to other ECUs, 0x75 is the freeze=1 unlinked duplicate) is linked to no EAT-P018 ECU. HC24 (2026-12-18, parked, ignition on, engine off) probed both and got valid empty replies (05 05 71 25 60 / 05 05 71 75 10); decoded fields are unverified.",
             PAT_25_SIGNALS,
         ),
         0x24 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x24 layout (rows 37452..37475, linked to EAT-P022/EAT-P023, not EAT-P018) has nine signal-linked fields: C.P.C. solenoid currents, VSP (km/h) at offset 6 and SHA/SHB at offset 7 bits 0x01/0x02. Other rows overlap or link no signal (IACTDR/IACTCPC/IACTDN/SHO-P/VEL/VLVABS/PDN) and are omitted. Not probed on EAT-P018 yet; decoded fields are unverified.",
+            "HDS PAT tblPids 0x24 layout (rows 37452..37475, freeze=0, linked to EAT-P022/EAT-P023, not EAT-P018) has nine signal-linked fields: C.P.C. solenoid currents, VSP (km/h) at offset 6 and SHA/SHB at offset 7 bits 0x01/0x02. 15 other rows overlap or link no signal (IACTDR/IACTCPC x2/IACTDN/SHA at offset 3/SHO-P/VEL/VLVEL/VLVABS/VLVABRSL/VLVABSRR/PDNAD/PDN) and are omitted. Not probed on EAT-P018 yet; decoded fields are unverified.",
             PAT_24_SIGNALS,
         ),
         0x20 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x20 layout (rows 37404..37411, 8 fields; linked to EAT-P022/EAT-P023, not EAT-P018) is the same shape as 0x70: C.P.C. solenoid currents, VSP (km/h) at offset 4, shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20). HC35 (2026-12-19, KOEO Park) probed it and got a valid empty reply (05 05 71 20 65); availability with the engine running is untested. Decoded fields are unverified.",
+            "HDS PAT tblPids 0x20 layout (rows 37404..37411, freeze=0, 8 fields; linked to EAT-P022/EAT-P023, not EAT-P018) is the linked twin of freeze=1 unlinked 0x70: C.P.C. solenoid currents, VSP (km/h) at offset 4, shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20). HC35 (2026-12-19, KOEO Park) probed it and got a valid empty reply (05 05 71 20 65); availability with the engine running is untested. Decoded fields are unverified.",
             PAT_70_SIGNALS,
         ),
         0x12 => (
@@ -1159,12 +1287,12 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x60 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x60 layout (same shape as the EAT-P022/EAT-P023-linked 0x10 table, but its own signal rows link to no ECU; not linked to EAT-P018) carries transmission speeds VNC/VNM (km/h), shift control SO and positions ATPDRV/ATNP/ATPR. HC23 (2026-12-18, parked) probed it and got a valid empty reply (05 05 71 60 25); decoded fields are unverified.",
+            "HDS PAT tblPids 0x60 layout (freeze=1 unlinked duplicate of freeze=0 EAT-P022/EAT-P023-linked 0x10; not linked to EAT-P018) carries transmission speeds VNC/VNM (km/h), shift control SO and positions ATPDRV/ATNP/ATPR. HC23 (2026-12-18, parked) probed it and got a valid empty reply (05 05 71 60 25); decoded fields are unverified.",
             PAT_60_SIGNALS,
         ),
         0x61 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x61 layout (same shape as the EAT-P022/EAT-P023-linked 0x11 table, but its own signal rows link to no ECU; not linked to EAT-P018) adds ABSTH/RELTH, two-byte NEW/Nc/NM speeds and APS to 0x60. HC23 (2026-12-18, parked) probed it and got a valid empty reply (05 05 71 61 24); decoded fields are unverified.",
+            "HDS PAT tblPids 0x61 layout (freeze=1 unlinked duplicate of freeze=0 EAT-P022/EAT-P023-linked 0x11; not linked to EAT-P018) replaces 0x60's TH/THDEG with ABSTH/RELTH and adds two-byte NEW/Nc/NM speeds and APS/APS1AD/APS2AD. HC23 (2026-12-18, parked) probed it and got a valid empty reply (05 05 71 61 24); decoded fields are unverified.",
             PAT_61_SIGNALS,
         ),
         0x62 => (
@@ -1174,12 +1302,12 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x70 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x70 layout (rows 37561..37568) has C.P.C. solenoid currents, VSP (km/h), shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20); its signal rows link to no ECU. HC30 (2026-12-19, engine off/idle A/C off/on, stationary Park) probed it under all three conditions and got valid empty replies. Decoded fields are unverified.",
+            "HDS PAT tblPids 0x70 layout (rows 37561..37568, freeze=1 unlinked duplicate of freeze=0 0x20) has C.P.C. solenoid currents, VSP (km/h), shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20); its signal rows link to no ECU. HC30 (2026-12-19, engine off/idle A/C off/on, stationary Park) probed it under all three conditions and got valid empty replies. Decoded fields are unverified.",
             PAT_70_SIGNALS,
         ),
         0x74 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x74 layout (rows 37609..37617) has C.P.C. solenoid currents, VSP (km/h) and shift solenoids SHA/SHB (no direct shaft-speed or lock-up field); its signal rows link to no ECU. HC31.1 (2026-12-19, KOEO Park) probed it and got a valid empty reply. Decoded fields are unverified.",
+            "HDS PAT tblPids 0x74 layout (rows 37609..37617, freeze=1) has C.P.C. solenoid currents, VSP (km/h) and shift solenoids SHA/SHB (no direct shaft-speed or lock-up field); its signal rows link to no ECU. HC31.1 (2026-12-19, KOEO Park) probed it and got a valid empty reply. Decoded fields are unverified.",
             PAT_74_SIGNALS,
         ),
         0xFE => (
@@ -1199,8 +1327,13 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0xE0 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xE0 layout exists but no ECU links to its signal rows; fields are unverified.",
+            "HDS PAT tblPids 0xE0 layout exists (12 signal-linked fields; unlinked overlapping row 38135 HJSPNSTP omitted) but no ECU links to its signal rows; fields are unverified.",
             PAT_E0_SIGNALS,
+        ),
+        0xE1 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0xE1 layout (rows 38137..38144, 7 linked signals: DFTMON, QLSDFTON/QLSDFTOF/QLSDETRN/QLSDETRF in kgf/cm2, DFTERRCD, DFTRSLT; unlinked duplicate row 38140 QLSDETRN omitted) is linked to no ECU; not probed yet. Decoded fields are unverified.",
+            PAT_E1_SIGNALS,
         ),
         0xC5 => (
             PatConfidence::Unverified,
@@ -1208,14 +1341,19 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             &[],
         ),
         0x23 | 0x73 => (
-            PatConfidence::Unknown,
-            "HDS PAT tables exist for 0x23/0x73 (0x23 adds LC at offset 7 bit 0x20), but the Element captures returned valid empty replies; raw payload only, layout unverified.",
-            &[],
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x23/0x73 layout (rows 37439..37451 / 37596..37608, freeze=0/freeze=1: 0x21 plus LC at offset 7 bit 0x20 instead of SHE; 0x23 linked to EAT-P022/EAT-P023, 0x73 freeze=1 unlinked). Element captures returned valid empty replies (05 05 71 23 62 / 05 05 71 73 12); decoded fields are unverified.",
+            PAT_23_SIGNALS,
         ),
-        0x10 | 0x11 => (
-            PatConfidence::Unknown,
-            "HDS PAT tblPids has rows for 0x10/0x11/0x12 (same shape as 0x60/0x61/0x62, linked to EAT-P022/EAT-P023 rather than EAT-P018); 0x10 and 0x11 returned valid empty replies on the Element captures; raw payload only, not decoded.",
-            &[],
+        0x10 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x10 layout (rows 37332..37350, freeze=0, 19 signals; linked to EAT-P022/EAT-P023, not EAT-P018; freeze=1 unlinked twin is 0x60) is the twin shape of 0x60 using converter 2562 (*5/255) on TH/TW/PB. Element capture returned a valid empty reply (05 05 71 10 75); decoded fields are unverified.",
+            PAT_10_SIGNALS,
+        ),
+        0x11 => (
+            PatConfidence::Unverified,
+            "HDS PAT tblPids 0x11 layout (rows 37351..37378, freeze=0, 25 signals; linked to EAT-P022/EAT-P023, not EAT-P018; freeze=1 unlinked twin is 0x61) is the twin shape of 0x61 using converter 2562 (*5/255) on TW/PB/APS1AD/APS2AD. Element capture returned a valid empty reply (05 05 71 11 74); decoded fields are unverified.",
+            PAT_11_SIGNALS,
         ),
         0x33 => (
             PatConfidence::Unknown,
@@ -1228,12 +1366,13 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
             &[],
         ),
     };
-    // Shared HDS layouts (0x71 uses 0x21's rows; 0x72 uses 0x22's; 0x75 uses 0x25's; 0x20 uses 0x70's shape): filter by the table's own PPID
-    // and keep the requested PPID on fields.
+    // Shared HDS layouts (0x71 uses 0x21's rows; 0x72 uses 0x22's; 0x73 uses 0x23's; 0x75 uses 0x25's; 0x20 uses
+    // 0x70's shape): filter by the table's own PPID and keep the requested PPID on fields.
     let def_ppid = match ppid {
         0x20 => 0x70,
         0x71 => 0x21,
         0x72 => 0x22,
+        0x73 => 0x23,
         0x75 => 0x25,
         _ => ppid,
     };

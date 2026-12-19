@@ -34,7 +34,7 @@ const DEFAULT_INTERVAL_MS: u64 = 1000;
 
 fn usage() -> String {
     format!(
-        "usage: pat-session PORT [--ppid LIST] [--info72 PPID:PSN:BYTES[,..]] [--all] [--iso9141-init] [--baud N] [--cycles N] [--interval-ms MS] [--log FILE] [--json]   (DIAG-H row {ROW} PAT; default PPIDs 00,21,B5,B6; default baud {PAT_BAUD})"
+        "usage: pat-session PORT [--ppid LIST] [--info72 PPID:PSN:BYTES[,..]] [--all] [--iso9141-init] [--baud N] [--cycles N] [--interval-ms MS] [--log FILE] [--json] [-h|--help]   (DIAG-H row {ROW} PAT; default PPIDs 00,21,B5,B6; default baud {PAT_BAUD})"
     )
 }
 
@@ -304,6 +304,7 @@ fn drive<L: DiagHLink, W: Write>(
                     if let Some(summary) = packet.transmission_summary() {
                         let origin = match ppid {
                             0x62 => "HDS 0x60/0x61/0x62 layout; unverified on EAT-P018, and the issue #20 0x62 payload matched a stored P0420 freeze frame",
+                            0x10 | 0x11 => "HDS PAT 0x10/0x11 layout (linked to EAT-P022/EAT-P023 in tblEcuSignalXRef); unverified on EAT-P018, where Element captures returned valid empty replies",
                             0x12 => "HDS PAT 0x12 layout (linked to EAT-P022/EAT-P023 in tblEcuSignalXRef); unverified on EAT-P018, where HC30-HC32 returned dynamic 20-byte payloads",
                             _ => "HDS 0x60/0x61/0x62 layout; unverified on EAT-P018",
                         };
@@ -419,7 +420,12 @@ fn drive<L: DiagHLink, W: Write>(
     if !as_json {
         let _ = writeln!(out, "TX {stop_tx}");
     }
-    client.stop().map_err(|e| e.to_string())?;
+    let stop_err = client.stop().err().map(|e| e.to_string());
+    if !as_json {
+        if let Some(ref err) = stop_err {
+            eprintln!("warning: stop failed: {err}");
+        }
+    }
 
     if as_json {
         let arr: Vec<Value> = readings
@@ -473,7 +479,7 @@ fn drive<L: DiagHLink, W: Write>(
                 })
             })
             .collect();
-        let doc = json!({
+        let mut doc = json!({
             "row": ROW,
             "system": "PAT",
             "protocol": "Honda DIAG-H",
@@ -487,9 +493,15 @@ fn drive<L: DiagHLink, W: Write>(
             "readings": arr,
             "stop_tx": stop_tx,
         });
+        if let Some(ref err) = stop_err {
+            doc["stop_error"] = json!(err);
+        }
         writeln!(out, "{}", serde_json::to_string_pretty(&doc).unwrap()).map_err(|e| e.to_string())?;
     }
-    Ok(())
+    match stop_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
 }
 
 pub fn run<W: Write>(args: &[String], out: &mut W) -> Result<(), String> {
@@ -498,6 +510,10 @@ pub fn run<W: Write>(args: &[String], out: &mut W) -> Result<(), String> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "-h" | "--help" => {
+                writeln!(out, "{}", usage()).map_err(|e| e.to_string())?;
+                return Ok(());
+            }
             "--json" => as_json = true,
             "--all" => all = true,
             "--iso9141-init" => iso9141_init = true,
@@ -680,5 +696,41 @@ mod tests {
         for frame in sent.iter() {
             assert!(frame[0] == 0x45 || frame == &pat_profile().stop.to_vec(), "unexpected frame after slow init: {frame:02X?}");
         }
+    }
+
+    #[test]
+    fn stop_error_does_not_drop_readings_or_json_output() {
+        struct FailStopLink {
+            replies: VecDeque<Vec<u8>>,
+            stop: Vec<u8>,
+        }
+        impl DiagHLink for FailStopLink {
+            fn send(&mut self, message: &[u8]) -> Result<(), DiagHError> {
+                if message == self.stop.as_slice() {
+                    return Err(DiagHError::Error("cable unplugged".into()));
+                }
+                Ok(())
+            }
+            fn recv(&mut self, _timeout: f64) -> Result<Option<Vec<u8>>, DiagHError> {
+                Ok(self.replies.pop_front())
+            }
+        }
+
+        let init = SlowInit { address: 0x33, kb1: 0x08, kb2: 0x08, echo_bytes: 0 };
+        let id_reply = hex_bytes("05 0A 71 00 28 03 01 01 00 53");
+        let link = FailStopLink { replies: VecDeque::from(vec![id_reply.clone()]), stop: pat_profile().stop.to_vec() };
+        let mut out = vec![];
+        let err = drive(PatClient::new(link), opts(Some(init.clone()), true), None, &mut out).unwrap_err();
+        assert!(err.contains("cable unplugged"), "{err}");
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["readings"][0]["packet"]["ecu_id"], "2803010100");
+        assert!(v["stop_error"].as_str().unwrap().contains("cable unplugged"), "{v}");
+
+        let link = FailStopLink { replies: VecDeque::from(vec![id_reply]), stop: pat_profile().stop.to_vec() };
+        let mut out = vec![];
+        let err = drive(PatClient::new(link), opts(Some(init), false), None, &mut out).unwrap_err();
+        assert!(err.contains("cable unplugged"), "{err}");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("ECU ID 2803010100"), "{text}");
     }
 }

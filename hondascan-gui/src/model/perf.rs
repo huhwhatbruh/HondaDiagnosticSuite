@@ -56,6 +56,7 @@ impl qobject::AppModel {
             let ask = self.as_mut().rust_mut().perf_state.poll(role).and_then(|p| p.live.due(&[]).map(|d| (p.ecu.clone(), d)));
             if let Some((e, dids)) = ask {
                 self.rpc("live", json!({ "address": e.address, "system": e.system, "dids": dids }), move |mut m, r| {
+                    if *m.link() != 2 { return; }
                     m.as_mut().rust_mut().perf_state.answered(role, r);
                     m.publish_perf();
                 });

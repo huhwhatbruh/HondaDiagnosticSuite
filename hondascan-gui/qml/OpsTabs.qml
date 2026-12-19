@@ -34,11 +34,44 @@ Column {
                 id: col
                 x: Theme.inset; y: 16; width: parent.width - 2 * Theme.inset; spacing: 6
                 Item {
-                    width: parent.width; height: 32
-                    Text { id: name; anchors.verticalCenter: parent.verticalCenter; text: card.modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t18; weight: Font.DemiBold } }
-                    Text { id: meta; anchors { left: name.right; leftMargin: 10; baseline: name.baseline } text: root.isTests ? card.modelData.did + " · " + card.modelData.hold : card.modelData.when; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
-                    Text { visible: !root.isTests && !!card.modelData.no_stop; anchors { left: meta.right; leftMargin: 10; baseline: name.baseline } text: card.modelData.no_stop || ""; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
+                    width: parent.width
+                    height: Math.max(headerText.implicitHeight, actions.implicitHeight, 32)
+                    Column {
+                        id: headerText
+                        anchors { left: parent.left; right: actions.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                        spacing: 2
+                        Text {
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: card.modelData.name
+                            color: Theme.foreground
+                            font { family: Theme.sans; pixelSize: Theme.t18; weight: Font.DemiBold }
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 10
+                            visible: metaText.text !== "" || noStopText.visible
+                            Text {
+                                id: metaText
+                                width: Math.min(implicitWidth, parent.width)
+                                wrapMode: Text.WordWrap
+                                text: root.isTests ? card.modelData.did + " · " + card.modelData.hold : (card.modelData.when || "")
+                                color: Theme.mutedFg
+                                font { family: Theme.mono; pixelSize: Theme.t12 }
+                            }
+                            Text {
+                                id: noStopText
+                                visible: !root.isTests && !!card.modelData.no_stop
+                                width: Math.min(implicitWidth, parent.width)
+                                wrapMode: Text.WordWrap
+                                text: card.modelData.no_stop || ""
+                                color: Theme.mutedFg
+                                font { family: Theme.mono; pixelSize: Theme.t12 }
+                            }
+                        }
+                    }
                     Row {
+                        id: actions
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                         spacing: 8
                         Repeater {

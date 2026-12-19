@@ -4,7 +4,7 @@ import com.hondascan.app
 
 // Asked once, the first time the app is opened: whether to send the project a summary of the car and adapter, so it can see
 // which cars work. Nothing goes until Share is pressed; closing the card without answering counts as No thanks, so it is never
-// asked twice. The same choice stays in the sidebar.
+// asked twice. It can be turned off with hondascan share off.
 Sheet {
     id: root
     width: 480
@@ -36,14 +36,19 @@ Sheet {
         }
         Text {
             width: parent.width; wrapMode: Text.WordWrap; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 }
-            text: "Your VIN, name, address and driving data stay on this computer. A report goes out only when there is something new, at most five a day, and you can turn it off any time in the sidebar."
+            text: "Your VIN, name, address and driving data stay on this computer. A report goes out only when there is something new, at most five a day, and you can turn it off any time by running hondascan share off."
         }
-        Text {
+        Tappable {
             visible: AppModel.shareText !== ""
-            width: parent.width
-            text: root.shown ? "Hide the exact report" : "See the exact report"
-            color: Theme.accent; font { family: Theme.sans; pixelSize: Theme.t12; underline: true }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.shown = !root.shown }
+            width: reportLink.implicitWidth
+            height: reportLink.implicitHeight
+            text: reportLink.text
+            onClicked: root.shown = !root.shown
+            Text {
+                id: reportLink
+                text: root.shown ? "Hide the exact report" : "See the exact report"
+                color: Theme.link; font { family: Theme.sans; pixelSize: Theme.t12; underline: true }
+            }
         }
         Flickable {
             visible: root.shown && AppModel.shareText !== ""

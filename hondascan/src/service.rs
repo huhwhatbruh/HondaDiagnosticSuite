@@ -8,7 +8,7 @@ use crate::actuatorrun::ActuatorRun;
 use crate::db::Database;
 use crate::history;
 use crate::honda::{Ecu as HondaEcu, HondaCan};
-use crate::ident::{read_ecu_info, read_identity, read_vin};
+use crate::ident::{read_ecu_info, read_identity, read_vin_and_chassis};
 use crate::livedata::{LiveData, Reading, Signal};
 use crate::monitor::{Monitor, Task};
 use crate::recorder::{dtc_records, Def, EcuInfo, Recorder};
@@ -336,7 +336,8 @@ impl Service {
         let seconds = round_to(t0.elapsed().as_secs_f64(), 3);
         let mut order: Vec<u32> = ecus.iter().map(|e| e.address).collect::<BTreeSet<_>>().into_iter().collect();
         order.sort_by_key(|a| ecus.iter().find(|x| x.address == *a).is_some_and(|x| !ENGINE.contains(&x.system_type.as_str())));
-        let vin = read_vin(self.hc()?, &order)?.unwrap_or_else(|| "UNKNOWN".to_string());
+        let (vin, chassis) = read_vin_and_chassis(self.hc()?, &order)?;
+        let vin = vin.unwrap_or_else(|| "UNKNOWN".to_string());
         self.vin = Some(vin.clone());
         self.end("rescan");
         let store = self.store()?;
@@ -344,6 +345,7 @@ impl Service {
         // write reads may have moved -- self.ecus must not point at a scan whose frames are not being recorded.
         let mut rec = Recorder::with_map_limits(store, self.capture.clone(), &vin, &self.spec, ecus.clone(), seconds, self.map_limits)?;
         rec.wakeup = self.hc.as_ref().and_then(|h| h.last_wakeup.clone());
+        rec.chassis = chassis;
         self.ecus = ecus.clone();
         self.scan_generation += 1;
         if let Some(hc) = self.hc.as_mut() {
@@ -483,7 +485,17 @@ impl Service {
             let any = |k: &str| ch[k].as_array().is_some_and(|a| !a.is_empty());
             if (any("appeared") || any("present")) && !ecu.system.is_empty() {
                 // freeze data of a new code, or of one stored before we connected: first in line
-                let frz: Vec<(EcuInfo, i64)> = self.live.dids(&ecu.system, "FreezeData").into_iter().filter(|d| !self.live.signals(&ecu.system, *d).is_empty()).map(|d| (ecu.clone(), d)).collect();
+                let frz: Vec<(EcuInfo, i64)> = self
+                    .live
+                    .dids(&ecu.system, "FreezeData")
+                    .into_iter()
+                    .filter(|d| {
+                        !self.live.signals(&ecu.system, *d).is_empty()
+                            && !self.monitor.unsupported.contains(&(ecu.address, *d))
+                            && !self.monitor.snap_queue.iter().any(|(e, qd)| e.address == ecu.address && *qd == *d)
+                    })
+                    .map(|d| (ecu.clone(), d))
+                    .collect();
                 self.monitor.snap_queue.splice(0..0, frz);
             }
         }
@@ -689,9 +701,9 @@ impl Service {
             Task::Wake => {
                 let addrs: Vec<u32> = self.monitor.ecus.iter().map(|e| e.address).collect::<BTreeSet<_>>().into_iter().collect();
                 if !addrs.is_empty() && !self.hc()?.present(&addrs, crate::uds::P2)?.is_empty() {
-                    (self.emit)("car", json!({"state": "on"}));
-                    self.monitor.asleep = false;
                     let mut started = self.scan(None)?;
+                    self.monitor.asleep = false;
+                    (self.emit)("car", json!({"state": "on"}));
                     if let Some(o) = started.as_object_mut() {
                         o.insert("state".into(), json!("started"));
                     }

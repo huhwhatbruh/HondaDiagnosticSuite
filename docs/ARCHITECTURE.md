@@ -7,7 +7,7 @@ in `hondascan/`; the desktop app renders what the backend reports and adds no di
 
 | Path | What it is |
 |---|---|
-| `hondascan/` | The core library and its binaries: `hondascan` (command line), `hondascan-rpc` (JSON-lines backend for the desktop app), `build-db` (builds the database from the shipped `.db`), `hondascan-model` (the rule/converter model used by the project's differential checks), `profile-from-capture`, and the protocol probe tools |
+| `hondascan/` | The core library and its binaries: `hondascan` (command line), `hondascan-rpc` (JSON-lines backend for the desktop app), `build-db` (builds the database from the maintainer's private research CSVs), `hondascan-model` (the rule/converter model used by the project's differential checks), `profile-from-capture`, and the protocol probe tools |
 | `hondascan-gui/` | The Qt 6 / QML desktop app (`hondascan-gui`): Rust logic in `src/` (cxx-qt bridge in `src/model.rs`), screens in `qml/` |
 | `hondascan-gui/package/` | The packager that lays out an archive: executables, bundled Qt, database copy, udev rule, README, `VERSION` |
 | `rust-toolchain.toml` | The Rust version the release is built and checked with |
@@ -28,7 +28,7 @@ hondascan-gui  --JSON lines over stdin/stdout-->  hondascan-rpc
                                                  the car / simulated car
 ```
 
-- `hondascan/src/rpc.rs` is the method table the desktop app uses (`scan`, `dtc`, `live`, `condition`, `writes`, ...).
+- `hondascan/src/rpc.rs` is the method table the desktop app uses (`scan`, `dtcs`, `live`, `condition`, `write_functions`, `write_run`, `write_cancel`, ...).
 - `hondascan/src/cli.rs` is the command-line front end; it calls the same library functions.
 - `hondascan/src/transport/` holds the physical links: `socketcan.rs`, `can.rs`, `serial.rs`, `elm327.rs`, `elm_link.rs` /
   `elm_kline.rs`, `j2534.rs` (loads any vendor J2534 library; the GD101's native driver is `drivers/gd101_j2534.c`),
@@ -54,8 +54,9 @@ Reads are the default. Anything that changes the car is a separate, narrow path:
 - `audit.rs` writes an append-only JSON-lines record under the hondascan home (`audit/writes.jsonl`) and fsyncs the attempt
   before a frame goes out. `handback.rs` records an in-flight operation and, after a crash or killed process, re-verifies the
   VIN and the allowlist before handing control back.
-- `preflight.rs` and `selfcheck.rs` guard the install and refuse operations on the simulated car that would be unsafe on a
-  real one.
+- `preflight.rs` checks whether the adapter is simulated, the VIN matches and core CAN systems answered; `selfcheck.rs` runs
+  the installation self-check (database, writable directories, bundled driver, serial ports, udev rule, compiler and any
+  pending operation).
 
 ## Database
 
@@ -76,7 +77,7 @@ Reads are the default. Anything that changes the car is a separate, narrow path:
   a car: `hondascan -a sim scan`.
 - **Release checks:** the release pipeline runs `cargo clippy --all-targets -- -D warnings` and the test suite for both
   crates and the packager, exports the public tree with a leak check, builds the archives in containers, and verifies the
-  archives (hash, glibc ceiling, no private data, the simulated scan and a refused clear). There is no CI; the pipeline is a
+  archives (hash, glibc ceiling, no private data, the simulated scan and a simulated `clear`). There is no CI; the pipeline is a
   script (`release.py`) run on the maintainer's machine before every release.
 
 ## Where to change what
@@ -91,7 +92,7 @@ Reads are the default. Anything that changes the car is a separate, narrow path:
 | An archive layout or bundled file | `hondascan-gui/package/src/bin/package.rs` |
 | Public documentation or release text | this repo's `public-export/overlay/` (in the maintainer's tree); the public repo is generated from it |
 
-## Contacts in the code
+## Comments in the code
 
 Module headers (`//!`) carry the design rationale and, for protocol facts, the source (firmware address, HDS function or
 database table). Keep them current when changing behaviour; see `CONTRIBUTING.md`.

@@ -720,7 +720,7 @@ fn share(io: &mut Io, action: &str, out: Option<&str>, yes: bool) -> i32 {
         },
         _ => {
             let Some(text) = crate::share::preview(&store, &root) else {
-                out!(io, "nothing to share yet: no session on a real adapter has finished");
+                out!(io, "nothing to share yet: no session on a real adapter has finished and no error has been recorded");
                 return 0;
             };
             match action {

@@ -74,9 +74,12 @@ impl CanBus for MvciBus {
             }
             // `poll` returns one queued message. Transmit echoes carry no data; an empty buffer means keep waiting.
             match chan.poll(remaining.min(Duration::from_millis(500))) {
-                Ok(Some(msg)) if !msg.is_indication() => return frame_of(msg),
-                Ok(_) => {}
-                Err(Error::Timeout(_)) => return None,
+                Ok(Some(msg)) if !msg.is_indication() => {
+                    if let Some(frame) = frame_of(msg) {
+                        return Some(frame);
+                    }
+                }
+                Ok(_) | Err(Error::Timeout(_)) => {}
                 Err(_) => return None,
             }
         }

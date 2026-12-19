@@ -39,7 +39,8 @@ impl Live {
     /// The answer to the request `due` started; `every` is the pause before the next one.
     pub fn answered(&mut self, r: Result<Value, String>, every: Duration) {
         let t0 = self.asked_at.take().unwrap_or_else(Instant::now);
-        self.next = t0 + every;
+        let now = Instant::now();
+        self.next = now + every;
         match r {
             Ok(v) => { self.ms = t0.elapsed().as_millis() as u32; self.take(crate::api::parse(v).unwrap_or_default()); }
             Err(e) => self.fail(&e),
