@@ -276,3 +276,101 @@ fn main() {
         std::process::exit(1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn write_file(path: &Path, text: &str) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, text).unwrap();
+    }
+
+    fn fixture(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hondascan-build-db-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Minimal decoded-table tree with only the columns/rows build-db reads; empty tables keep their real headers.
+    fn minimal_tree(src: &Path, can_address_row: &str, diagh_row: &str) {
+        let files: &[(&str, &str, &str)] = &[
+            ("system_properties.csv", "system_row,system,prop_id,property,slot,value", ""),
+            ("system_types.csv", "row,name,abbr", "0,TYPE,TY\n"),
+            ("systems.csv", "row,name,vendor_protocol?,type_idx?,display_en?", "0,SYS,VCAN,0,\n"),
+            ("can_address_map.csv", "address,address_hex,system_type,rule,db_system_hint", can_address_row),
+            ("dtc.csv", "row,system_row,system,honda_main,honda_sub,sae,mnemonic_key,description_en,sae_subcode,temporary,priority,help_screen", ""),
+            ("dtc_with_help.csv", "row,system,honda_code,sae,description_en,help_key,help_text", ""),
+            ("help_en/Help.csv", "key,offset,html_bytes,text", ""),
+            ("ecus.csv", "row,system_row,system,ecu_id_string,ecu_name", ""),
+            ("can_packets.csv", "system,did,size,kind", ""),
+            ("can_packet_usage.csv", "system,usage,did", ""),
+            ("signals.csv", "row,symbol,description_en,screen,unit,quantity_id,unit_conv_group,freeze_data,appearance,property_flags,unique_id,desc_msg_id", ""),
+            ("can_signal_parts.csv", "system,did,did_in_packets,signal_row,symbol,description,unit,part,pid_symbol,offset,mask,converters", ""),
+            ("kwp_signal_parts.csv", "system,did,did_in_packets,signal_row,symbol,description,unit,part,pid_symbol,offset,mask,converters", ""),
+            ("diagh_dtc_map.csv", "system,honda_main,honda_sub,dtc_row,pid_row,symbol,address,mask,ppid", diagh_row),
+            ("converters.csv", "row,in_quantity,in_unit,out_quantity,out_unit,equation_idx,formula", ""),
+            ("units.csv", "unit_id,unit", ""),
+            ("converter_coefficients.csv", "converter,index,value", ""),
+            ("converter_map.csv", "converter,index,x,y", ""),
+            ("converter_states.csv", "converter,index,low,high,message_id,led,text", ""),
+        ];
+        for (name, header, body) in files {
+            let mut text = String::from(*header);
+            text.push('\n');
+            text.push_str(body);
+            write_file(&src.join(name), &text);
+        }
+    }
+
+    #[test]
+    fn builds_can_addresses_and_diagh_dtc_map_tables() {
+        let dir = fixture("can_diagh");
+        let src = dir.join("decoded");
+        let out = dir.join("hondascan.db");
+        minimal_tree(
+            &src,
+            "1,0x01,AIMA2BAT,comms_ok & did:2003=noreply,hint\n",
+            "ABSNK12,11,19,351,1045,11-1,0,1,999\n",
+        );
+        build(&src, &out).unwrap();
+        let db = Connection::open(&out).unwrap();
+        let ca: (i64, String, String, String) = db
+            .query_row("SELECT address, system_type, rule, db_system_hint FROM can_addresses", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .unwrap();
+        assert_eq!(ca, (1, "AIMA2BAT".into(), "comms_ok & did:2003=noreply".into(), "hint".into()));
+        let ddm: (String, i64, i64, String, i64, i64) = db
+            .query_row("SELECT system, honda_main, honda_sub, symbol, address, mask FROM diagh_dtc_map", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            })
+            .unwrap();
+        assert_eq!(ddm, ("ABSNK12".into(), 11, 19, "11-1".into(), 0, 1));
+        drop(db);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_out_of_byte_diagh_rows_and_non_integer_can_addresses() {
+        let dir = fixture("rejections");
+        let src = dir.join("decoded");
+        let out = dir.join("hondascan.db");
+        minimal_tree(
+            &src,
+            "1,0x01,AIMA2BAT,rule,hint\n",
+            "ABSNK12,256,19,351,1045,11-1,0,1,999\n",
+        );
+        let err = build(&src, &out).unwrap_err().to_string();
+        assert!(err.contains("does not fit a byte"), "{err}");
+        minimal_tree(&src, "not-a-number,0x01,AIMA2BAT,rule,hint\n", "ABSNK12,11,19,351,1045,11-1,0,1,999\n");
+        let err2 = build(&src, &out).unwrap_err().to_string();
+        assert!(err2.contains("address="), "{err2}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
