@@ -19,6 +19,7 @@ FrameAnimation {
     running: value !== to
     onToChanged: if (Theme.reduceMotion) jump(to)
     onTriggered: {
+        if (duration <= 0) { jump(to); return }
         const dt = Math.min(frameTime, 0.1)     // a stalled frame is not a reason to leap
         const w = 2 * Math.PI / duration
         const e = value - to

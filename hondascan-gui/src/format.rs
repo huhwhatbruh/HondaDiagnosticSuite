@@ -39,9 +39,12 @@ pub fn convert(v: f64, unit: &str) -> (f64, String) {
 
 /// 3 digits of precision, no more: whole numbers from 100 up, one decimal from 10, two below.
 pub fn fmt(v: f64) -> String {
+    if !v.is_finite() { return "—".into(); }
     let a = v.abs();
     let d = if a >= 100.0 || v.fract() == 0.0 { 0 } else if a >= 10.0 { 1 } else { 2 };
-    group(&format!("{v:.d$}"))
+    let s = format!("{v:.d$}");
+    let s = if s.starts_with('-') && s[1..].chars().all(|c| c == '0' || c == '.') { s[1..].to_string() } else { s };
+    group(&s)
 }
 
 fn group(s: &str) -> String {
@@ -60,21 +63,33 @@ fn group(s: &str) -> String {
 pub fn tidy(s: &str) -> String {
     if s.is_empty() || s != s.to_uppercase() || !s.chars().collect::<Vec<_>>().windows(4).any(|w| w.iter().all(|c| c.is_ascii_uppercase())) { return s.to_string(); }
     const KEEP: [&str; 6] = ["EVAP", "VTEC", "PGM-FI", "SRS", "VSA", "CAN"];
-    let out: Vec<String> = s.split(' ').map(|w| if w.len() < 4 || w.chars().any(|c| c.is_ascii_digit()) || KEEP.contains(&w) { w.to_string() } else { w.to_lowercase() }).collect();
+    let out: Vec<String> = s.split(' ').map(|w| {
+        let bare = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-');
+        if w.chars().count() < 4 || w.chars().any(|c| c.is_ascii_digit()) || KEEP.contains(&bare) { w.to_string() } else { w.to_lowercase() }
+    }).collect();
     let o = out.join(" ");
     let mut c = o.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
+fn starts_with_word(s: &str, prefixes: &[&str]) -> bool {
+    let up = s.to_uppercase();
+    prefixes.iter().any(|p| {
+        up.strip_prefix(p).is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphabetic()))
+    })
+}
+
 pub fn state_on(s: &str) -> bool {
-    ["ON", "YES", "OK", "OPEN", "ACTIVE", "ENGAGED", "READY", "NORMAL", "COMPLETE", "PASS"].iter().any(|p| s.to_uppercase().starts_with(p))
+    starts_with_word(s, &["ON", "YES", "OK", "OPEN", "ACTIVE", "ENGAGED", "READY", "NORMAL", "COMPLETE", "PASS"])
 }
 pub fn state_off(s: &str) -> bool {
-    ["OFF", "NO", "CLOSE", "INACTIVE", "NOT", "---"].iter().any(|p| s.to_uppercase().starts_with(p))
+    starts_with_word(s, &["OFF", "NO", "CLOSE", "CLOSED", "INACTIVE", "NOT", "---"])
 }
 
 pub fn clock(s: f64) -> String {
-    let (h, m, sec) = ((s / 3600.0) as u64, ((s % 3600.0) / 60.0) as u64, (s % 60.0) as u64);
+    if !s.is_finite() || s <= 0.0 { return "0:00".into(); }
+    let total = s.min(u64::MAX as f64) as u64;
+    let (h, m, sec) = (total / 3600, (total % 3600) / 60, total % 60);
     if h > 0 { format!("{h}:{m:02}:{sec:02}") } else { format!("{m}:{sec:02}") }
 }
 
@@ -106,16 +121,25 @@ mod tests {
         assert!((convert(1.0, "bar").0 - 14.504).abs() < 0.001 && (convert(1.0, "MPa").0 - 145.04).abs() < 0.01);
         assert_eq!(convert(5.0, "V"), (5.0, "V".to_string()), "units that are already written normally pass through");
         assert_eq!(clock(65.0), "1:05");
+        assert_eq!(clock(-5.0), "0:00");
+        assert_eq!(clock(f64::NAN), "0:00");
+        assert_eq!(clock(f64::INFINITY), "0:00");
         assert_eq!(fmt(0.0), "0");
+        assert_eq!(fmt(-0.0), "0");
+        assert_eq!(fmt(-0.001), "0.00");
+        assert_eq!(fmt(f64::NAN), "—");
+        assert_eq!(fmt(f64::INFINITY), "—");
     }
 
     #[test]
     fn tidy_states_display_and_more_units() {
         assert_eq!(tidy("EVAP PURGE VALVE 1"), "EVAP purge valve 1");
+        assert_eq!(tidy("CHECK VTEC, VALVE"), "Check VTEC, valve");
         assert_eq!(tidy("Mixed Case Text"), "Mixed Case Text");
         assert_eq!(tidy("OK"), "OK");
-        assert!(state_on("ACTIVE") && state_on("on") && !state_on("OFF"));
-        assert!(state_off("INACTIVE") && state_off("---") && !state_off("OPEN"));
+        assert_eq!(tidy(""), "");
+        assert!(state_on("ACTIVE") && state_on("on") && state_on("NORMAL") && !state_on("OFF") && !state_on("ONBOARD"));
+        assert!(state_off("INACTIVE") && state_off("---") && state_off("CLOSED") && !state_off("OPEN") && !state_off("NORMAL") && !state_off("NONE") && !state_off("NOISE"));
         assert_eq!(display(None, "degC"), ("—".into(), String::new()));
         assert_eq!(display(Some(&serde_json::json!("ON")), ""), ("ON".into(), String::new()));
         assert_eq!(display(Some(&serde_json::json!(100.0)), "degC"), ("212".into(), "°F".into()));

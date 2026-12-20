@@ -283,7 +283,7 @@ pub fn bundle(store: &Store, root: &Path, install_id: &str) -> Option<Value> {
         "errors": errors,
         "cars": cars,
     });
-    let mut secrets: Vec<(String, &'static str)> = vins.into_iter().map(|v| (v, "<vin>")).collect();
+    let mut secrets: Vec<(String, &'static str)> = vins.into_iter().filter(|v| !v.eq_ignore_ascii_case("UNKNOWN")).map(|v| (v, "<vin>")).collect();
     secrets.push((root.display().to_string(), "<data>"));
     for var in ["HOME", "USERPROFILE"] {
         if let Ok(h) = std::env::var(var) {

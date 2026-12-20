@@ -21,17 +21,25 @@ pub const GATE_LINE: &str = "Counted only with the engine warm (167 to 212 °F),
 pub fn us_units(text: &str) -> String {
     let words: Vec<&str> = text.split(' ').collect();
     let mut out: Vec<String> = Vec::with_capacity(words.len());
+    let mut converted_prev = false;
+    let kpa_token = |t: &str| t.trim_end_matches([',', ';', ')', '.', ':']) == "kPa";
     for (i, w) in words.iter().enumerate() {
-        let next_is_kpa = words.get(i + 1).is_some_and(|n| n.trim_end_matches([',', ';', ')', '.']) == "kPa");
+        let next_is_kpa = words.get(i + 1).is_some_and(|n| kpa_token(n));
         if next_is_kpa {
-            let (lead, num) = match w.split_once('-') { Some((a, b)) => (Some(a), b), None => (None, *w) };
-            let conv = |s: &str| s.parse::<f64>().ok().map(|v| format!("{:.2}", v * INHG_PER_KPA));
-            if let (Some(c), lead_c) = (conv(num), lead.map(conv)) {
-                out.push(match (lead, lead_c) { (Some(_), Some(Some(a))) => format!("{a}-{c}"), _ => c });
+            let conv = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| format!("{:.2}", v * INHG_PER_KPA));
+            let converted = if let Some((a, b)) = w.split_once('-').filter(|(a, _)| !a.is_empty()) {
+                conv(a).zip(conv(b)).map(|(ca, cb)| format!("{ca}-{cb}"))
+            } else {
+                conv(w)
+            };
+            if let Some(c) = converted {
+                out.push(c);
+                converted_prev = true;
                 continue;
             }
         }
-        out.push(if w.trim_end_matches([',', ';', ')', '.']) == "kPa" { w.replace("kPa", "inHg") } else { (*w).to_string() });
+        out.push(if converted_prev && kpa_token(w) { w.replace("kPa", "inHg") } else { (*w).to_string() });
+        converted_prev = false;
     }
     out.join(" ")
 }
@@ -77,6 +85,11 @@ mod tests {
         assert_eq!(us_units("barometric pressure 99.0 kPa, in range"), "barometric pressure 29.23 inHg, in range");
         assert_eq!(us_units("outside 60-110 kPa, which"), "outside 17.72-32.48 inHg, which");
         assert_eq!(us_units("spanning 5 kPa (have"), "spanning 1.48 inHg (have");
+        assert_eq!(us_units("delta -5.0 kPa."), "delta -1.48 inHg.");
+        assert_eq!(us_units("value: 99.0 kPa: ok"), "value: 29.23 inHg: ok");
+        assert_eq!(us_units("foo-99.0 kPa"), "foo-99.0 kPa");
+        assert_eq!(us_units("(99.0 kPa)"), "(99.0 kPa)");
+        assert_eq!(us_units("measured in kPa"), "measured in kPa");
         assert_eq!(us_units("no units here"), "no units here");
     }
 

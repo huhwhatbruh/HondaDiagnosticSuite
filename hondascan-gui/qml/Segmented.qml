@@ -79,7 +79,7 @@ C.TabBar {
                 Behavior on color { ColorAnimation { duration: Theme.fast } }
                 font { family: Theme.sans; pixelSize: Theme.t14; weight: seg.on ? Font.DemiBold : Font.Normal }
             }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            HoverHandler { enabled: parent.enabled; cursorShape: Qt.PointingHandCursor }
         }
     }
 }

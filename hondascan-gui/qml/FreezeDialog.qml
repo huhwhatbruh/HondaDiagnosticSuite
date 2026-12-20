@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import com.hondascan.app
 
 // Save a reference snapshot: what it stores and what blocks it. The backend re-checks the gate when it runs.

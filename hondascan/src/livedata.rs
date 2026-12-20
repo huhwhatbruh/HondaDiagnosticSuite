@@ -24,7 +24,7 @@ pub struct Converter {
 impl Converter {
     pub fn convert(&self, xs: &[f64]) -> Option<f64> {
         let c = &self.coefficients;
-        let x = xs[0];
+        let &x = xs.first()?;
         match self.equation {
             0 => Some(if c.len() == 2 { c[0] * x + c[1] } else { 0.0 }),
             1 => {

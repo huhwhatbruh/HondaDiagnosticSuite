@@ -24,7 +24,7 @@ Rectangle {
     readonly property bool readingCodes: ecus.some(e => (codeState[e.key] || {}).loading === true)
     readonly property bool reading: AppModel.scanning || readingCodes
     readonly property int unread: { const h = JSON.parse(AppModel.health); return h.unread ? h.unread.length : 0 }
-    readonly property bool running: engine.NE !== undefined && engine.NE.v !== null && engine.NE.v > 400
+    readonly property bool running: !!engine.NE && engine.NE.v != null && engine.NE.v > 400
 
     readonly property string mark: alerts.length > 0 ? (alerts[0].level === "fault" ? "fault" : "warn")
         : reading ? "link" : confirmed > 0 ? "fault" : (codes.length > 0 || unread > 0) ? "warn" : "ok"
@@ -35,9 +35,9 @@ Rectangle {
         }
         if (AppModel.scanning) return ["Scanning your car…", "Looking for control units."]
         if (readingCodes) return ["Reading trouble codes…", "Reading codes from the selected systems."]
-        if (codes.length > 0) return [codes.length + " trouble code" + (codes.length > 1 ? "s" : "") + " to look at.", "Open one on the right for what Honda says can cause it."]
+        if (codes.length > 0) return [codes.length + " trouble code" + (codes.length > 1 ? "s" : "") + " to look at.", "Open one below for what Honda says can cause it."]
         if (unread > 0) return ["Codes not read yet in " + unread + " system" + (unread > 1 ? "s" : "") + ".",
-                                "Choose systems under Read codes on the right, or open a system to read its codes."]
+                                "Choose systems under Read codes below, or open a system to read its codes."]
         if (running) return ["Nothing flagged right now.", "No active warnings or trouble codes — the bar above stays empty while all is well."]
         return ["Ignition on, engine off.", "Start it and these numbers come alive."]
     }
@@ -82,7 +82,7 @@ Rectangle {
             id: dials
             width: parent.width
             readonly property real cell: width / 4
-            readonly property real dial: Math.min(cell - 20, 196)
+            readonly property real dial: Math.max(0, Math.min(cell - 20, 196))
             height: speed.fitHeight(dial)
             Gauge { id: speed; x: (dials.cell - width) / 2; width: dials.dial; height: parent.height; label: "Engine speed"; fig: root.engine.NE || ({}); fallbackMax: 8000 }
             Gauge { x: dials.cell + (dials.cell - width) / 2; width: dials.dial; height: parent.height; label: "Coolant"; fig: root.engine.ECT || ({}); fallbackMin: 100; fallbackMax: 260 }
@@ -100,7 +100,7 @@ Rectangle {
         property real captionY: height - 18
         readonly property real warnAt: 2    // deg; hondascan.alerts' KNOCK_WARN and KNOCK_FAULT: a single reading is only coloured
         readonly property real faultAt: 6
-        readonly property bool perCylinder: engine.KNRTD1 !== undefined && engine.KNRTD1.v !== null
+        readonly property bool perCylinder: !!engine.KNRTD1 && engine.KNRTD1.v != null
         readonly property var figs: perCylinder ? [1, 2, 3, 4].map(n => engine["KNRTD" + n] || ({})) : [engine.KNRTD || ({})]
         function colorOf(v) { return v >= faultAt ? Theme.fault : v >= warnAt ? Theme.warn : Theme.foreground }
 
@@ -110,8 +110,8 @@ Rectangle {
             spacing: k.perCylinder ? 14 : 10
             Text {   // the single figure, large, where there is no breakdown
                 visible: !k.perCylinder
-                text: k.figs[0].text !== undefined ? k.figs[0].text + "°" : "—"
-                color: k.figs[0].v !== undefined && k.figs[0].v !== null ? k.colorOf(k.figs[0].v) : Theme.foreground
+                text: k.figs[0].text != null ? k.figs[0].text + "°" : "—"
+                color: k.figs[0].v != null ? k.colorOf(k.figs[0].v) : Theme.foreground
                 renderType: Text.CurveRendering
                 font { family: Theme.display; pixelSize: 40; weight: Font.DemiBold; features: Theme.figures }
             }
@@ -126,7 +126,7 @@ Rectangle {
                     Behavior on shown { enabled: !Theme.reduceMotion; SmoothedAnimation { velocity: k.faultAt * 2.5 } }
                     width: parent.width; height: 16
                     Accessible.role: Accessible.Indicator
-                    Accessible.name: (k.perCylinder ? "Cylinder " + (index + 1) : "Knock retard") + ": " + (has ? f.v.toFixed(1) + " degrees" : "no reading")
+                    Accessible.name: (k.perCylinder ? "Cylinder " + (index + 1) + " knock retard" : "Knock retard") + ": " + (has ? f.v.toFixed(1) + " degrees" : "no reading")
                     Text {
                         visible: k.perCylinder
                         anchors.verticalCenter: parent.verticalCenter

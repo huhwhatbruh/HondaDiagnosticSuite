@@ -63,7 +63,7 @@ Panel {
             readonly property int firstRow: cells.length > 0 ? cells[0].r : 0
             readonly property int rowCount: loads.length > 0 ? Math.round(cells.length / loads.length) : 0
             readonly property real labelW: 64
-            readonly property real cw: loads.length > 0 ? (width - labelW) / loads.length : 40
+            readonly property real cw: loads.length > 0 ? Math.max(0, width - labelW) / loads.length : 40
             height: 22 + rowCount * 26
 
             Repeater {
@@ -90,7 +90,7 @@ Panel {
                     border.color: modelData.outlined ? Theme.link : "transparent"; border.width: 2
                     Text { anchors.centerIn: parent; text: modelData.text; color: modelData.v === null ? Theme.border : Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t12 } }
                     HoverHandler { id: ch }
-                    ToolTip.visible: ch.hovered && modelData.v !== null
+                    ToolTip.visible: ch.hovered && modelData.v != null && !!modelData.hover
                     ToolTip.delay: 500
                     ToolTip.text: modelData.hover ? modelData.hover : ""
                 }

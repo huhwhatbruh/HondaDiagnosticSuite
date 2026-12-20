@@ -11,7 +11,11 @@ pub fn drive_json(status: Option<&Status>) -> Value {
         let message = if asleep { "The car is off. The last drive is saved in History." } else { "Starts with the first engine readings." };
         return json!({ "note": "", "message": message, "stats": [] });
     };
-    let idle = if t.times_s.engine > 0.0 { (t.times_s.idle / t.times_s.engine * 100.0).round() } else { 0.0 };
+    let idle = if t.times_s.engine > 0.0 && t.times_s.engine.is_finite() && t.times_s.idle.is_finite() {
+        (t.times_s.idle / t.times_s.engine * 100.0).clamp(0.0, 100.0).round() + 0.0
+    } else {
+        0.0
+    };
     let fuel = t.fuel.engine_counter_l.or(t.fuel.maf_estimate_l);
     let dash = || "—".to_string();
     let stat = |label: &str, text: String, unit: &str, hint: &str| json!({ "label": label, "text": text, "unit": unit, "hint": hint });
@@ -88,5 +92,15 @@ mod tests {
         assert_eq!(j["stats"][1]["label"], "Engine time");
         assert_eq!(j["stats"][1]["text"], "1:00");
         assert_eq!(j["stats"][1]["hint"], "time with engine running (RPM > 0)");
+    }
+
+    #[test]
+    fn idle_percentage_is_clamped_and_handles_non_finite_values() {
+        let over = driving(Trip { duration_s: 10.0, times_s: Times { engine: 10.0, idle: 15.0 }, ..Default::default() });
+        assert_eq!(drive_json(Some(&over))["stats"][5]["text"], "100");
+        let neg = driving(Trip { duration_s: 10.0, times_s: Times { engine: 10.0, idle: -0.001 }, ..Default::default() });
+        assert_eq!(drive_json(Some(&neg))["stats"][5]["text"], "0");
+        let nan = driving(Trip { duration_s: 10.0, times_s: Times { engine: 10.0, idle: f64::NAN }, ..Default::default() });
+        assert_eq!(drive_json(Some(&nan))["stats"][5]["text"], "0");
     }
 }

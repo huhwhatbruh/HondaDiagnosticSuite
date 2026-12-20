@@ -68,7 +68,7 @@ Column {
                     rows: h.sessions ? root.cells(h.sessions.rows) : []
                     weights: [2.2, 1, 1, 1, 0.8, 2]
                     tappable: true
-                    selected: h.sessions && h.sessions.selected !== null ? h.sessions.rows.findIndex(r => r.id === h.sessions.selected) : -1
+                    selected: h.sessions && h.sessions.selected != null ? h.sessions.rows.findIndex(r => r.id === h.sessions.selected) : -1
                     onRowTapped: i => AppModel.historySession(h.sessions.rows[i].id)
                 }
                 Column {

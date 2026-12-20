@@ -101,8 +101,10 @@ const SHIFT_MAP: &[(u32, &str)] = &[
 
 /// A plain-words reading of a raw value, for the few signals Honda leaves as a bare number.
 pub fn explain(symbol: &str, value: Option<f64>) -> Option<String> {
-    let v = value? as u32;
     if symbol != "SFTMAPST" { return None; }
+    let x = value?;
+    if !x.is_finite() || !(0.0..=u32::MAX as f64).contains(&x) { return None; }
+    let v = x as u32;
     Some(match SHIFT_MAP.iter().find(|(k, _)| *k == v) {
         Some((_, w)) => format!("{w} · 0x{v:04X}"),
         None => format!("0x{v:04X} · not seen on a known drive"),
@@ -148,6 +150,9 @@ mod tests {
         assert_eq!(explain("SFTMAPST", Some(0x3000 as f64)).as_deref(), Some("Stopped, idling · 0x3000"));
         assert_eq!(explain("SFTMAPST", Some(0x9999 as f64)).as_deref(), Some("0x9999 · not seen on a known drive"));
         assert_eq!(explain("SFTMAPST", None), None);
+        assert_eq!(explain("SFTMAPST", Some(-1.0)), None);
+        assert_eq!(explain("SFTMAPST", Some(f64::NAN)), None);
+        assert_eq!(explain("SFTMAPST", Some(f64::INFINITY)), None);
         assert_eq!(explain("ECT", Some(90.0)), None);
     }
 }

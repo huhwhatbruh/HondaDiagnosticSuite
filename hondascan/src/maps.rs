@@ -274,7 +274,7 @@ impl Maps {
             }
         }
         if tot.len() == CYL.len() && own.iter().any(Option::is_none) {
-            let cmp = |a: &&(f64, usize), b: &&(f64, usize)| a.partial_cmp(b).unwrap();
+            let cmp = |a: &&(f64, usize), b: &&(f64, usize)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
             let (hi, lo) = (tot.iter().max_by(cmp).unwrap(), tot.iter().min_by(cmp).unwrap());
             if hi.0 - lo.0 > CYL_GAP {
                 out.push(format!(

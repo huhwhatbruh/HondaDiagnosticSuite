@@ -44,7 +44,7 @@ fn no_screen_text_carries_leftover_wording() {
     }
     // the words most cards now get from Rust (the part before each file's own tests: strings in tests describe cases, not cards)
     for name in [
-        "actuator", "adapters", "baseline", "condition", "drive", "glance", "handback", "history",
+        "actuator", "adapters", "backend", "baseline", "condition", "drive", "glance", "handback", "history",
         "kline", "live", "maintenance", "maps", "model", "names", "perf", "reference", "scannote",
         "selfcheck", "selftests", "systems", "sysview", "vehicle", "writes",
         "model/kline", "model/live", "model/maintenance", "model/ops", "model/perf", "model/screens",
@@ -132,4 +132,25 @@ fn the_hero_and_ranges_match_backend_thresholds() {
         "ranges.rs VB thresholds must match VB_LOW={vb_low} / VB_HIGH={vb_high} in hondascan/src/alerts.rs");
     assert!(ranges.contains(&format!("({ect_warn:.1}, Tone::Data)")) && ranges.contains(&format!("({ect_fault:.1}, Tone::Warn)")),
         "ranges.rs ECT thresholds must match ECT_WARN={ect_warn} / ECT_FAULT={ect_fault} in hondascan/src/alerts.rs");
+}
+
+#[test]
+fn maps_condition_and_maintenance_match_backend_constants() {
+    let maps = source(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), "maps.rs");
+    let cyl_gap = constant("maps.rs", "CYL_GAP");
+    let knock_flag = constant("maps.rs", "KNOCK_FLAG");
+    let trim_flag = constant("maps.rs", "TRIM_FLAG");
+    assert!(maps.contains(&format!("const KNOCK: f64 = {cyl_gap};")), "maps.rs KNOCK must match CYL_GAP={cyl_gap}");
+    assert!(maps.contains(&format!("const KNOCK_MEAN: f64 = {knock_flag:.1};")), "maps.rs KNOCK_MEAN must match KNOCK_FLAG={knock_flag}");
+    assert!(maps.contains(&format!("> {trim_flag}")), "maps.rs trim check must match TRIM_FLAG={trim_flag}");
+
+    let min_sessions = constant("mapbaseline.rs", "MIN_SESSIONS");
+    assert!(source(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), "condition.rs")
+        .contains(&format!("unwrap_or({min_sessions:.0})")), "condition.rs fallback must match MIN_SESSIONS={min_sessions}");
+
+    let maint_backend = source(BACKEND, "maintenance.rs");
+    assert!(maint_backend.contains("NOTE_MAX: usize = 2000;"), "NOTE_MAX changed in hondascan/src/maintenance.rs");
+    assert!(source(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), "maintenance.rs").contains("note.chars().count() > 2000"),
+        "maintenance.rs note length check must match NOTE_MAX");
+    assert!(source(QML, "MarkerDialog.qml").contains("/ 2000"), "MarkerDialog.qml counter must match NOTE_MAX");
 }

@@ -42,7 +42,10 @@ impl Live {
         let now = Instant::now();
         self.next = now + every;
         match r {
-            Ok(v) => { self.ms = t0.elapsed().as_millis() as u32; self.take(crate::api::parse(v).unwrap_or_default()); }
+            Ok(v) => match crate::api::parse(v) {
+                Ok(p) => { self.ms = t0.elapsed().as_millis() as u32; self.take(p); }
+                Err(e) => self.fail(&e.to_string()),
+            },
             Err(e) => self.fail(&e),
         }
     }
@@ -121,6 +124,16 @@ mod tests {
         l.answered(Err("late".into()), Duration::ZERO);
         l.next = Instant::now();
         assert_eq!(l.due(&[]), Some(vec![0x2610]));
+    }
+
+    #[test]
+    fn malformed_ok_reply_fails_instead_of_keeping_stale_values() {
+        let mut l = Live::new(vec![0x2610]);
+        l.answered(Ok(json!({"dids": [{"did": 0x2610, "values": [800]}]})), Duration::ZERO);
+        assert_eq!(l.number(0x2610, 0), Some(800.0));
+        l.answered(Ok(json!({"dids": "not-an-array"})), Duration::ZERO);
+        assert!(l.value(0x2610, 0).is_none());
+        assert!(l.errors.contains_key(&0x2610));
     }
 
     #[test]

@@ -51,10 +51,11 @@ Item {
                         Text {
                             text: modelData.text; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: Theme.t14 }
                             HoverHandler { id: dh }
-                            ToolTip.visible: dh.hovered && modelData.tip !== ""
-                            ToolTip.text: modelData.tip
+                            ToolTip.visible: dh.hovered && !!modelData.tip
+                            ToolTip.delay: 500
+                            ToolTip.text: modelData.tip || ""
                         }
-                        Text { visible: index < root.snap.diff.length - 1; text: "·"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
+                        Text { visible: !!(root.snap && root.snap.diff && index < root.snap.diff.length - 1); text: "·"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 } }
                     }
                 }
             }
@@ -72,7 +73,7 @@ Item {
             width: parent.width
             spacing: 10
             Text { width: Math.min(implicitWidth, parent.width); wrapMode: Text.WordWrap; text: root.c.report ? root.c.report.text : ""; color: root.c.report ? root.toneColor(root.c.report.tone) : Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
-            Text { width: Math.min(implicitWidth, parent.width); wrapMode: Text.WordWrap; text: root.c.report ? root.c.report.summary : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+            Text { width: Math.min(implicitWidth, parent.width); wrapMode: Text.WordWrap; text: (root.c.report && root.c.report.summary) || ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
             Button { visible: !!(root.c.report && root.c.report.path); text: "Open"; onClicked: AppModel.openPath(root.c.report.path) }
         }
     }

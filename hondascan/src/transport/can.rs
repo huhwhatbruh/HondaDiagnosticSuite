@@ -22,7 +22,7 @@ pub fn now() -> f64 {
 }
 
 pub fn secs(x: f64) -> Duration {
-    Duration::from_secs_f64(x.max(0.0))
+    Duration::try_from_secs_f64(x.max(0.0)).unwrap_or(Duration::ZERO)
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import com.hondascan.app
 
 // Every live signal of the open system, searchable and grouped by data identifier, with pinned gauges on top. Only open groups
@@ -26,7 +25,7 @@ Column {
         border.width: 1
         readonly property int cols: Math.max(1, Math.min(root.pins.length, Math.floor(width / 200)))
         readonly property real cell: width / cols
-        readonly property real dial: Math.min(cell - 32, 196)
+        readonly property real dial: Math.max(0, Math.min(cell - 32, 196))
         readonly property real rowH: probe.fitHeight(dial) + 20
         Gauge { id: probe; visible: false; width: 0; height: 0 }   // only for fitHeight
         Repeater {

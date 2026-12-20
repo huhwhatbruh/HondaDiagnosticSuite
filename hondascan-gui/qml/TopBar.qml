@@ -24,7 +24,7 @@ Rectangle {
     readonly property var list: JSON.parse(AppModel.adapters)
     property int choice: 0
     property string custom: "j2534:/usr/lib/libj2534.so"
-    readonly property string spec: list.length === 0 ? "" : (list[Math.min(choice, list.length - 1)].spec === "custom" ? custom.trim() : list[Math.min(choice, list.length - 1)].spec)
+    readonly property string spec: list.length === 0 ? "" : (list[Math.max(0, Math.min(choice, list.length - 1))].spec === "custom" ? custom.trim() : list[Math.max(0, Math.min(choice, list.length - 1))].spec)
     readonly property bool connected: AppModel.link === 2
     readonly property bool onKline: !!JSON.parse(AppModel.kline).mode
 
@@ -94,7 +94,7 @@ Rectangle {
                 width: combo.width
                 height: 36
                 highlighted: combo.highlightedIndex === index
-                contentItem: Text { text: modelData.label; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } verticalAlignment: Text.AlignVCenter; leftPadding: 4 }
+                contentItem: Text { width: combo.width; elide: Text.ElideRight; text: modelData.label; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } verticalAlignment: Text.AlignVCenter; leftPadding: 4 }
                 background: Rectangle {
                     color: parent.highlighted ? Theme.hover : Theme.popover
                     Rectangle { width: 3; height: parent.height; color: Theme.red; visible: combo.currentIndex === index }
@@ -112,7 +112,7 @@ Rectangle {
         }
 
         Field {   // only while there is no connection: the field is the adapter to open, and the room is needed for the buttons
-            visible: AppModel.link === 0 && root.list.length > 0 && root.list[Math.min(root.choice, root.list.length - 1)].spec === "custom"
+            visible: AppModel.link === 0 && root.list.length > 0 && root.list[Math.max(0, Math.min(root.choice, root.list.length - 1))].spec === "custom"
             width: 260
             text: root.custom
             onTextEdited: { root.custom = text; root.picked = "custom" }

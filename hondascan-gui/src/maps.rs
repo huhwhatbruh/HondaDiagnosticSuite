@@ -108,11 +108,11 @@ fn history_line(b: &MapBaseline) -> (i64, String) {
     }).chain(b.cylinders.iter().filter(|c| departs(&c.signal, c.z, b.z)).map(|c| format!("cylinder {}", c.cylinder))).collect();
     let compared: usize = b.cells.values().map(Vec::len).sum();
     if bad.is_empty() && compared == 0 && b.cylinders.is_empty() {
-        (MUTED_FG, format!("{} earlier drives recorded, but no cell of this drive has been filled often enough in {} of them to compare yet. The fixed limits apply.", b.sessions, b.min_sessions))
+        (MUTED_FG, format!("{} earlier drive{} recorded, but no cell of this drive has been filled often enough in {} of them to compare yet. The fixed limits apply.", b.sessions, if b.sessions == 1 { "" } else { "s" }, b.min_sessions))
     } else if bad.is_empty() {
-        (OK, format!("Against this car’s own history ({} earlier drives): {compared} cells compared, none is unusual for this car.", b.sessions))
+        (OK, format!("Against this car’s own history ({} earlier drive{}): {compared} cells compared, none is unusual for this car.", b.sessions, if b.sessions == 1 { "" } else { "s" }))
     } else {
-        (WARN, format!("Against this car’s own history ({} earlier drives) these differ from their usual: {}. Outlined cells below.", b.sessions, bad.join(", ")))
+        (WARN, format!("Against this car’s own history ({} earlier drive{}) these differ from their usual: {}. Outlined cells below.", b.sessions, if b.sessions == 1 { "" } else { "s" }, bad.join(", ")))
     }
 }
 
@@ -155,10 +155,10 @@ pub fn maps_json(m: Option<&Maps>, selected: &str) -> Value {
 
 /// One signal's table: engine speed down the side, load across the top, each cell toned by how far its mean is from
 /// `target` (`span` away is full), `thin` where the egui faded (too few samples), `outlined` when it departs from the
-/// car's own history. The egui hover (count, min, max and the car's usual mean and variation) is drawing: count, min
-/// and max ride along in each cell, the usual line is left out.
+/// car's own history. Each cell carries its hover text (count, min, max, and when available the car's usual mean and
+/// variation).
 fn grid(m: &Maps, sig: &MapSignal, sel: &str, (target, span, digits): (f64, f64, usize), about: &str) -> Value {
-    let cells: Vec<&[f64; 6]> = sig.cells.iter().filter(|c| (c[0] as usize) < m.rpm.len() && (c[1] as usize) < m.load.len()).collect();
+    let cells: Vec<&[f64; 6]> = sig.cells.iter().filter(|c| c[0] >= 0.0 && c[1] >= 0.0 && (c[0] as usize) < m.rpm.len() && (c[1] as usize) < m.load.len()).collect();
     let (Some(lo), Some(hi)) = (cells.iter().map(|c| c[0] as usize).min(), cells.iter().map(|c| c[0] as usize).max()) else {
         return json!({ "target": target, "span": span, "digits": digits, "about": about, "note": AXES_NOTE, "rpm": m.rpm, "load": m.load,
             "legend": null, "axes_error": "The engine speed and load axes did not arrive with the cells.", "cells": [] });

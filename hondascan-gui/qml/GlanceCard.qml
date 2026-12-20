@@ -16,7 +16,7 @@ Panel {
     // empty cells); the tiles below keep the grid. Separators are drawn between cells only, never against the card's edge.
     readonly property int gaugeCols: Math.max(1, Math.min(gauges.length, cols))
     readonly property real gaugeCell: width / gaugeCols
-    readonly property real dial: Math.min(gaugeCell - 32, 176)
+    readonly property real dial: Math.max(0, Math.min(gaugeCell - 32, 176))
     readonly property real gaugeH: probe.fitHeight(dial) + 28
     Gauge { id: probe; visible: false; width: 0; height: 0 }   // only for fitHeight
     readonly property real tileH: 118

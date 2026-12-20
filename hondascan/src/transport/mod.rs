@@ -251,7 +251,7 @@ pub fn open_adapter(spec: &str, log: Option<Arc<can::CaptureLog>>) -> Result<Arc
             if lib.is_empty() {
                 let installed: Vec<String> = j2534::registered_libraries().into_iter().map(|(n, _)| n).collect();
                 let message = if installed.is_empty() {
-                    r"j2534 needs the library path: j2534:/path/to/libj2534.so (j2534:C:\path	o\device.dll on Windows), or set HONDASCAN_J2534".into()
+                    r"j2534 needs the library path: j2534:/path/to/libj2534.so (j2534:C:\path\to\device.dll on Windows), or set HONDASCAN_J2534".into()
                 } else {
                     format!("j2534 needs the library path or the name of an installed device: j2534:NAME, one of {}", installed.join(", "))
                 };

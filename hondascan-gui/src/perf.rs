@@ -266,7 +266,7 @@ impl Perf {
         let stat = |label: &str, text: String, unit: &str, hint: &str, tone: &Value| json!({ "label": label, "text": text, "unit": unit, "hint": hint, "tone": tone });
         let whole = |v: Option<f64>| v.map_or_else(dash, |v| format!("{v:.0}"));
         let heat = |label: &str, f: Option<Value>, hint: &str| {
-            let f = f.unwrap_or_else(|| json!({ "text": "—", "unit": "" }));
+            let f = f.unwrap_or_else(|| json!({ "text": "—", "unit": "", "tone": 0 }));
             stat(label, f["text"].as_str().unwrap_or("—").into(), f["unit"].as_str().unwrap_or(""), hint, &f["tone"])
         };
         let peak = |v: f64| (v > 0.0).then_some(v);

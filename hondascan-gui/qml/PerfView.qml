@@ -20,7 +20,7 @@ Column {
             Text {
                 visible: !root.has
                 x: Theme.inset; anchors.verticalCenter: parent.verticalCenter
-                text: root.d.message
+                text: root.d.message || ""
                 color: Theme.mutedFg
                 font { family: Theme.sans; pixelSize: Theme.t14 }
             }
@@ -30,7 +30,7 @@ Column {
                 width: parent.width
                 height: speed.fitHeight(side) + 56
                 readonly property real cell: width / 3
-                readonly property real side: Math.min(cell - 2 * Theme.inset, 320)
+                readonly property real side: Math.max(0, Math.min(cell - 2 * Theme.inset, 320))
                 Item {
                     width: dials.cell; height: dials.height
                     Gauge { id: speed; anchors.centerIn: parent; width: dials.side; height: fitHeight(width); label: "Speed"; fig: root.d.speed || ({}); fallbackMax: 140 }
@@ -40,8 +40,8 @@ Column {
                     GMeter { x: Theme.inset; y: 12; width: parent.width - 2 * Theme.inset; height: parent.height - 62; g: root.d.g || ({}) }
                     Column {
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.d.g ? root.d.g.source : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t12 } }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; width: dials.cell - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; text: root.d.g ? root.d.g.peaks : ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: (root.d.g && root.d.g.source) || ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t12 } }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; width: dials.cell - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; text: (root.d.g && root.d.g.peaks) || ""; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                     }
                 }
                 Item {
@@ -94,7 +94,8 @@ Column {
         Column {
             width: parent.width
             Text {
-                x: Theme.inset; width: parent.width - 2 * Theme.inset; height: 34
+                x: Theme.inset; width: parent.width - 2 * Theme.inset
+                topPadding: 8; bottomPadding: 8
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
                 text: "Each run starts and stops by itself: come to a stop, then go. Closed road or track only. ~ marks a run with a pause in the readings."

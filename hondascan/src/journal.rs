@@ -263,16 +263,18 @@ pub fn render_summary(s: &Value) -> String {
         }
     }
     let lat = get(s, "latency_ms");
-    if truthy(lat) || truthy(get(s, "rejected")) || truthy(get(s, "unanswered")) {
+    let rejected = get(s, "rejected").as_object().filter(|o| !o.is_empty());
+    let unanswered = get(s, "unanswered").as_object().filter(|o| !o.is_empty());
+    if truthy(lat) || rejected.is_some() || unanswered.is_some() {
         p(String::new());
         p("## Bus".into());
         let items = lat.as_object().map_or(String::new(), |o| o.iter().map(|(k, v)| format!("{k} {}", py(v))).collect::<Vec<_>>().join(", "));
         p(format!("- response time per system (ms, min/mean/max): {items}"));
-        if truthy(get(s, "rejected")) {
-            p(format!("- data groups the car refused: {}", get(s, "rejected").as_object().unwrap().iter().map(|(k, v)| format!("{k}: {}", py(v))).collect::<Vec<_>>().join(", ")));
+        if let Some(o) = rejected {
+            p(format!("- data groups the car refused: {}", o.iter().map(|(k, v)| format!("{k}: {}", py(v))).collect::<Vec<_>>().join(", ")));
         }
-        if truthy(get(s, "unanswered")) {
-            p(format!("- data groups without an answer (reads): {}", get(s, "unanswered").as_object().unwrap().iter().map(|(k, v)| format!("{k}: {}", py(v))).collect::<Vec<_>>().join(", ")));
+        if let Some(o) = unanswered {
+            p(format!("- data groups without an answer (reads): {}", o.iter().map(|(k, v)| format!("{k}: {}", py(v))).collect::<Vec<_>>().join(", ")));
         }
     }
     p(String::new());

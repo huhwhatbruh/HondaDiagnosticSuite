@@ -226,7 +226,9 @@ impl DiagLink for IsoTpLink {
                 }
                 FF if f.data.len() >= 2 => {
                     let n = (((f.data[0] & 0xF) as usize) << 8) | f.data[1] as usize;
-                    return self.recv_multi(n, f.data[2..f.data.len().min(8)].to_vec()).map(Some);
+                    if n >= 8 {
+                        return self.recv_multi(n, f.data[2..f.data.len().min(8)].to_vec()).map(Some);
+                    }
                 }
                 _ => {}
             }

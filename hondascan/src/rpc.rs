@@ -151,7 +151,13 @@ impl Session {
                 let spec = if method == "connect" { params["adapter"].as_str().unwrap_or("").to_string() } else { self.svc.spec.clone() };
                 // the port the person named (`elm:/dev/ttyUSB0`, `elm:COM3`, a DLL path) never goes into the kept message
                 let message = match spec.split_once(':') {
-                    Some((_, port)) if !port.is_empty() => e.message.replace(port, "<port>"),
+                    Some((_, raw_port)) if !raw_port.is_empty() => {
+                        let msg = e.message.replace(raw_port, "<port>");
+                        match raw_port.rsplit_once('@').filter(|(p, s)| !p.is_empty() && !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
+                            Some((p, _)) => msg.replace(p, "<port>"),
+                            None => msg,
+                        }
+                    }
                     _ => e.message.clone(),
                 };
                 if let Ok(root) = self.svc.store().map(|s| s.root.clone()) {

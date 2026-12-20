@@ -70,7 +70,7 @@ Column {
             TapHandler { onTapped: items.remove(card.index) }
             Timer { interval: card.seconds * 1000; running: true; onTriggered: items.remove(card.index) }
             Accessible.role: Accessible.AlertMessage
-            Accessible.name: card.title
+            Accessible.name: card.body !== "" ? card.title + ": " + card.body : card.title
         }
     }
 }

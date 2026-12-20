@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import com.hondascan.app
 
 // Everything a system can report, in HDS's own terms: the data group each signal lives in, its symbol and HDS description, next to the
@@ -17,7 +16,7 @@ Rectangle {
     // the columns share the width in these proportions (fixed pixel widths ran past the pane on a narrow window and hid
     // the group and unit columns)
     readonly property var weights: [230, 300, 340, 110, 70, 70]
-    readonly property real colSpace: col.width - 8 * (weights.length - 1)
+    readonly property real colSpace: Math.max(0, col.width - 8 * (weights.length - 1))
     readonly property var widths: weights.map(w => Math.floor(w / weights.reduce((a, b) => a + b, 0) * colSpace))
 
     Column {

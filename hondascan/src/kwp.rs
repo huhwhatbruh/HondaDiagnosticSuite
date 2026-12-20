@@ -221,7 +221,7 @@ impl<L: KwpLink> KwpClient<L> {
 
     fn check(&self, req: &[u8]) -> Result<(), KwpError> {
         let not = |s: String| Err(KwpError::NotAllowed(s));
-        let sid = req[0];
+        let Some(&sid) = req.first() else { return not("an empty KWP request".into()) };
         let Some(subs) = allowed(sid) else { return not(format!("KWP service 0x{sid:02X} is not in hondascan's allowlist")) };
         if req.len() < min_length(sid) {
             return not(format!("KWP service 0x{sid:02X}: request {} is too short", hex(req)));
@@ -252,10 +252,10 @@ impl<L: KwpLink> KwpClient<L> {
                 }
                 continue;
             }
-            let mut end = Instant::now() + Duration::from_secs_f64(timeout.filter(|t| *t != 0.0).unwrap_or(self.p2));
+            let mut end = Instant::now() + crate::transport::can::secs(timeout.filter(|t| *t != 0.0).unwrap_or(self.p2));
             while let Some(rsp) = self.link.recv(end.saturating_duration_since(Instant::now()).as_secs_f64()) {
                 match answer(&rsp, sid, echo) {
-                    Answer::Pending => end = Instant::now() + Duration::from_secs_f64(self.p2_star),
+                    Answer::Pending => end = Instant::now() + crate::transport::can::secs(self.p2_star),
                     Answer::Negative(0x21) if attempt < self.retries => {
                         std::thread::sleep(Duration::from_millis(200));
                         break;

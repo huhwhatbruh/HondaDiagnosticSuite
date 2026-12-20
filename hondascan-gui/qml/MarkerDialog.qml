@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import com.hondascan.app
 
 // Add a service marker: a note kept with this car's history. It is written to the app's own record; nothing is sent to the car.
@@ -33,7 +32,7 @@ Sheet {
         Item {
             width: parent.width; height: 16
             Text { text: "Note"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
-            Text { anchors.right: parent.right; text: note.text.length + " / 2000"; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
+            Text { anchors.right: parent.right; text: Array.from(note.text).length + " / 2000"; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
         }
         Area { id: note; width: parent.width; height: 80; placeholderText: "5W-30 oil and filter, done at the dealer" }
         Text { text: "Mileage (optional, in miles)"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }

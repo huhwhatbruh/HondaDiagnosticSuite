@@ -34,15 +34,17 @@ fn arr(v: &Value, k: &str) -> Vec<Value> { v[k].as_array().cloned().unwrap_or_de
 
 /// A reading to at most two decimals, without trailing zeros: 1726, 0.5, 14.07.
 fn plain(v: f64) -> String {
+    if !v.is_finite() { return "—".into(); }
     let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" || s.is_empty() { "0".into() } else { s.to_string() }
 }
 
 fn hex_addr(a: i64) -> String { format!("0x{a:02X}") }
 
 fn describe(d: &str) -> String { if d.is_empty() { "Not in the HDS database".into() } else { tidy(d) } }
 
-/// A trouble-code row: [code, state, description]; tone 2 fault (confirmed), 1 warn (the rest).
+/// A trouble-code row: [code, state, description]; tone 2 fault (confirmed or stored), 1 warn (the rest).
 fn code_row(code: &str, kind: &str, desc: &str) -> Value {
     let tone = if kind == "confirmed" || kind == "stored" { 2 } else { 1 };
     json!([{ "text": code }, { "text": kind, "tone": tone }, { "text": describe(desc) }])
@@ -78,7 +80,11 @@ fn obd_json(obd: &Value, live: Option<&Value>) -> Value {
     }).collect();
     let codes: Vec<Value> = arr(obd, "codes").iter().map(|c| code_row(text(c, "code"), text(c, "kind"), text(c, "description"))).collect();
     let readings: Vec<Value> = live.map(|l| arr(l, "readings")).unwrap_or_default().iter().map(|r| match r["name"].as_str() {
-        Some(n) => json!([{ "text": n }, { "text": format!("{} {}", plain(r["value"].as_f64().unwrap_or(0.0)), text(r, "unit")) }]),
+        Some(n) => {
+            let unit = text(r, "unit");
+            let val = plain(r["value"].as_f64().unwrap_or(0.0));
+            json!([{ "text": n }, { "text": if unit.is_empty() { val } else { format!("{val} {unit}") } }])
+        }
         None => json!([{ "text": format!("Mode 01 PID {:02X}", num(&r["pid"])) }, { "text": text(r, "hex") }]),
     }).collect();
     json!({ "lights": lights, "codes": codes, "vin": obd["vin"].as_str().unwrap_or(""), "readings": readings, "read": live.is_some() })
@@ -166,5 +172,16 @@ mod tests {
         assert_eq!(o["readings"][0][1]["text"], "1726 rpm");
         assert_eq!(o["readings"][1][0]["text"], "Mode 01 PID 63");
         assert_eq!(o["read"], true);
+        assert_eq!(plain(-0.001), "0");
+        assert_eq!(plain(f64::NAN), "—");
+    }
+
+    #[test]
+    fn obd_reading_with_empty_unit_has_no_trailing_space() {
+        let k = Kline { mode: "obd",
+            obd: Some(json!({ "ecus": [], "codes": [] })),
+            obd_live: Some(json!({ "readings": [{ "address": 17, "pid": 1, "name": "Status", "value": 42.0, "unit": "" }] })),
+            ..Default::default() };
+        assert_eq!(k.view()["obd"]["readings"][0][1]["text"], "42");
     }
 }

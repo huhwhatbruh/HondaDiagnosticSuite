@@ -26,7 +26,7 @@ Column {
         Mark { shape: row.shape; tone: root.toneColor(row.tone) }
         Column {
             Text { text: row.title; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
-            Text { visible: row.detail !== ""; width: Math.min(640, root.width - 40); wrapMode: Text.WordWrap; text: row.detail; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+            Text { visible: row.detail !== ""; width: Math.max(0, Math.min(640, root.width - 40)); wrapMode: Text.WordWrap; text: row.detail; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         }
     }
 

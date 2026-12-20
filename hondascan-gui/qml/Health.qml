@@ -9,10 +9,10 @@ Panel {
 
     readonly property var s: JSON.parse(AppModel.health)
     readonly property var systems: s.systems ? s.systems : []
-    readonly property bool reading: AppModel.scanning || Object.values(JSON.parse(AppModel.dtcs)).some(d => d.loading)
+    readonly property bool reading: AppModel.scanning || Object.values(JSON.parse(AppModel.dtcs)).some(d => d && d.loading)
 
     title: "Health"
-    note: systems.length === 0 ? "nothing found yet" : (systems.length - s.unknown) + " of " + systems.length + " systems read"
+    note: systems.length === 0 ? "nothing found yet" : (systems.length - (s.unknown || 0)) + " of " + systems.length + " systems read"
 
     function plural(n, one, many) { return n + " " + (n === 1 ? one : many) }
     function countsOf(h) {

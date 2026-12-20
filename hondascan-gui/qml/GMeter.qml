@@ -7,13 +7,13 @@ Item {
     id: root
     property var g: ({})
     readonly property real rad: Math.max(20, Math.min(width, height) / 2 - 14)
-    readonly property bool has: g.lon !== undefined && g.lon !== null
-    readonly property var trail: g.trail || []
+    readonly property bool has: !!g && g.lon != null
+    readonly property var trail: (g && g.trail) || []
     function px(lat) { return width / 2 + Math.max(-1.2, Math.min(1.2, lat)) * rad }
     function py(lon) { return height / 2 - Math.max(-1.2, Math.min(1.2, lon)) * rad }
 
     Accessible.role: Accessible.Indicator
-    Accessible.name: has ? "g meter: " + g.lon.toFixed(2) + " g along the car" : "g meter: no reading"
+    Accessible.name: has ? "g meter: " + g.lon.toFixed(2) + " g along the car" + (g.lat != null ? ", " + g.lat.toFixed(2) + " g lateral" : "") : "g meter: no reading"
 
     Repeater {
         model: [1, 0.5]
@@ -44,7 +44,7 @@ Item {
     Rectangle {
         visible: root.has
         width: 16; height: 16; radius: 8
-        x: root.px(root.has && root.g.lat !== null ? root.g.lat : 0) - 8; y: root.py(root.has ? root.g.lon : 0) - 8
+        x: root.px(root.has && root.g.lat != null ? root.g.lat : 0) - 8; y: root.py(root.has ? root.g.lon : 0) - 8
         color: Theme.redHot
         border { color: Theme.foreground; width: 2 }
         Behavior on x { NumberAnimation { duration: Theme.fast } }

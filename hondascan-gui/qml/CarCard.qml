@@ -11,7 +11,7 @@ Panel {
     title: "Vehicle"
     note: "Select a system for its codes and live data"
 
-    readonly property real sc: width / 1000
+    readonly property real sc: Math.max(0.001, width / 1000)
     readonly property real side: Math.max(64, 52 / sc)     // a button's cell is at least 52 px on screen (the disc 42, its symbol 23)
     readonly property var wires: JSON.parse(AppModel.carWires)
     readonly property var body: JSON.parse(AppModel.carBody)

@@ -1,6 +1,6 @@
-//! The maintenance screens' pure logic, moved from hondascan-gui/src/ui/maintenance.rs: freezing a healthy baseline (an
-//! immutable record of what the car reports now) and adding a service marker (a note about work done). The screens using
-//! it come later. Nothing here draws, and nothing here sends anything to the car.
+//! The maintenance screens' pure logic: freezing a healthy baseline (an
+//! immutable record of what the car reports now) and adding a service marker (a note about work done).
+//! Nothing here draws, and nothing here sends anything to the car.
 
 /// The marker kinds the backend accepts (rpc.rs `marker_add`); no free text, so the history stays sortable.
 pub const KINDS: [&str; 9] = ["oil", "tires", "brakes", "battery", "filter", "fluid", "inspection", "repair", "other"];
@@ -27,10 +27,12 @@ pub fn check_marker(kind: &str, note: &str, mileage: &str) -> Result<MarkerInput
     let note = note.trim();
     if note.is_empty() { return Err("A note is required: say what was done.".into()); }
     if note.chars().count() > 2000 { return Err("The note is longer than 2000 characters.".into()); }
-    let typed = mileage.trim().replace([',', '_'], "");
-    let miles = if typed.is_empty() { None } else {
+    let raw_mileage = mileage.trim();
+    let miles = if raw_mileage.is_empty() { None } else {
+        let typed = raw_mileage.replace([',', '_'], "");
         let m: f64 = typed.parse().map_err(|_| "The mileage must be a number of miles, e.g. 82,400.".to_string())?;
-        if !m.is_finite() || m < 0.0 { return Err("The mileage cannot be negative.".into()); }
+        if !m.is_finite() { return Err("The mileage must be a number of miles, e.g. 82,400.".into()); }
+        if m < 0.0 { return Err("The mileage cannot be negative.".into()); }
         Some(m)
     };
     Ok(MarkerInput { kind: kind.to_string(), note: note.to_string(), mileage_miles: miles })
@@ -64,6 +66,10 @@ mod tests {
         assert_eq!(check_marker("tires", "Four new", " 0 ").unwrap().mileage_miles, Some(0.0));
         assert!(check_marker("tires", "Four new", "soon").is_err());
         assert!(check_marker("tires", "Four new", "-1").is_err(), "a negative odometer is a typo");
+        assert!(check_marker("tires", "Four new", "NaN").unwrap_err().contains("must be a number"));
+        assert!(check_marker("tires", "Four new", "inf").unwrap_err().contains("must be a number"));
+        assert!(check_marker("tires", "Four new", ",").is_err(), "bare punctuation is not an empty field");
+        assert!(check_marker("tires", "Four new", "_").is_err(), "bare underscore is not an empty field");
         assert_eq!(miles_to_km(100.0), 160.9344, "markers are stored in kilometres");
     }
 

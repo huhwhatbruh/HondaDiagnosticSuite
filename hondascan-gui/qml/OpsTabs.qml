@@ -100,13 +100,13 @@ Column {
         id: dialog
         readonly property var it: root.asking ? root.asking.item : null
         readonly property var v: root.asking ? root.asking.value : null
-        title: !it ? "" : root.isTests ? v.title : it.dialog.title
-        body: !it ? "" : root.isTests ? v.body : it.dialog.body
-        lines: !it || root.isTests ? [] : [ it.dialog.sends ]
-        notes: !it || root.isTests ? [] : [ it.dialog.reads_back, it.dialog.stop_note ].filter(s => s !== "")
-        conditionsLead: !it || root.isTests ? "" : it.dialog.conditions_lead
+        title: !it ? "" : root.isTests ? (v ? v.title : "") : (it.dialog ? it.dialog.title : "")
+        body: !it ? "" : root.isTests ? (v ? v.body : "") : (it.dialog ? it.dialog.body : "")
+        lines: !it || root.isTests || !it.dialog ? [] : [ it.dialog.sends ]
+        notes: !it || root.isTests || !it.dialog ? [] : [ it.dialog.reads_back, it.dialog.stop_note ].filter(s => s !== "")
+        conditionsLead: !it || root.isTests || !it.dialog ? "" : it.dialog.conditions_lead
         conditions: it ? it.conditions : []
-        statusLine: !it || root.isTests ? "" : it.dialog.vin_line
+        statusLine: !it || root.isTests || !it.dialog ? "" : it.dialog.vin_line
         statusBad: !root.isTests && !root.w.vin_known
         tick: root.info.tick ? root.info.tick : ""
         confirmText: root.isTests ? "Start test" : "Run"

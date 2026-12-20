@@ -156,12 +156,21 @@ pub fn reassemble(inn: &Inner, rx_id: Option<u32>, text: &str) -> Result<Vec<Vec
             return Err(ElmErr::Framing(format!("{}-byte frame: two frames run together", data.len())));
         }
         match data[0] >> 4 {
-            0 => msgs.push(data[1..data.len().min(1 + (data[0] & 0xF) as usize)].to_vec()),
+            0 => {
+                let n = (data[0] & 0xF) as usize;
+                if n == 0 || n > 7 || 1 + n > data.len() {
+                    return Err(ElmErr::Framing(format!("invalid single frame length {n} in {}-byte frame", data.len())));
+                }
+                msgs.push(data[1..1 + n].to_vec());
+            }
             1 if data.len() >= 2 => {
                 if data.len() != 8 {
                     return Err(ElmErr::Framing(format!("first frame of {} bytes (ISO 15765-2 needs 8)", data.len())));
                 }
                 need = (((data[0] & 0xF) as usize) << 8) | data[1] as usize;
+                if need < 8 {
+                    return Err(ElmErr::Framing(format!("first frame declares {need} bytes (ISO 15765-2 needs at least 8)")));
+                }
                 cur = Some(data[2..].to_vec());
                 seq = 1;
             }

@@ -65,7 +65,7 @@ C.AbstractButton {
             }
         }
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { enabled: root.enabled; cursorShape: Qt.PointingHandCursor }
     C.ToolTip.visible: hovered && enabled
     C.ToolTip.delay: 500
     C.ToolTip.text: "Press and hold to confirm"

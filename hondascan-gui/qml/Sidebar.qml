@@ -74,7 +74,7 @@ Rectangle {
                 }
             }
         }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        HoverHandler { enabled: parent.enabled; cursorShape: Qt.PointingHandCursor }
     }
 
     Flickable {   // a car with many systems scrolls

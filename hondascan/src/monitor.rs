@@ -116,7 +116,9 @@ impl Monitor {
             self.tried.insert((address as u32, did));
         }
         if ok {
-            self.last.insert((address as u32, did), t);
+            if address >= 0 {
+                self.last.insert((address as u32, did), t);
+            }
             self.fails = 0;
         } else {
             if self.fails == 0 {
@@ -159,7 +161,7 @@ impl Monitor {
         if self.fails != 0 && !self.ecus.is_empty() {
             return (Some(now), Some(Task::Probe(self.probe_target())));
         }
-        let mut due: Vec<(f64, Task)> = self.ecus.iter().map(|e| (self.dtc_due[&key(e)], Task::Dtc(e.clone()))).collect();
+        let mut due: Vec<(f64, Task)> = self.ecus.iter().map(|e| (self.dtc_due.get(&key(e)).copied().unwrap_or(0.0), Task::Dtc(e.clone()))).collect();
         for (e, did, every) in self.watch_items() {
             let t = self.last.get(&(e.address, did)).map_or(0.0, |l| l + every); // never read: due at once, whatever the clock says
             due.push((t, Task::Watch(e, did)));

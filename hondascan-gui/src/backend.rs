@@ -112,7 +112,7 @@ impl Backend {
                 if let Some(ev) = msg.get("event").and_then(Value::as_str) {
                     sink(Event::Backend { event: ev.to_string(), data: msg["data"].clone() });
                 } else if let Some(h) = msg["id"].as_u64().and_then(|id| waiting.lock().unwrap().remove(&id)) {
-                    h(match msg.get("error") {
+                    h(match msg.get("error").filter(|e| !e.is_null()) {
                         Some(e) => Err(e["message"].as_str().unwrap_or("backend error").to_string()),
                         None => Ok(msg["result"].clone()),
                     });

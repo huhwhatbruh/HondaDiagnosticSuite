@@ -108,10 +108,10 @@ fn execute(hc: &mut HondaCan, pending: &Value, actions: &mut Vec<String>, errors
             let Some(t) = TESTS.iter().find(|t| t.key == key) else {
                 return Err(format!("{key:?} is not an HDS-defined actuator test in the whitelist; nothing was sent"));
             };
-            if let Some(did) = pending.get("io_did").and_then(num) {
-                if did != u32::from(t.did) {
+            if let Some(raw_did) = pending.get("io_did").filter(|v| !v.is_null()) {
+                if num(raw_did) != Some(u32::from(t.did)) {
                     return Err(format!(
-                        "the pending io_did 0x{did:04X} is not the whitelisted test's 0x{:04X}; nothing was sent",
+                        "the pending io_did {raw_did} is not the whitelisted test's 0x{:04X}; nothing was sent",
                         t.did
                     ));
                 }

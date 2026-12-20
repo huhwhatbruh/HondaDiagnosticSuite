@@ -390,7 +390,7 @@ impl Service {
     pub fn seen(&mut self, address: i64, did: i64, ok: bool) {
         let t = self.sched_now();
         self.monitor.seen(address, did, t, ok);
-        if ok {
+        if ok && address >= 0 {
             if let Some(r) = self.rec.as_mut() {
                 r.answered(address as u32);
             }

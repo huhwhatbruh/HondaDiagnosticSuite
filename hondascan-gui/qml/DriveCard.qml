@@ -42,9 +42,9 @@ Panel {
                 Rectangle { visible: !lastCol; anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
                 Rectangle { visible: !lastRow; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                 HoverHandler { id: sh }
-                ToolTip.visible: sh.hovered
+                ToolTip.visible: sh.hovered && !!modelData.hint
                 ToolTip.delay: 500
-                ToolTip.text: modelData.hint
+                ToolTip.text: modelData.hint || ""
                 Accessible.name: modelData.label + " " + modelData.text + " " + modelData.unit
                 Accessible.description: modelData.hint
             }

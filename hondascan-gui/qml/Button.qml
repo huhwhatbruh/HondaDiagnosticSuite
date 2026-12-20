@@ -37,7 +37,7 @@ C.Button {
         verticalAlignment: Text.AlignVCenter
         font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.Medium }
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { enabled: root.enabled; cursorShape: Qt.PointingHandCursor }
     C.ToolTip.visible: hovered && hint !== ""
     C.ToolTip.delay: 500
     C.ToolTip.text: hint

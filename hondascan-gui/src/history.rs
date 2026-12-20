@@ -60,7 +60,7 @@ fn civil_from_days(z: i64) -> (i64, usize, usize) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097); // days into the era
-    let yoe = (doe - doe / 1461 + doe / 36_524 - doe / 146_096) / 365; // years into the era
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // years into the era (Hinnant's algorithm)
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // days into the year, counted from March 1
     let mp = (5 * doy + 2) / 153;
@@ -85,6 +85,7 @@ fn local_offset(secs: i64) -> Option<i64> {
 /// A Unix time as the person's clock shows it: "Nov 14, 2023, 10:13 PM", in the machine's local time, the same as the
 /// reference snapshot card. Where the offset is not known the time is UTC and says so.
 fn when(t: f64) -> String {
+    if !t.is_finite() { return "—".into(); }
     match local_offset(t as i64) {
         Some(offset) => when_at(t, offset),
         None => format!("{} UTC", when_at(t, 0)),
@@ -93,8 +94,11 @@ fn when(t: f64) -> String {
 
 /// `when` for a given offset from UTC: month and day unpadded, a 12-hour clock.
 fn when_at(t: f64, offset: i64) -> String {
-    let secs = t as i64 + offset;
-    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    if !t.is_finite() { return "—".into(); }
+    let Some(secs) = (t as i64).checked_add(offset) else { return "—".into() };
+    let days = secs.div_euclid(86_400);
+    if days.checked_add(719_468).is_none() { return "—".into(); }
+    let (y, m, d) = civil_from_days(days);
     let rest = secs.rem_euclid(86_400);
     let (h, mi) = (rest / 3_600, rest % 3_600 / 60);
     let (h, am_pm) = if h == 0 || h == 12 { (12, if h == 0 { "AM" } else { "PM" }) } else if h < 12 { (h, "AM") } else { (h - 12, "PM") };
@@ -108,18 +112,22 @@ fn when_at(t: f64, offset: i64) -> String {
 fn audit_row(r: &Value) -> Vec<(String, i64)> {
     let event = r["event"].as_str().unwrap_or("");
     let at = r["at"].as_f64().map_or("—".into(), when);
-    let system = r["system"].as_str().filter(|s| !s.is_empty()).unwrap_or(if event == "handback" { "all" } else { "—" });
-    let name = r["name"].as_str().or(r["key"].as_str()).or(r["action"].as_str()).unwrap_or("—");
+    let nonempty = |k: &str| r[k].as_str().filter(|s| !s.is_empty());
+    let system = nonempty("system").unwrap_or(if event == "handback" { "all" } else { "—" });
+    let name = nonempty("name").or_else(|| nonempty("key")).or_else(|| nonempty("action")).unwrap_or("—");
     let (outcome, tone) = match event {
         "attempt" => ("started".to_string(), 0),
         "result" => {
             let ok = r["ok"].as_bool() == Some(true);
-            (r["outcome"].as_str().unwrap_or(if ok { "complete" } else { "unknown" }).to_string(), if ok { 0 } else { 2 })
+            (nonempty("outcome").unwrap_or(if ok { "complete" } else { "unknown" }).to_string(), if ok { 0 } else { 2 })
         }
         "handback" => {
-            let trigger = r["trigger"].as_str().unwrap_or("");
             let ok = r["ok"].as_bool() == Some(true);
-            (format!("handed back ({trigger})"), if ok { 0 } else { 2 })
+            let label = match nonempty("trigger") {
+                Some(trigger) => format!("handed back ({trigger})"),
+                None => "handed back".to_string(),
+            };
+            (label, if ok { 0 } else { 2 })
         }
         "" => ("—".to_string(), 0),
         other => (other.to_string(), 0),
@@ -588,5 +596,21 @@ mod tests {
             "verdict": "attention", "summary": "check", "path": "reports/r2.html"
         })).unwrap());
         assert_eq!(h.history_json()["report"]["verdict"], "attention", "a report with no VIN still shows");
+    }
+
+    #[test]
+    fn timestamps_and_audit_rows_handle_edge_cases() {
+        assert_eq!(when_at(f64::NAN, 0), "—");
+        assert_eq!(when_at(f64::INFINITY, 0), "—");
+        assert_eq!(when_at(1e30, 3600), "—");
+        assert_eq!(when_at(0.0, 0), "Jan 1, 1970, 12:00 AM");
+        assert_eq!(when_at(951_782_400.0, 0), "Feb 29, 2000, 12:00 AM");
+        assert_eq!(when_at(1_709_164_800.0, 0), "Feb 29, 2024, 12:00 AM");
+        assert_eq!(when_at(1_709_251_200.0, 0), "Mar 1, 2024, 12:00 AM");
+        let r = audit_row(&json!({ "event": "result", "ok": true, "name": "", "key": "reset", "outcome": "" }));
+        assert_eq!(r[2].0, "reset");
+        assert_eq!(r[3].0, "complete");
+        let hb = audit_row(&json!({ "event": "handback", "ok": true, "trigger": "" }));
+        assert_eq!(hb[3].0, "handed back");
     }
 }

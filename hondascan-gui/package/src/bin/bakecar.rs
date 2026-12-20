@@ -6,7 +6,7 @@
 //! uploads a few hundred KB instead of a 7.8 MB model, and ships without the model.
 //!
 //! Pack, little endian: "CARW", u32 groups; per group u32 vertices, f32 strength, 3 x f32 colour; then the vertices of
-//! all groups, 4 x i16 each (x, y, z in 0.1 mm, 0): consecutive pairs are line segments. `ui/carmodel.rs` reads it.
+//! all groups, 4 x i16 each (x, y, z in 0.1 mm, 0): consecutive pairs are line segments. `hondascan-gui/src/car.rs` reads it.
 use serde_json::Value;
 use std::collections::{hash_map::Entry, HashMap};
 

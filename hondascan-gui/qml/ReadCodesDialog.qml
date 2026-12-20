@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import com.hondascan.app
 
 // Which systems to read codes from. Every system starts ticked; nothing is read until Read is pressed.

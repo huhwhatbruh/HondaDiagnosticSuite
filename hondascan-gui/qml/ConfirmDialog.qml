@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import com.hondascan.app
 
 // The question asked before every actuator test and every write: what will happen, what must hold, and a guard in two steps

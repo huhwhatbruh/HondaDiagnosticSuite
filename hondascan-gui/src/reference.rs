@@ -13,7 +13,7 @@ fn row(did: u32, s: &SignalDef) -> Value {
     json!({
         "name": friendly(s).name,
         "description": s.description,
-        "about": s.help.clone().unwrap_or_else(|| "—".to_string()).replace('\n', " "),
+        "about": s.help.as_deref().filter(|h| !h.is_empty()).unwrap_or("—").replace('\n', " "),
         "symbol": s.symbol,
         "group": format!("0x{did:04X}"),
         "unit": convert(0.0, &s.unit).1,
@@ -28,7 +28,7 @@ pub fn reference_json(cat: Option<&Catalog>, system: &str, query: &str) -> Value
     let q = query.trim().to_lowercase();
     let rows: Vec<Value> = cat.dids.iter().flat_map(|d| d.signals.iter().map(move |s| (d.did, s)))
         .filter(|(did, s)| q.is_empty()
-            || format!("{} {} {} {:04x}", friendly(s).name, s.symbol, s.description, did).to_lowercase().contains(&q))
+            || format!("{} {} {} 0x{:04x}", friendly(s).name, s.symbol, s.description, did).to_lowercase().contains(&q))
         .map(|(did, s)| row(did, s)).collect();
     json!({
         "loading": false,
@@ -66,6 +66,7 @@ mod tests {
         let j = reference_json(Some(&cat), "CANFI", "2602");
         assert_eq!(symbols(&j), ["ECT", "MAP"]);
         assert_eq!(j["rows"][0]["group"], "0x2602");
+        assert_eq!(symbols(&reference_json(Some(&cat), "CANFI", "0x2602")), ["ECT", "MAP"]);
         // nothing survives a search with no match
         assert!(reference_json(Some(&cat), "CANFI", "nothing matches this")["rows"].as_array().unwrap().is_empty());
     }

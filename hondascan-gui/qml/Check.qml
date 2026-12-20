@@ -28,5 +28,5 @@ C.CheckBox {
         color: Theme.foreground
         font { family: Theme.sans; pixelSize: Theme.t14 }
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { enabled: root.enabled; cursorShape: Qt.PointingHandCursor }
 }

@@ -16,12 +16,14 @@ Item {
     property real fallbackMin: 0     // the scale when the figure carries none
     property real fallbackMax: 100
 
-    readonly property real lo: fig.min !== undefined && fig.min !== null ? fig.min : fallbackMin
-    readonly property real hi: fig.max !== undefined && fig.max !== null ? fig.max : fallbackMax
-    readonly property bool has: fig.v !== undefined && fig.v !== null
-    property real shown: has ? fig.v : lo
-    Behavior on shown { enabled: !Theme.reduceMotion; SmoothedAnimation { velocity: (root.hi - root.lo) * 2.5 } }
-    readonly property real valueFraction: Math.max(0, Math.min(1, (shown - lo) / (hi - lo)))
+    readonly property var safeFig: fig || ({})
+    readonly property real lo: safeFig.min !== undefined && safeFig.min !== null ? safeFig.min : fallbackMin
+    readonly property real hi: safeFig.max !== undefined && safeFig.max !== null ? safeFig.max : fallbackMax
+    readonly property real span: hi - lo
+    readonly property bool has: safeFig.v !== undefined && safeFig.v !== null
+    property real shown: has ? safeFig.v : lo
+    Behavior on shown { enabled: !Theme.reduceMotion; SmoothedAnimation { velocity: Math.max(1, root.span) * 2.5 } }
+    readonly property real valueFraction: span > 0 ? Math.max(0, Math.min(1, (shown - lo) / span)) : 0
     // key-on sweep: the first reading after the car comes on runs the dial to full scale and back to the value, once
     property real swept: -1                       // the sweep's own position while it runs, else -1
     readonly property real fraction: swept >= 0 ? swept : valueFraction
@@ -33,13 +35,13 @@ Item {
         NumberAnimation { target: root; property: "swept"; to: root.valueFraction; duration: 560; easing.type: Easing.OutCubic }
         ScriptAction { script: root.swept = -1 }
     }
-    readonly property color tone: fig.tone ? Theme.tone(fig.tone) : Theme.mutedFg
+    readonly property color tone: safeFig.tone ? Theme.tone(safeFig.tone) : Theme.mutedFg
     property color toneShown: tone
     Behavior on toneShown { ColorAnimation { duration: Theme.normal } }
-    Latch { id: words; input: root.fig.text !== undefined ? root.fig.text : "—" }
+    Latch { id: words; input: root.safeFig.text !== undefined && root.safeFig.text !== null ? root.safeFig.text : "—" }
 
     // The height a gauge of width `w` needs: callers size their cells with it so no space is left over.
-    function fitHeight(w) { const r = w / (2 + k); return Math.ceil(r * (1.5 + k) + gap + lineFor(r)) }
+    function fitHeight(w) { const r = Math.max(0, w) / (2 + k); return Math.ceil(r * (1.5 + k) + gap + lineFor(r)) }
     function lineFor(r) { return Math.max(15, Math.round(r * 0.17) + 4) }   // the endpoint row's height
 
     implicitWidth: 200
@@ -60,7 +62,7 @@ Item {
     function abbrev(x) { return Math.abs(x) >= 1000 ? (x / 1000).toFixed(x % 1000 === 0 ? 0 : 1) + "k" : Math.round(x).toString() }
 
     Accessible.role: Accessible.Indicator
-    Accessible.name: label + ": " + (has ? fig.text + " " + (fig.unit || "") : "no reading") + ", range " + abbrev(lo) + " to " + abbrev(hi)
+    Accessible.name: label + ": " + (has ? (safeFig.text || "—") + " " + (safeFig.unit || "") : "no reading") + ", range " + abbrev(lo) + " to " + abbrev(hi)
 
     Shape {   // the range: never changes with the value, so it is tessellated once
         anchors.fill: parent
@@ -108,7 +110,7 @@ Item {
         x: p.x - width / 2; y: p.y - height / 2
         rotation: a
         antialiasing: true
-        color: root.fig.tone ? root.toneShown : Theme.foreground
+        color: root.safeFig.tone ? root.toneShown : Theme.foreground
     }
 
     Column {   // the reading, on the dial's centre
@@ -122,13 +124,13 @@ Item {
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 12
             text: words.output
-            color: root.fig.tone ? root.toneShown : Theme.foreground
+            color: root.safeFig.tone ? root.toneShown : Theme.foreground
             renderType: Text.CurveRendering   // a large figure: drawn from its curves on the GPU, sharp at any size
             font { family: Theme.display; pixelSize: Math.round(root.rad * 0.64); weight: Font.DemiBold; features: Theme.figures }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.fig.unit !== undefined ? root.fig.unit : ""
+            text: root.safeFig.unit !== undefined && root.safeFig.unit !== null ? root.safeFig.unit : ""
             color: Theme.mutedFg
             font { family: Theme.sans; pixelSize: Math.max(11, Math.round(root.rad * 0.15)) }
         }

@@ -15,8 +15,8 @@ Item {
     implicitHeight: 28 + rows.length * 30
 
     readonly property real total: headers.reduce((a, _, i) => a + (weights[i] || 1), 0)
-    function colX(i) { let x = 0; for (let k = 0; k < i; ++k) x += (weights[k] || 1) / total * (width - 2 * Theme.inset); return Theme.inset + x }
-    function colW(i) { return (weights[i] || 1) / total * (width - 2 * Theme.inset) - 8 }
+    function colX(i) { if (total <= 0) return Theme.inset; let x = 0; for (let k = 0; k < i; ++k) x += (weights[k] || 1) / total * Math.max(0, width - 2 * Theme.inset); return Theme.inset + x }
+    function colW(i) { return total <= 0 ? 0 : Math.max(0, (weights[i] || 1) / total * Math.max(0, width - 2 * Theme.inset) - 8) }
     function toneColor(t) { return t === 1 ? Theme.warn : t === 2 ? Theme.fault : Theme.foreground }
 
     Item {
@@ -42,7 +42,7 @@ Item {
                        text: modelData.text; elide: Text.ElideRight; color: root.toneColor(modelData.tone); font { family: Theme.sans; pixelSize: Theme.t14 } }
             }
             Rectangle { visible: row.index < root.rows.length - 1; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
-            Tappable { id: tap; visible: root.tappable; anchors.fill: parent; text: row.modelData.map(c => c.text).join(", "); onClicked: root.rowTapped(row.index) }
+            Tappable { id: tap; visible: root.tappable; anchors.fill: parent; text: row.modelData.map(c => c.text).join(", "); Accessible.checkable: true; Accessible.checked: root.selected === row.index; onClicked: root.rowTapped(row.index) }
         }
     }
 }

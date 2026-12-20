@@ -1,7 +1,7 @@
 import QtQuick
 import com.hondascan.app
 
-// One system: what it is, its live data and its trouble codes (reference and the tests come with the next screens).
+// One system: what it is, its live data, trouble codes, reference, actuator tests, and writes.
 Column {
     id: root
     property string key
@@ -92,7 +92,7 @@ Column {
                             Text { x: Theme.inset + 18; y: 8; text: modelData.full; color: Theme.foreground; font { family: Theme.mono; pixelSize: Theme.t14; weight: Font.DemiBold } }
                             Text { x: Theme.inset + 18 + 110; y: 9; text: modelData.kind; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
                             Text { id: desc; x: Theme.inset + 18; y: 30; width: parent.width - 2 * Theme.inset - 18; text: modelData.text; color: Theme.mutedFg; wrapMode: Text.WordWrap; font { family: Theme.sans; pixelSize: Theme.t14 } }
-                            Rectangle { visible: index < root.d.dtcs.length - 1; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+                            Rectangle { visible: !!(root.d && root.d.dtcs && index < root.d.dtcs.length - 1); anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                         }
                     }
                     Text {

@@ -436,7 +436,11 @@ fn baro_check(now: &Value, priors: &[Value]) -> Value {
     if let (Some(t), true) = (value(now, "idle.klafave", MIN_N), usable(now)) {
         pairs.push((b, t));
     }
-    let span = pairs.iter().map(|p| p.0).fold(f64::MIN, f64::max) - pairs.iter().map(|p| p.0).fold(f64::MAX, f64::min);
+    let span = if pairs.is_empty() {
+        0.0
+    } else {
+        pairs.iter().map(|p| p.0).fold(f64::MIN, f64::max) - pairs.iter().map(|p| p.0).fold(f64::MAX, f64::min)
+    };
     if pairs.len() < BARO_MIN_SESSIONS || span < BARO_MIN_SPAN {
         return mk("normal", "low", format!("barometric pressure {b:.1} kPa, in range; whether the PCM corrects for it needs {BARO_MIN_SESSIONS} drives spanning {BARO_MIN_SPAN} kPa (have {} drives, {span:.1} kPa)", pairs.len()),
                   "nothing to act on", "none");

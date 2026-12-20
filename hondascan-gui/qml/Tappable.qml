@@ -22,7 +22,7 @@ C.AbstractButton {
         border { color: Theme.focus; width: 2 }
         visible: root.visualFocus
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { enabled: root.enabled; cursorShape: Qt.PointingHandCursor }
     C.ToolTip.visible: hovered && hint !== ""
     C.ToolTip.delay: 500
     C.ToolTip.text: hint

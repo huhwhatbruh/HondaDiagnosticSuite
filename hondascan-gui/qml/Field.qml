@@ -7,6 +7,7 @@ C.TextField {
     id: root
     height: 32
     leftPadding: 10
+    rightPadding: 10
     color: Theme.foreground
     placeholderTextColor: Theme.mutedFg
     selectionColor: Theme.red
