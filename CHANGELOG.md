@@ -5,6 +5,12 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.11.1]
+
+### Fixed
+- **The download table's macOS row names the last macOS archive.** It said "in the previous release", but no release since
+  0.8.2 has built a macOS archive; the README and the wiki's Getting started page now say the archive is in the 0.8.2 release.
+
 ## [0.11.0]
 
 ### Added
