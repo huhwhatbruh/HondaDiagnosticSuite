@@ -47,7 +47,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 | Linux x86_64 | [`hondascan-0.11.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.11.0/hondascan-0.11.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
 | Windows 64-bit | [`hondascan-0.11.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.11.0/hondascan-0.11.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
 | Windows 32-bit | [`hondascan-0.11.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.11.0/hondascan-0.11.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
-| macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the previous release | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
+| macOS (Apple silicon) | [`hondascan-0.8.2-macos.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.8.2/hondascan-0.8.2-macos.tar.gz) | macOS 12+, `Hondascan.app`. The last macOS archive (0.8.2, nothing since). Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
 the udev rule and, for the GD101's J2534 mode, install a C compiler once — both are in
