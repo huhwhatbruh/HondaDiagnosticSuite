@@ -128,6 +128,16 @@ impl Monitor {
         }
     }
 
+    /// A multi-request read batch was delivered at `t`: every group it answered counts as read then, not when its own
+    /// exchange finished. On a slow adapter the first group of a 4-group batch can be older than its watch interval by
+    /// the time the app receives the batch, so the monitor used to read it again at once, just before the app's next
+    /// batch asked for it again (issue 21's back-to-back duplicate pairs).
+    pub fn delivery(&mut self, address: u32, dids: &[i64], t: f64) {
+        for did in dids {
+            self.last.insert((address, *did), t);
+        }
+    }
+
     /// Is a watch group still waiting for its first read (answered or not) since the scan? The identity reads of the modules
     /// wait for these (service.rs): at engine start the first PCM groups hold the cranking dip of the battery, and the identity
     /// reads of the slow modules (FCM 130-250 ms and SRS ~55 ms per read, 14 reads each) took 0.8-3.5 s before them. An
@@ -155,6 +165,12 @@ impl Monitor {
 
     /// (due time, task) of the most urgent job.
     pub fn next_task(&mut self, now: f64) -> (Option<f64>, Option<Task>) {
+        self.next_task_avoiding(now, &HashSet::new())
+    }
+
+    /// Like `next_task`, but skips watch/snapshot jobs for the groups in `avoid` (the app's next queued live request is about
+    /// to read them; reading them now too would put the same request on the bus twice back to back).
+    pub fn next_task_avoiding(&mut self, now: f64, avoid: &HashSet<(u32, i64)>) -> (Option<f64>, Option<Task>) {
         if self.asleep {
             return (Some(self.wake_due), Some(Task::Wake));
         }
@@ -163,6 +179,9 @@ impl Monitor {
         }
         let mut due: Vec<(f64, Task)> = self.ecus.iter().map(|e| (self.dtc_due.get(&key(e)).copied().unwrap_or(0.0), Task::Dtc(e.clone()))).collect();
         for (e, did, every) in self.watch_items() {
+            if avoid.contains(&(e.address, did)) {
+                continue;
+            }
             let t = self.last.get(&(e.address, did)).map_or(0.0, |l| l + every); // never read: due at once, whatever the clock says
             due.push((t, Task::Watch(e, did)));
         }
@@ -193,7 +212,7 @@ impl Monitor {
             self.snap_next = now + SNAPSHOT_SLOT;
         }
         if let Some((e, did)) = self.snap_queue.first() {
-            if best.0.is_none_or(|b| b > now) || now >= self.snap_next {
+            if !avoid.contains(&(e.address, *did)) && (best.0.is_none_or(|b| b > now) || now >= self.snap_next) {
                 // idle time goes to the snapshot, one group per slot; anything due now still goes first, except that a
                 // watch list that is always overdue (slow adapter) yields one slot every SNAPSHOT_SLOT for snapshots
                 return (Some(now), Some(Task::Snapshot(e.clone(), *did)));

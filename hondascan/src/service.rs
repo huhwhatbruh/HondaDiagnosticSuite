@@ -406,6 +406,7 @@ impl Service {
             _ => self.live.dids(&system, "DataList").into_iter().filter(|d| !self.live.signals(&system, *d).is_empty()).collect(),
         };
         let mut out = vec![];
+        let mut answered: Vec<i64> = vec![];
         for did in list {
             if self.monitor.unsupported.contains(&(ecu.address, did)) {
                 // refused with NRC 0x31 earlier this session: the car's answer is known, so no request goes out
@@ -422,6 +423,9 @@ impl Service {
                 Err(e) => {
                     let gone = matches!(e, UdsError::NoResponse(_) | UdsError::Transport(_));
                     self.seen(ecu.address as i64, did, !gone);
+                    if !gone {
+                        answered.push(did);
+                    }
                     if matches!(e, UdsError::Negative { nrc: 0x31, .. }) {
                         // requestOutOfRange: this car has no such group
                         self.monitor.unsupported.insert((ecu.address, did));
@@ -440,6 +444,7 @@ impl Service {
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             let values: Vec<Val> = sigs.iter().map(|s| value_of(&s.decode(&data))).collect();
             self.seen(ecu.address as i64, did, true);
+            answered.push(did);
             let primary: HashSet<String> = self.primary_map(&system).get(&did).cloned().unwrap_or_default();
             if let Some(r) = self.rec.as_mut() {
                 r.timing(ecu, ms);
@@ -447,6 +452,10 @@ impl Service {
                 r.observe(ecu, did, &defs, &values, t_now, kind, Some(&primary));
             }
             out.push(json!({"did": did, "values": values.iter().map(val_json).collect::<Vec<_>>()}));
+        }
+        if !answered.is_empty() {
+            let t = self.sched_now();
+            self.monitor.delivery(ecu.address, &answered, t);
         }
         Ok(json!({"t": t_now, "dids": out}))
     }
@@ -580,9 +589,15 @@ impl Service {
     // -- monitor ---------------------------------------------------------------------------
     /// Run at most one due background task. Returns seconds until the next one (None: nothing scheduled).
     pub fn tick(&mut self) -> Result<Option<f64>, ServiceError> {
+        self.tick_avoiding(&HashSet::new())
+    }
+
+    /// Like `tick`, but skips monitor watch/snapshot jobs for groups in `avoid` (the app's next queued live request is
+    /// about to read them).
+    pub fn tick_avoiding(&mut self, avoid: &HashSet<(u32, i64)>) -> Result<Option<f64>, ServiceError> {
         self.share_tick();
         let wait = crate::actservice::tick(self);
-        let base = self.monitor_tick()?;
+        let base = self.monitor_tick(avoid)?;
         Ok(match (base, wait) {
             (None, w) => w,
             (b, None) => b,
@@ -612,7 +627,7 @@ impl Service {
         });
     }
 
-    fn monitor_tick(&mut self) -> Result<Option<f64>, ServiceError> {
+    fn monitor_tick(&mut self, avoid: &HashSet<(u32, i64)>) -> Result<Option<f64>, ServiceError> {
         if self.hc.is_none() || (self.rec.is_none() && !self.monitor.asleep) {
             return Ok(None);
         }
@@ -647,7 +662,7 @@ impl Service {
             }
             return Ok(Some(0.0));
         }
-        let (due, task) = self.monitor.next_task(now_m);
+        let (due, task) = self.monitor.next_task_avoiding(now_m, avoid);
         let (Some(due), Some(task)) = (due, task) else { return Ok(None) };
         if due > now_m {
             return Ok(Some(due - now_m));

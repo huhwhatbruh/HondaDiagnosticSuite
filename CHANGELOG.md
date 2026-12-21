@@ -5,6 +5,8 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.11.0]
+
 ### Added
 - **PAT INFO72 reads, gear selector and vehicle speed summaries.** `pat-session --info72 PPID:PSN:BYTES[,..]` sends HDS's
   INFO72 form `45 07 72 <ppid> <psn> <bytes> <checksum>` and parses `05 <len> 72 <ppid> <psn> <payload> <checksum>`, replaying
@@ -18,8 +20,9 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   unverified; the contributor's NM/Nc ratio check corroborates the RPM decoding; 0x62 stayed byte-identical in HC30 and
   HC31.1, and its 22 signals are HDS `freeze=1` duplicates shared with `0x60`/`0x61` that `tblHipSignal` groups with 38
   freeze=1 PAT signals, while no freeze=1 PAT signal links to an ECU and no HDS table links 0x62 to P0420/freeze blocks/
-  snapshot data; origin still unverified). The EAT-P022/P023-linked 0x12 layout (same 20-byte shape) is also decoded unverified: HC30-HC32 returned
-  dynamic 20-byte payloads on the EAT-P018, with big-endian 16-bit NEW/Nc/NM at offsets 14/16/18 tracking idle
+  snapshot data; origin still unverified). The EAT-P022/P023-linked 0x12 layout (same 20-byte shape) is also decoded
+  unverified: HC30-HC32 returned dynamic 20-byte payloads on the EAT-P018, with big-endian 16-bit NEW/Nc/NM at offsets
+  14/16/18 tracking idle
   engine/mainshaft RPM while Nc and 0x21 VSP stayed zero (independent validation pending). HC33 added 210 more `0x12`
   samples (idle means 1355/1292, 944/874, 780/712, 721/655 engine/mainshaft; `0x62` matched HC24, `0x74`/`0xFE` empty)
   and 214 B5 replies corroborating `ACC_B` (byte 5 bit 0x02, "A/C Clutch": 0/106 with A/C off, 50/106 with A/C on).
@@ -32,14 +35,23 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   DRLC/DRSH freeze-data-style fields; 0xFE is a DTC record header; 0x74 has no direct shaft-speed/lock-up field) are
   also decoded unverified; HC30/HC31.1 probed all four and got valid empty replies. The 0xFE/0xFF rows define the 42
   signals of PAT's two `tblSnapshotPacket` rows 337/338 (PVT repeats them at rows 424/425) and link to no ECU, so they
-  look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. B5 output now includes a derived `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names;
-  the issue #20 selector sweep matched all 16 B5 replies, with `od_indicator_on` reporting `AINDOD_B` for D with O/D OFF), and
+  look like snapshot/freeze-data packet definitions rather than live EAT-P018 PPIDs. B5 output now includes a derived
+  `Gear selector` line (P/R/N/D/2/1 from the HDS EAT-P018 switch and indicator names; the issue #20 selector sweep
+  matched all 16 B5 replies, with `od_indicator_on` reporting `AINDOD_B` for D with O/D OFF), and
   0x21 prints an unverified `Vehicle speed` line from its VSP field.
   `pat-session --iso9141-init` adds the ISO 9141-2 5-baud slow init at 0x33 (0x55, 08 08/94 94, ~KB2, 0xCC) via serial break,
   on Linux and Windows (not macOS), and skips the HDS wake blob for dumb VAG KKL cables; mock-tested only. Still capture/fake-tested only; never
   run on a car.
 
 ### Fixed
+- **`abs-probe` now reads multi-frame DID answers correctly.** Its physical DID step only counted single-frame replies and
+  sent no flow control, so a multi-frame positive response (for example EPS `22 4800`, a 59-byte reply on the 2015 Fit
+  report) was printed as `silent`; the gateway and ABS/EPS/TPMS DIDs are 56-byte packets in HDS too. It now reads them
+  over the ISO-TP link and reports a positive length, negative response or timeout.
+- **A live-data group is no longer read twice back to back on slow adapters.** The monitor could read a group whose own
+  exchange had finished before its next interval was up, just before the app's queued live request read it again
+  (about 1.9% of reads on the 2015 Fit report). A batch now counts as read when it is delivered, and the monitor skips
+  the groups of the next queued live request.
 - **Slow adapters now complete the periodic full data snapshot.** When the regular live-data watch list was always
   overdue (a 2015 Fit on an XHorse M-VCI answered about 6 requests/s while the watch list asked for ~11 reads/s),
   the monitor's idle-slot path never ran, so a 38-minute session took no full snapshot and read only 22 of 94

@@ -37,6 +37,7 @@ use crate::store::Store;
 use crate::transport::{serial_ports, GD101_USB_ID};
 use crate::value::{dumps, Json};
 use serde_json::{json, Map, Value};
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -470,9 +471,24 @@ impl Session {
     }
 }
 
+/// The (address, did) groups a queued `live` request will read, so the monitor does not read them first: on a slow
+/// adapter that put the same request on the bus twice back to back (issue 21). Only an explicit `dids` list can be
+/// named here; a request without one reads the whole data list and is left to the monitor's own schedule.
+fn queued_groups(line: &str) -> HashSet<(u32, i64)> {
+    let Ok(req) = serde_json::from_str::<Value>(line) else { return HashSet::new() };
+    if req.get("method").and_then(Value::as_str) != Some("live") {
+        return HashSet::new();
+    }
+    let p = req.get("params").unwrap_or(&Value::Null);
+    let (Some(address), Some(dids)) = (p.get("address").and_then(Value::as_i64), p.get("dids").and_then(Value::as_array)) else {
+        return HashSet::new();
+    };
+    dids.iter().filter_map(Value::as_i64).map(|did| (address as u32, did)).collect()
+}
+
 /// One background step; a task never ends the backend: its error is reported and the loop goes on.
-pub fn tick(s: &mut Session, send: &dyn Fn(Value)) -> f64 {
-    match s.svc.tick() {
+pub fn tick(s: &mut Session, send: &dyn Fn(Value), avoid: &HashSet<(u32, i64)>) -> f64 {
+    match s.svc.tick_avoiding(avoid) {
         Ok(next) => next.unwrap_or(IDLE),
         Err(e) => {
             eprintln!("{}: {}", e.kind, e.message);
@@ -518,15 +534,21 @@ pub fn serve(inp: Box<dyn BufRead + Send>, out: Arc<Mutex<dyn Write + Send>>, db
     let emit: Emit = Arc::new(move |ev: &str, data: Value| emit_send(json!({"event": ev, "data": data})));
     let mut s = Session::new(db, emit, store);
     s.svc.write_cancel = write_cancel;
+    // A line taken from the queue one step early (to keep the monitor off its groups) is handled like any other.
+    let mut queued: Option<Option<String>> = None;
     let mut wait = IDLE;
     loop {
-        let line = match rx.recv_timeout(Duration::from_secs_f64(wait.clamp(0.0, IDLE))) {
-            Err(RecvTimeoutError::Timeout) => {
-                wait = tick(&mut s, &send);
-                continue;
-            }
-            Err(RecvTimeoutError::Disconnected) | Ok(None) => break,
-            Ok(Some(l)) => l,
+        let line = match queued.take() {
+            Some(Some(l)) => l,
+            Some(None) => break,
+            None => match rx.recv_timeout(Duration::from_secs_f64(wait.clamp(0.0, IDLE))) {
+                Err(RecvTimeoutError::Timeout) => {
+                    wait = tick(&mut s, &send, &HashSet::new());
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) | Ok(None) => break,
+                Ok(Some(l)) => l,
+            },
         };
         if line.trim().is_empty() {
             continue;
@@ -552,8 +574,40 @@ pub fn serve(inp: Box<dyn BufRead + Send>, out: Arc<Mutex<dyn Write + Send>>, db
                 send(json!({"id": rid, "error": {"message": message, "type": e.kind}}));
             }
         }
-        wait = tick(&mut s, &send); // one background task between requests, so a busy app cannot starve it
+        // one background task between requests, so a busy app cannot starve it, but not on the groups the next
+        // request in the queue is about to read (the outer Option: None = queue empty, Some(None) = input ended)
+        queued = match rx.try_recv() {
+            Ok(Some(l)) => Some(Some(l)),
+            Ok(None) => Some(None),
+            Err(_) => None,
+        };
+        let avoid = match &queued {
+            Some(Some(l)) => queued_groups(l),
+            _ => HashSet::new(),
+        };
+        wait = tick(&mut s, &send, &avoid);
     }
     s.svc.disconnect("backend stopped");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::queued_groups;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_queued_live_request_names_its_groups() {
+        let line = r#"{"id":3,"method":"live","params":{"address":14,"system":"CANFI","dids":[9744,9746]}}"#;
+        assert_eq!(queued_groups(line), HashSet::from([(14, 9744), (14, 9746)]));
+        for l in [
+            r#"{"id":4,"method":"scan","params":{}}"#,
+            r#"{"id":5,"method":"live","params":{"address":14}}"#, // no explicit dids: the monitor's own schedule decides
+            r#"{"id":6,"method":"live","params":{"dids":[9744]}}"#,
+            "not json",
+            "",
+        ] {
+            assert!(queued_groups(l).is_empty(), "{l}");
+        }
+    }
 }

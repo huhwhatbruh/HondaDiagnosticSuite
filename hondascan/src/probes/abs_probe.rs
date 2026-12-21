@@ -3,12 +3,15 @@
 //! README.md "ABS and EPS": physical 3E 00 / 10 03 / 22 4000 to them is silent, only 0x0E, 0x53 and 0x60 answer. This runs the
 //! untried steps in order (the first is HDS's own all-ECU wakeup, `test.dll` FUN_10001432) and, after each, re-asks every address 0x00-0xFF (3E 00 on its own id) and listens passively, so any change
 //! shows. Car on, engine running. Only requests inside the read-only allowlist are sent: 3E 00/80, 10 03, 22 <DID> (here C000/C010 to
-//! the gateways, 4000/4800/6000 to the modules).
+//! the gateways, 4000/4800/6000 to the modules). Physical DID reads go through `adapter.link()` and `UdsClient`, so multi-frame
+//! replies are reassembled and flow control is sent; `RawCanAdapter::broadcast` only collects single frames.
 //!
 //!   abs-probe gd101-j2534 [--log FILE]       (adapter spec as for `hondascan -a`)
 use crate::honda::{rx_id, tx_id, FUNCTIONAL_ID, OBD_FUNCTIONAL_ID};
 use crate::transport::can::{CanFrame, CaptureLog};
+use crate::transport::isotp::DiagLink;
 use crate::transport::{open_adapter, Adapter};
+use crate::uds::{nrc_name, UdsClient, UdsError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::Arc;
@@ -17,6 +20,46 @@ use std::time::{Duration, Instant};
 pub const TARGETS: [(u32, &str); 3] = [(0x28, "ABS/VSA"), (0x30, "EPS"), (0x26, "TPMS")];
 pub const GATEWAYS: [u32; 2] = [0xEF, 0xEE];
 const ALLOWED: [&[u8]; 8] = [&[0x3E, 0x00], &[0x3E, 0x80], &[0x10, 0x03], &[0x22, 0xC0, 0x00], &[0x22, 0xC0, 0x10], &[0x22, 0x40, 0x00], &[0x22, 0x48, 0x00], &[0x22, 0x60, 0x00]];
+
+/// What a physical request got back, through the ISO-TP link (multi-frame replies reassembled).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadOutcome {
+    /// The complete positive response, e.g. `62 48 00 <data...>`.
+    Positive(Vec<u8>),
+    /// A negative response `7F <sid> <nrc>`.
+    Negative(u8),
+    /// No response within the timeout.
+    Silent,
+    /// The adapter or ISO-TP layer failed (not an ECU refusal or silence).
+    Error(String),
+}
+
+impl ReadOutcome {
+    pub fn report(&self) -> String {
+        match self {
+            ReadOutcome::Positive(rsp) => {
+                let first: Vec<String> = rsp.iter().take(8).map(|b| format!("{b:02X}")).collect();
+                let more = if rsp.len() > 8 { " ..." } else { "" };
+                format!("ANSWERED ({} bytes: {}{})", rsp.len(), first.join(" "), more)
+            }
+            ReadOutcome::Negative(nrc) => {
+                let name = nrc_name(*nrc);
+                if name.is_empty() { format!("NRC 0x{nrc:02X}") } else { format!("NRC 0x{nrc:02X} ({name})") }
+            }
+            ReadOutcome::Silent => "silent".into(),
+            ReadOutcome::Error(e) => format!("error: {e}"),
+        }
+    }
+}
+
+fn allow(payload: &[u8]) -> Result<(), String> {
+    if ALLOWED.contains(&payload) {
+        Ok(())
+    } else {
+        let hex: String = payload.iter().map(|b| format!("{b:02x}")).collect();
+        Err(format!("payload {hex} is not on the probe allowlist"))
+    }
+}
 
 pub struct Probe {
     adapter: Arc<dyn Adapter>,
@@ -28,13 +71,31 @@ impl Probe {
         Probe { adapter, baseline: BTreeSet::new() }
     }
 
-    /// Ask on `tx` and collect the answers on `rxs`. A payload off the allowlist is refused before anything is sent.
+    /// Ask on `tx` and collect the single-frame answers on `rxs`. A payload off the allowlist is refused before anything is sent.
     pub fn ask(&self, tx: u32, rxs: &[u32], payload: &[u8], timeout: f64) -> Result<BTreeMap<u32, Option<f64>>, String> {
-        if !ALLOWED.contains(&payload) {
-            let hex: String = payload.iter().map(|b| format!("{b:02x}")).collect();
-            return Err(format!("payload {hex} is not on the probe allowlist"));
-        }
+        allow(payload)?;
         self.adapter.broadcast(tx, rxs, payload, timeout).map_err(|e| e.to_string())
+    }
+
+    /// Send one physical request through `adapter.link(tx, rx)` and read the complete ISO-TP response. A payload off the
+    /// allowlist is refused before a link is made or anything is sent.
+    pub fn read(&self, tx: u32, rx: u32, payload: &[u8], timeout: f64) -> Result<ReadOutcome, String> {
+        allow(payload)?;
+        let link: Box<dyn DiagLink> = self.adapter.link(tx, rx);
+        let mut client = UdsClient::new(link);
+        client.retries = 0; // one probe request, no hidden retry
+        match client.request(payload, Some(timeout), Some(0)) {
+            Ok(rsp) => Ok(ReadOutcome::Positive(rsp)),
+            Err(UdsError::Negative { nrc, .. }) => Ok(ReadOutcome::Negative(nrc)),
+            Err(UdsError::NoResponse(_)) => Ok(ReadOutcome::Silent),
+            Err(e) => Ok(ReadOutcome::Error(e.to_string())),
+        }
+    }
+
+    /// Physical `22 <DID>` read on `tx`/`rx`, with the probe's allowlist checked before sending.
+    pub fn read_did(&self, tx: u32, rx: u32, did: u16, timeout: f64) -> Result<ReadOutcome, String> {
+        let payload = [0x22, (did >> 8) as u8, did as u8];
+        self.read(tx, rx, &payload, timeout)
     }
 
     /// Addresses answering 3E 00 on their own id.
@@ -73,6 +134,11 @@ pub fn run(spec: &str, log: Option<&str>, out: &mut dyn Write) -> Result<i32, St
         None => None,
     };
     let adapter = open_adapter(spec, log).map_err(|e| e.to_string())?;
+    run_with_adapter(adapter, out)
+}
+
+/// Run the probe steps against an already open adapter (the offline tests use this with a fake).
+pub fn run_with_adapter(adapter: Arc<dyn Adapter>, out: &mut dyn Write) -> Result<i32, String> {
     let mut p = Probe::new(adapter.clone());
     let r = steps(&mut p, &adapter, out);
     adapter.close();
@@ -104,9 +170,9 @@ fn steps(p: &mut Probe, adapter: &Arc<dyn Adapter>, out: &mut dyn Write) -> Resu
     }
     let _ = writeln!(out, "2. 22 C000 / 22 C010 to the gateways 0xEF / 0xEE (their own ids)");
     for g in GATEWAYS {
-        for did in [[0xC0u8, 0x00], [0xC0, 0x10]] {
-            let got = p.ask(tx_id(g), &[rx_id(g)], &[&[0x22][..], &did].concat(), 0.5)?;
-            let _ = writeln!(out, "  0x{g:02X} 22 {:02X}{:02X}: {}", did[0], did[1], if got.is_empty() { "silent" } else { "answered" });
+        for did in [0xC000u16, 0xC010] {
+            let got = p.read_did(tx_id(g), rx_id(g), did, 0.5)?;
+            let _ = writeln!(out, "  0x{g:02X} 22 {did:04X}: {}", got.report());
         }
     }
     p.report(out, "gateway reads")?;
@@ -118,10 +184,10 @@ fn steps(p: &mut Probe, adapter: &Arc<dyn Adapter>, out: &mut dyn Write) -> Resu
         p.report(out, &format!("10 03 on {fid:08X}"))?;
     }
     let _ = writeln!(out, "4. physical reads of the target DIDs, in case a session or wake changed anything");
-    for (t, did) in [(0x28u32, [0x40u8, 0x00]), (0x30, [0x48, 0x00]), (0x26, [0x60, 0x00])] {
-        let got = p.ask(tx_id(t), &[rx_id(t)], &[&[0x22][..], &did].concat(), 0.5)?;
+    for (t, did) in [(0x28u32, 0x4000u16), (0x30, 0x4800), (0x26, 0x6000)] {
+        let got = p.read_did(tx_id(t), rx_id(t), did, 0.5)?;
         let name = TARGETS.iter().find(|x| x.0 == t).map_or("", |x| x.1);
-        let _ = writeln!(out, "  0x{t:02X} ({name}) 22 {:02X}{:02X}: {}", did[0], did[1], if got.is_empty() { "silent" } else { "ANSWERED" });
+        let _ = writeln!(out, "  0x{t:02X} ({name}) 22 {did:04X}: {}", got.report());
     }
     let _ = writeln!(out, "5. passive listen, 5 s");
     let seen = p.listen(5.0);

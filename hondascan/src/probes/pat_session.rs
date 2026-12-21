@@ -4,14 +4,14 @@
 //! HDS configures PAT as ISO_K at 10400 baud (`VEHICLE.sub_1f94`); `--baud` overrides it for adapters/tests.
 //! `--iso9141-init` performs ISO 9141-2's 5-baud slow init at 0x33 first (serial break; Linux and Windows, macOS
 //! refuses) and skips HDS's row-133 wake blob, for dumb VAG KKL cables that need the slow init before direct
-//! `45 05 71`/`45 07 72` requests (the sequence in GitHub issue #20's VAG KKL trace). Only INFO71/INFO72 reads are sent:
-//! no clear, no mode change, no write or actuator request.
+//! `45 05 71`/`45 07 72` requests (the sequence in GitHub issue #20's VAG KKL trace). Only HDS row-133 wake/stop and
+//! INFO71/INFO72 read frames are sent: no clear, no mode change, no write or actuator request.
 //!
 //!   pat-session PORT [--ppid 00,21,B5,B6] [--info72 PPID:PSN:BYTES[,..]] [--all] [--iso9141-init] [--baud 10400]
 //!               [--cycles N] [--interval-ms MS] [--log FILE] [--json]
 //!
-//! Default PPIDs are the ECU ID 0x00, the observed ATF temperature packet 0x21 and EAT-P018's HDS-linked PPIDs 0xB5
-//! and 0xB6. `--all` reads every PPID probed in GitHub issue #20; `--info72` reads the captured PPID+PSN form
+//! Default PPIDs are the ECU ID 0x00, the 0x21 packet whose offsets 8/9 tracked ATF temperature, and EAT-P018's
+//! HDS-linked PPIDs 0xB5 and 0xB6. `--all` reads every PPID probed in GitHub issue #20; `--info72` reads the captured PPID+PSN form
 //! (e.g. `--info72 00:00:05,01:00:05,17:00:05,18:00:16`); giving `--info72` alone skips the default INFO71 PPIDs.
 //! `--iso9141-init` replaces the row-133 wake blob with the 5-baud handshake (0x33 -> 55 08 08 -> F7 -> CC) and then
 //! reads directly; it is refused on macOS. `--cycles`/`--interval-ms` poll repeatedly (ATF temperature
@@ -305,7 +305,7 @@ fn drive<L: DiagHLink, W: Write>(
                         let origin = match ppid {
                             0x62 => "HDS 0x60/0x61/0x62 layout; unverified on EAT-P018, and the issue #20 0x62 payload matched a stored P0420 freeze frame",
                             0x10 | 0x11 => "HDS PAT 0x10/0x11 layout (linked to EAT-P022/EAT-P023 in tblEcuSignalXRef); unverified on EAT-P018, where Element captures returned valid empty replies",
-                            0x12 => "HDS PAT 0x12 layout (linked to EAT-P022/EAT-P023 in tblEcuSignalXRef); unverified on EAT-P018, where HC30-HC32 returned dynamic 20-byte payloads",
+                            0x12 => "HDS PAT 0x12 layout (linked to EAT-P022/EAT-P023 in tblEcuSignalXRef); unverified on EAT-P018, where HC30-HC32 and HC35 returned dynamic 20-byte payloads",
                             _ => "HDS 0x60/0x61/0x62 layout; unverified on EAT-P018",
                         };
                         let _ = writeln!(out, "  Transmission: {summary} [{origin}]");

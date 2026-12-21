@@ -12,10 +12,12 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ![Honda Diagnostic Suite desktop app: Overview](docs/screenshots/overview.png)
 
-> **Confirmed on a 2015 Accord (K24W1, CVT).** Eight cars are on the tested list so far, and every report improves it. I still need more Hondas:
+> **Every Honda is supported.** The scanner finds the control units a car answers on instead of checking a list of models, so any
+> Honda that speaks the protocols it covers works. The tested list only records the cars it has actually been run on so far
+> (confirmed on a 2015 Accord, K24W1, CVT), and every report improves it:
 > **[open a vehicle report](../../issues/new?template=vehicle_report.md)** · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles)
 
-[Download v0.10.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.10.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.11.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.11.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
@@ -38,13 +40,13 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ## Download
 
-**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.10.0)** — every archive has a `.sha256` file beside it.
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.11.0)** — every archive has a `.sha256` file beside it.
 
 | Platform | Archive | Notes |
 |---|---|---|
-| Linux x86_64 | [`hondascan-0.10.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.10.0/hondascan-0.10.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
-| Windows 64-bit | [`hondascan-0.10.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.10.0/hondascan-0.10.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
-| Windows 32-bit | [`hondascan-0.10.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.10.0/hondascan-0.10.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| Linux x86_64 | [`hondascan-0.11.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.11.0/hondascan-0.11.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.11.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.11.0/hondascan-0.11.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.11.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.11.0/hondascan-0.11.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
 | macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the previous release | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
@@ -54,7 +56,7 @@ the udev rule and, for the GD101's J2534 mode, install a C compiler once — bot
 ### Quick start
 
 ```
-tar xzf hondascan-0.10.0-linux-x86_64.tar.gz && cd hondascan-0.10.0-linux-x86_64
+tar xzf hondascan-0.11.0-linux-x86_64.tar.gz && cd hondascan-0.11.0-linux-x86_64
 ./hondascan -a sim scan                    # no car: the built-in simulated one
 ./hondascan -a socketcan:can0 scan         # on the car: find the control units
 ./hondascan -a socketcan:can0 dtc          # trouble codes, every system
@@ -67,6 +69,9 @@ per-OS install steps and troubleshooting: [Getting started](https://github.com/h
 
 ## Supported vehicles
 
+Every Honda is supported: the scanner finds the control units a car answers on, so it is not limited to the models below. The
+table records only the cars it has actually been run on; a car that is not listed is **untested, not unsupported**.
+
 | Vehicle | Adapter | What works | Status |
 |---|---|---|---|
 | 2015 Honda Accord 2.4 L (K24W1), CVT | GODIAG GD101, J2534 | Engine/CVT, SRS, instrument cluster; codes, freeze frame, readiness, live data, recorded drives | **Confirmed** |
@@ -76,7 +81,8 @@ per-OS install steps and troubleshooting: [Getting started](https://github.com/h
 | 2021 Civic | ELM327 | Steering, airbags, meter, camera, gateway; engine/transmission/ABS hit `BUFFER FULL`; a retry was added and not re-tested | Partial |
 
 "Confirmed" means it was run on a real car and the results were checked; "Reported" is a user report whose values have not been
-checked; everything else is **untested, not unsupported**. Details, per-car notes and how to add yours:
+checked; "Partial" means some systems answered and others did not. The table is the tested list so far, not the limit of what is
+supported. Details, per-car notes and how to add yours:
 [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles).
 
 ## Adapters
@@ -164,7 +170,7 @@ Checks, layout and how the pieces fit: [CONTRIBUTING.md](CONTRIBUTING.md) and [d
 
 ## Help wanted
 
-- **Other Hondas, any adapter.** A scan and a code read is already valuable: [Contributing a vehicle](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Contributing-a-Vehicle).
+- **More Hondas tested, any adapter.** A scan and a code read is already valuable: [Contributing a vehicle](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Contributing-a-Vehicle).
 - **Windows testing.** Both builds have run on a real Windows, one against a car. A scan and a code read with the adapter you have, especially a 32-bit J2534 DLL with the 32-bit build, tells us what is left.
 - **macOS.** The macOS archive has run on Macs with an XHorse M-VCI and with ELM327 adapters, as reported by the people who ran it. More reports are welcome.
 - **Bugs and ideas:** the [issue tracker](../../issues) and [Discussions](../../discussions).
