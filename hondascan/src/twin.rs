@@ -12,8 +12,7 @@
 //! Everything here is a model, not a new measurement: the layout/scaling of the bytes comes from `hondascan.db`
 //! (`can_signal_parts`/`converters`), the identities/refusal map/DTC records from the recorded drive, and the
 //! plant constants are labelled placeholders chosen for realistic behaviour. `TwinState::summary_json` names every
-//! value so tests and the `hondascan-twin` console can inspect it. No ECU write or reflash service is implemented
-//! in this module.
+//! value so tests and the `hondascan-twin` console can inspect it. This module implements no ECU write service.
 use crate::sim::{ram_image, Overlay, SimEcu, SimNode, Values, ECUID_5A0_A510, RAM_START};
 use crate::simcapture;
 use serde_json::{json, Value};
@@ -774,7 +773,7 @@ fn twin_overlay(twin: &TwinHandle, t0: Instant) -> Overlay {
     })
 }
 
-/// Populate an existing `SimEcu` (also a flashing simulator's wrapped ECU) with the live Accord PCM DIDs and overlay.
+/// Populate an existing `SimEcu` with the live Accord PCM DIDs and overlay.
 /// `vin` overrides the recorded masked placeholder when a caller needs a specific identity.
 pub fn populate_pcm(ecu: &mut SimEcu, twin: &TwinHandle, vin: Option<&str>) {
     ecu.system = "CANFI".into();
