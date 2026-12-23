@@ -3,7 +3,16 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
-## [Unreleased]
+## [0.12.0]
+
+### Added
+- **Offline digital twin (`sim:accord2015-twin`, `hondascan-twin`).** Added a stateful simulated 2015 Accord built from the
+  recorded 0x0E PCM (PGM-FI + CVT), 0x53 SRS and 0x60 meter: measured identities, DID refusals, DTC masks/records and a
+  shared K24W1/CVT plant driving the live-data DIDs (speed, rpm, temperatures, trims, VTC, odometer/trip). The
+  `sim:accord2015-twin` profile is selectable in the app, and `hondascan-twin` exposes the plant over JSON lines
+  (`state`, `step`, `auto`, `ignition`, `throttle`, `brake`, `gear`, `drive`, `values`, `reset`, `quit`). Older simulator
+  profiles and recorded drives are unchanged; model constants are labelled placeholders and this is an offline simulator,
+  not a car measurement.
 
 ### Changed
 - **PAT probe notes and `--all` list updated from issue #20 HC37-HC39.** `pat-session --all` now includes `0x24`, `0xB0`,

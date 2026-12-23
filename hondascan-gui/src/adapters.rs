@@ -1,10 +1,11 @@
 //! The adapters the person can pick: the presets, then every serial port found (ported from hondascan-gui's topbar.rs).
 use crate::api::Port;
 
-pub const PRESETS: [(&str, &str); 6] = [
+pub const PRESETS: [(&str, &str); 7] = [
     ("gd101-j2534", "GODIAG GD101 (J2534 mode, all modules)"), ("gd101", "GODIAG GD101 (ELM mode)"),
     ("elm", "ELM327 / OBDLink · auto"), ("socketcan:can0", "SocketCAN · can0"),
-    ("sim:drive", "Simulated car · driving"), ("sim", "Simulated car · parked"),
+    ("sim:drive", "Simulated car · driving"), ("sim:accord2015-twin", "Simulated 2015 Accord twin (0x0E PCM, stateful plant)"),
+    ("sim", "Simulated car · parked"),
 ];
 
 /// (spec, label): the presets (no SocketCAN off Linux), then every port found (the GD101 offers both its modes), then "custom".

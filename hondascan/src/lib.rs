@@ -58,6 +58,7 @@ pub mod simdrive;
 pub mod store;
 pub mod transport;
 pub mod trip;
+pub mod twin;
 pub mod uds;
 pub mod value;
 pub mod write;

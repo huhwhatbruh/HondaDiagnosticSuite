@@ -118,6 +118,15 @@ pub struct SimEcu {
     pub dids: BTreeMap<u16, Vec<u8>>,
     pub values: Values,       // (did, offset) -> bytes written over the zero-filled DID data
     pub dtcs: Vec<[u8; 4]>,   // (hi, mid, failure_type, status)
+    /// Availability mask for `19 01/02` replies (default 0xFF; the recorded car's masks are 0xCE/0xCA/0x4A).
+    pub dtc_availability: u8,
+    /// DIDs this ECU refuses with `7F 22 <nrc>` (the recorded car's refusal map, e.g. 0x2682 -> 0x33).
+    pub refuse_dids: BTreeMap<u16, u8>,
+    /// Shared live plant when this scripted ECU is the Accord digital twin (None for all older profiles).
+    pub twin: Option<crate::twin::TwinHandle>,
+    /// Keep the ECU's own DID payloads exactly as loaded (twin snapshot lengths, e.g. F190's 17 bytes) and let the
+    /// database only add DIDs this ECU did not carry. Default false keeps the older zero-pad-to-DB-size behavior.
+    pub preserve_existing_dids: bool,
     pub pending_on_clear: bool,
     /// A fault that is still present: the clear is acknowledged (0x54) and the code is reported again at once (issue 19).
     pub return_after_clear: bool,
@@ -174,6 +183,10 @@ impl SimEcu {
             dids: dids.iter().map(|(d, b)| (*d, b.to_vec())).collect(),
             values: BTreeMap::new(),
             dtcs: dtcs.to_vec(),
+            dtc_availability: 0xFF,
+            refuse_dids: BTreeMap::new(),
+            twin: None,
+            preserve_existing_dids: false,
             pending_on_clear: false,
             return_after_clear: false,
             requests: vec![],
@@ -556,6 +569,9 @@ impl SimEcu {
             0x10 => Reply::One(nrc(0x10, 0x13)), // incorrectMessageLengthOrInvalidFormat
             0x22 if req.len() == 3 => {
                 let did = (req[1] as u16) << 8 | req[2] as u16;
+                if let Some(code) = self.refuse_dids.get(&did) {
+                    return Reply::One(nrc(0x22, *code));
+                }
                 match self.read_did_data(did) {
                     Some(data) => {
                         let mut out = vec![0x62, req[1], req[2]];
@@ -566,7 +582,7 @@ impl SimEcu {
                 }
             }
             0x19 if req.len() == 3 && req[1] == 0x02 => {
-                let mut out = vec![0x59, 0x02, 0xFF];
+                let mut out = vec![0x59, 0x02, self.dtc_availability];
                 for d in self.dtcs.iter().filter(|d| d[3] & req[2] != 0) {
                     out.extend(d);
                 }
@@ -574,7 +590,7 @@ impl SimEcu {
             }
             0x19 if req.len() == 3 && req[1] == 0x01 => {
                 let n = self.dtcs.iter().filter(|d| d[3] & req[2] != 0).count();
-                Reply::One(vec![0x59, 0x01, 0xFF, 0x01, (n >> 8) as u8, (n & 0xFF) as u8])
+                Reply::One(vec![0x59, 0x01, self.dtc_availability, 0x01, (n >> 8) as u8, (n & 0xFF) as u8])
             }
             0x14 if req.len() == 4 => {
                 // A fault that is still present: the module accepts the clear and reports the code again at once.
@@ -669,6 +685,14 @@ impl SimNode {
             _ => None,
         }
     }
+
+    /// The shared digital-twin plant, for scripted twin profiles only.
+    pub fn twin(&self) -> Option<crate::twin::TwinHandle> {
+        match self {
+            SimNode::Scripted(e) => e.twin.clone(),
+            SimNode::Captured(_) => None,
+        }
+    }
 }
 
 fn accord() -> Vec<SimEcu> {
@@ -699,10 +723,10 @@ fn accord() -> Vec<SimEcu> {
 /// The recorded car on the J2534 path: which database systems the PCM (PGM-FI and CVT), the SRS and the meter are.
 const J2534_CAR: &[(u32, &[&str])] = &[(0x0E, &["CANFI", "CANCVT"]), (0x53, &["CANSRS"]), (0x60, &["CAN_METER"])];
 
-pub const PROFILE_NAMES: [&str; 16] = [
+pub const PROFILE_NAMES: [&str; 17] = [
     "accord2015", "accord2015-ram", "accord2015-ram-locked", "accord2015-io", "accord2015-write", "accord2015-write-cvt",
     "accord2015-write-meter", "accord2015-write-pad", "accord2015-stored", "accord2015-sticky", "drive", "evps", "accord2015-gd101", "accord2015-gd101-j2534",
-    "accord2015-gd101-j2534-drive-home", "empty",
+    "accord2015-gd101-j2534-drive-home", "accord2015-twin", "empty",
 ];
 
 /// The routine ids of the meter's US smart-maintenance resets that HDS's USM_Item menu defines (`sub_7231`, Meterapp
@@ -830,6 +854,9 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
         // The same car and adapter on the drive home of 2026-10-15 (session 113, 1,972 s, 30.3 km): the same three ECUs and the same
         // requests answered or refused, with that drive's values (profiles/accord2015_gd101_j2534_drive_home.json.gz).
         "accord2015-gd101-j2534-drive-home" => simcapture::load("accord2015_gd101_j2534_drive_home", J2534_CAR, true)?.into_iter().map(SimNode::Captured).collect(),
+        // The stateful 1:1 digital twin: PCM 0x0E (PGM-FI + CVT), SRS 0x53, meter 0x60, recorded identities/DTCs and
+        // refusals, live plant values (twin.rs).
+        "accord2015-twin" => crate::twin::nodes(),
         "empty" => vec![],
         _ => return Err(format!("unknown sim profile {name:?} ({})", PROFILE_NAMES.join(", "))),
     })
@@ -843,9 +870,19 @@ pub fn fill_from_db(nodes: &mut [SimNode], db: &Database) {
         let systems: Vec<&str> = std::iter::once(e.system.as_str()).chain(e.also.iter().map(String::as_str)).collect();
         let q = format!("SELECT did, MAX(size) FROM can_packets WHERE system IN ({}) GROUP BY did", vec!["?"; systems.len()].join(","));
         for (did, size) in db.query(&q, rusqlite::params_from_iter(systems.iter()), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
-            let mut data = e.dids.get(&(did as u16)).cloned().unwrap_or_default();
-            data.resize(size as usize, 0);
-            e.dids.insert(did as u16, data);
+            let did = did as u16;
+            if e.refuse_dids.contains_key(&did) {
+                continue;
+            }
+            if e.preserve_existing_dids && e.dids.contains_key(&did) {
+                continue;
+            }
+            let mut data = e.dids.get(&did).cloned().unwrap_or_default();
+            // Keep a car-measured longer payload (e.g. F190's 17 bytes versus the database's 21-byte packet size).
+            if data.len() < size as usize {
+                data.resize(size as usize, 0);
+            }
+            e.dids.insert(did, data);
         }
     }
 }
@@ -855,6 +892,7 @@ pub struct SimulatedVehicle {
     raw: RawCanAdapter,
     vbus: VirtualBus,
     pub ecus: Vec<Arc<Mutex<SimNode>>>,
+    twin: Option<crate::twin::TwinHandle>,
     stop: Arc<AtomicBool>,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -868,6 +906,7 @@ impl SimulatedVehicle {
 
     /// A vehicle with exactly these ECUs. `profile_name` only matters for "drive", which gives the ECUs the scripted drive.
     pub fn from_nodes(profile_name: &str, mut nodes: Vec<SimNode>, log: Option<Arc<CaptureLog>>, db: Option<&Database>) -> Result<SimulatedVehicle, String> {
+        let twin = nodes.iter().find_map(SimNode::twin);
         let own = if db.is_none() { Database::open(None).ok() } else { None };
         if let Some(db) = db.or(own.as_ref()) {
             fill_from_db(&mut nodes, db);
@@ -887,7 +926,7 @@ impl SimulatedVehicle {
         }
         let vbus = VirtualBus::new();
         let raw = RawCanAdapter::new(Arc::new(vbus.endpoint(log)), "VirtualEndpoint");
-        let car = SimulatedVehicle { raw, vbus, ecus: nodes.into_iter().map(|n| Arc::new(Mutex::new(n))).collect(), stop: Arc::new(AtomicBool::new(false)), threads: Mutex::new(vec![]) };
+        let car = SimulatedVehicle { raw, vbus, ecus: nodes.into_iter().map(|n| Arc::new(Mutex::new(n))).collect(), twin, stop: Arc::new(AtomicBool::new(false)), threads: Mutex::new(vec![]) };
         car.start();
         Ok(car)
     }
@@ -918,6 +957,11 @@ impl SimulatedVehicle {
 
     pub fn ecu(&self, addr: u32) -> Arc<Mutex<SimNode>> {
         self.ecus.iter().find(|e| e.lock().unwrap().addr() == addr).expect("no such simulated ECU").clone()
+    }
+
+    /// The live plant behind the `accord2015-twin` profile, if this vehicle is that profile.
+    pub fn twin(&self) -> Option<crate::twin::TwinHandle> {
+        self.twin.clone()
     }
 
     /// A new endpoint on the vehicle's bus (a device model in a test attaches here).
