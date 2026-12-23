@@ -16,8 +16,8 @@
 //!   `tblSignal`, `tblPids` rows 37955..38020). `0xC5` is not linked to EAT-P018.
 //! - PPID `0x21`: HDS PAT table rows 37412..37424 (same layout as EAT-P022 `0x21`). Not in EAT-P018's HDS signal
 //!   list, but Element captures offsets 8/9 (`TATF` voltage, `TFT` degC) track ATF temperature on a smooth NTC-like
-//!   curve: 16/29/30/31/44/49/67 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.16 V (44 degC is HC35); other fields remain
-//!   unverified on EAT-P018.
+//!   curve: 16/29/30/31/44/49/59/61/67/68/69 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.37/1.29-1.31/1.16/1.14/1.12 V
+//!   (59 degC is HC39, 61 degC HC38, 68/69 degC HC37, 44 degC HC35); other fields remain unverified on EAT-P018.
 //! - PPID `0x71`: rows 37569..37581 have the same layout, but its 13 signal rows are linked to no ECU and the Element
 //!   payload stayed byte-identical across every session and thermal state (`5B 57` at offsets 8/9). It is NOT
 //!   labelled ATF temperature here; all fields are unverified.
@@ -32,22 +32,26 @@
 //!   in `tblEcuSignalXRef`, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park on the Element EAT-P018)
 //!   returned dynamic 20-byte payloads; big-endian 16-bit `NEW`/`Nc`/`NM` at offsets 14/16/18 (HDS converter 2070)
 //!   tracked idle engine/mainshaft RPM (HC32 means 934/871 A/C off, 808/749 A/C on; Pearson 0.9976/0.9897) while `Nc`
-//!   and 0x21 VSP stayed 0. HC35's KOEO raw payload decodes ECT 68 degC and zero RPM words; across 24 samples
-//!   (HC28/HC30/HC31/HC35) `NEB <= NEW < NEB + 50 RPM` (19 nonzero, 5 zero), matching NEB as the 50-RPM coarse engine
-//!   speed byte and NEW as the 16-bit fine value. Still marked unverified on EAT-P018 until an independent reference.
+//!   and 0x21 VSP stayed 0. HC35's KOEO raw payload decodes ECT 68 degC and zero RPM words; across 30 samples
+//!   (HC28/HC30/HC31/HC35/HC37/HC39) `NEB <= NEW < NEB + 50 RPM` (20 nonzero, 10 zero), matching NEB as the 50-RPM
+//!   coarse engine speed byte and NEW as the 16-bit fine value. Still marked unverified on EAT-P018 until an
+//!   independent reference.
 //! - PPIDs `0x10`/`0x11` (EAT-P022/EAT-P023-linked twins of `0x60`/`0x61`, using converter 2562 `*5/255` on voltage
 //!   fields instead of 2563 `*5/256`): valid empty replies in the Element captures; decoded unverified.
 //! - PPIDs `0x23`/`0x73`: `0x21`/`0x71` with `LC` (`A/T T.C.C. SOL VLV.`, offset 7 bit 0x20) instead of `SHE`
 //!   (`0x23` linked to EAT-P022/P023, `0x73` freeze=1 unlinked); valid empty replies in the Element captures; decoded
 //!   unverified.
-//! - PPIDs `0xE1`/`0xB7`: unprobed on the Element. `0xE1` (rows 38137..38144, unlinked) has 7 linked DFT monitor
-//!   fields (unlinked duplicate `QLSDETRN` row 38140 omitted). `0xB7` (rows 38021..38053, linked to
-//!   EAT-P044/P100/P101, not EAT-P018) has 3 linked ATFP motor fields (`TQEOPCNT`/`TQEOPOUT`/`NEOPOUT`); its 30
-//!   unlinked `ST-#` rows are omitted.
+//! - PPIDs `0xE1`/`0xB7`: `0xE1` (rows 38137..38144, unlinked) has 7 linked DFT monitor fields (unlinked duplicate
+//!   `QLSDETRN` row 38140 omitted); HC38 (KOEO) and HC39 (warm idle) returned the same 10-byte shape `00*8 XX XX`,
+//!   all seven mapped fields zero, with unmapped offsets 8/9 equal to B6 offsets 5/6 (`ODOMTR_B`) in the paired
+//!   captures (bytes masked in the public CSV). `0xB7` (rows 38021..38053, linked to EAT-P044/P100/P101, not
+//!   EAT-P018) has 3 linked ATFP motor fields (`TQEOPCNT`/`TQEOPOUT`/`NEOPOUT`); its 30 unlinked `ST-#` rows are
+//!   omitted and HC38 returned a valid empty reply.
 //! - PPIDs `0xB1`..`0xB4` (rows 37678..37954, 72/75/88/42 = 277 `ST-#...` rows): zero `tblSignalPidXref`,
 //!   `tblEcuSignalXRef` or converter links (44 `ST-#` rows exist in `tblSignal` with no PID or ECU link); kept raw-only.
-//! - PPID `0x20` (EAT-P022/P023-linked twin of `0x70`): HC35 (KOEO Park) returned a valid empty reply; a warm-idle
-//!   repeat is pending. Decoded unverified.
+//! - PPID `0x20` (EAT-P022/P023-linked twin of `0x70`): HC35 (KOEO Park) and HC37 (warm idle, Park) both returned
+//!   valid empty replies. `0x24`, `0xB0` and `0xC0` also returned valid empty replies in HC37 (KOEO Park); all are
+//!   decoded unverified and not supported on EAT-P018.
 //! - PPIDs `0x70`/`0x74`/`0xFE`/`0xFF`: HDS PAT tables linked to no ECU; HC30/HC31.1 (2026-12-19) probed all four and
 //!   got valid empty replies. `0x70` includes LCA (T/C clutch solenoid); `0xFF` is a freeze-data-style record with
 //!   DRVNC/DRVNM speeds (km/h) and DRLC/DRSH solenoids, `0xFE` is a DTC record header. The `0xFE`/`0xFF` tables hold
@@ -78,10 +82,12 @@ pub const DEFAULT_PPIDS: &[u8] = &[0x00, 0x21, 0xB5, 0xB6];
 /// Every PPID probed via INFO71 in GitHub issue #20 (catalogued EAT-P018 plus the observed extras and valid empty
 /// replies; the initial trace also probed 0x01 and 0x11 empty, and 0x17/0x18 through INFO72; HC23/HC24 probed
 /// 0x60/0x61 and 0x22/0x72/0x25/0x75 empty and returned 0x62's stored snapshot; HC30/HC31.1/HC32 probed
-/// 0x70/0xFF/0x12/0x74/0xFE/0x21/0xB5/0x62, and HC35 probed 0x20 empty (KOEO Park)).
+/// 0x70/0xFF/0x12/0x74/0xFE/0x21/0xB5/0x62, HC35 probed 0x20 empty (KOEO Park), HC37 probed 0x20 empty at warm
+/// idle and 0x24/0xB0/0xC0 empty (KOEO Park), HC38 probed 0xB7 empty and 0xE1's 10-byte reply, and HC39 repeated
+/// 0x21 and 0xE1 at warm idle).
 pub const PROBED_PPIDS: &[u8] = &[
-    0x00, 0x01, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22, 0x23, 0x25, 0x33, 0x60, 0x61, 0x62, 0x70, 0x71, 0x72, 0x73, 0x74,
-    0x75, 0xB5, 0xB6, 0xC5, 0xE0, 0xE2, 0xFE, 0xFF,
+    0x00, 0x01, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x33, 0x60, 0x61, 0x62, 0x70, 0x71, 0x72, 0x73,
+    0x74, 0x75, 0xB0, 0xB5, 0xB6, 0xB7, 0xC0, 0xC5, 0xE0, 0xE1, 0xE2, 0xFE, 0xFF,
 ];
 
 /// HDS converter ids used by the PAT tables (`converters.csv`), kept explicit so tests can match the decoded tables.
@@ -644,9 +650,10 @@ pub const PAT_E0_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xE0, symbol: "FCCOMAT", description: "FCCOMAT", parts: &[(8, 0xFF)], converter: None, unit: "" },
 ];
 
-/// PPID 0xE1 layout from HDS PAT `tblPids` rows 38137..38144 (7 linked signals, linked to no ECU; not probed yet):
-/// DFT monitor status/pressure/error/result bytes. Row 38140 (`QLSDETRN` duplicate) has no `tblSignalPidXref` link
-/// and is omitted.
+/// PPID 0xE1 layout from HDS PAT `tblPids` rows 38137..38144 (7 linked signals, linked to no ECU): DFT monitor
+/// status/pressure/error/result bytes. Row 38140 (`QLSDETRN` duplicate) has no `tblSignalPidXref` link and is omitted.
+/// HC38/HC39 returned 10 bytes with these seven fields zero and unmapped bytes 8/9 equal to B6 `ODOMTR_B` (masked in
+/// the public CSV).
 pub const PAT_E1_SIGNALS: &[PatSignalDef] = &[
     PatSignalDef { ppid: 0xE1, symbol: "DFTMON", description: "DFTMON", parts: &[(0, 0xFF)], converter: None, unit: "" },
     PatSignalDef { ppid: 0xE1, symbol: "QLSDFTON", description: "QLSDFTON", parts: &[(1, 0xFF)], converter: Some(CONV_EAT_KGF), unit: "kgf/cm2" },
@@ -1238,12 +1245,12 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0xB0 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xB0 layout (rows 37631..37677, 47 fields: shift/gear/OD/snow/LED/indicator switches, MAPS at offset 4, SLC/ACC at offset 5, pressure switches at offset 8) is linked to many older EAT ECUs but not EAT-P018; not probed yet. Decoded fields are unverified.",
+            "HDS PAT tblPids 0xB0 layout (rows 37631..37677, 47 fields: shift/gear/OD/snow/LED/indicator switches, MAPS at offset 4, SLC/ACC at offset 5, pressure switches at offset 8) is linked to many older EAT ECUs but not EAT-P018. HC37 (2026-12-23, KOEO Park) probed it and got a valid empty reply (05 05 71 B0 D5); decoded fields are unverified.",
             PAT_B0_SIGNALS,
         ),
         0xB7 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xB7 layout (rows 38021..38053, 3 linked signals: TQEOPCNT/TQEOPOUT ATFP motor torque, NEOPOUT speed) is linked to EAT-P044/EAT-P100/EAT-P101, not EAT-P018; 30 trailing ST-#110-8..ST-#118-1 rows have no tblSignal links and are omitted. Not probed yet; decoded fields are unverified.",
+            "HDS PAT tblPids 0xB7 layout (rows 38021..38053, 3 linked signals: TQEOPCNT/TQEOPOUT ATFP motor torque, NEOPOUT speed) is linked to EAT-P044/EAT-P100/EAT-P101, not EAT-P018; 30 trailing ST-#110-8..ST-#118-1 rows have no tblSignal links and are omitted. HC38 (2026-12-23, KOEO Park) probed it and got a valid empty reply (05 05 71 B7 CE); decoded fields are unverified.",
             PAT_B7_SIGNALS,
         ),
         0xB1..=0xB4 => (
@@ -1253,7 +1260,7 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0xC0 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xC0 layout (rows 38054..38084, freeze=1, 31 switch/indicator fields: MAPS-less/indicator variant with SLC/ACC at offset 4 and pressure switches at offset 5) is linked to no ECU; not probed yet. Decoded fields are unverified.",
+            "HDS PAT tblPids 0xC0 layout (rows 38054..38084, freeze=1, 31 switch/indicator fields: MAPS-less/indicator variant with SLC/ACC at offset 4 and pressure switches at offset 5) is linked to no ECU. HC37 (2026-12-23, KOEO Park) probed it and got a valid empty reply (05 05 71 C0 C5); decoded fields are unverified.",
             PAT_C0_SIGNALS,
         ),
         0xB5 | 0xB6 => (
@@ -1263,7 +1270,7 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x21 => (
             PatConfidence::ThermalObserved,
-            "HDS PAT tblPids 0x21 layout (freeze=0, shared with EAT-P022, not linked to EAT-P018 by tblEcuSignalXRef). On the Element captures TATF/TFT (offsets 8/9) track ATF temperature on a smooth NTC-like curve: 16/29/30/31/44/49/67 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.16 V (44 degC is HC35's 61 54); other fields remain unverified on EAT-P018.",
+            "HDS PAT tblPids 0x21 layout (freeze=0, shared with EAT-P022, not linked to EAT-P018 by tblEcuSignalXRef). On the Element captures TATF/TFT (offsets 8/9) track ATF temperature on a smooth NTC-like curve: 16/29/30/31/44/49/59/61/67/68/69 degC -> 3.14/2.53/2.49/2.47/1.90/1.71/1.37/1.29-1.31/1.16/1.14/1.12 V (44 degC HC35, 59 HC39, 61 HC38, 67/68/69 HC37 and earlier thermal captures); other fields remain unverified on EAT-P018.",
             PAT_21_SIGNALS,
         ),
         0x71 => (
@@ -1283,17 +1290,17 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0x24 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x24 layout (rows 37452..37475, freeze=0, linked to EAT-P022/EAT-P023, not EAT-P018) has nine signal-linked fields: C.P.C. solenoid currents, VSP (km/h) at offset 6 and SHA/SHB at offset 7 bits 0x01/0x02. 15 other rows overlap or link no signal (IACTDR/IACTCPC x2/IACTDN/SHA at offset 3/SHO/P/VEL(H)/(L)/VLVEL/VLVABS/VLVABRSL/VLVABSRR/PDNAD/PDN(H)/(L)) and are omitted. Not probed on EAT-P018 yet; decoded fields are unverified.",
+            "HDS PAT tblPids 0x24 layout (rows 37452..37475, freeze=0, linked to EAT-P022/EAT-P023, not EAT-P018) has nine signal-linked fields: C.P.C. solenoid currents, VSP (km/h) at offset 6 and SHA/SHB at offset 7 bits 0x01/0x02. 15 other rows overlap or link no signal (IACTDR/IACTCPC x2/IACTDN/SHA at offset 3/SHO/P/VEL(H)/(L)/VLVEL/VLVABS/VLVABRSL/VLVABSRR/PDNAD/PDN(H)/(L)) and are omitted. HC37 (2026-12-23, KOEO Park) probed it and got a valid empty reply (05 05 71 24 61); decoded fields are unverified.",
             PAT_24_SIGNALS,
         ),
         0x20 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x20 layout (rows 37404..37411, freeze=0, 8 fields; linked to EAT-P022/EAT-P023, not EAT-P018) is the linked twin of freeze=1 unlinked 0x70: C.P.C. solenoid currents, VSP (km/h) at offset 4, shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20). HC35 (2026-12-19, KOEO Park) probed it and got a valid empty reply (05 05 71 20 65); availability with the engine running is untested. Decoded fields are unverified.",
+            "HDS PAT tblPids 0x20 layout (rows 37404..37411, freeze=0, 8 fields; linked to EAT-P022/EAT-P023, not EAT-P018) is the linked twin of freeze=1 unlinked 0x70: C.P.C. solenoid currents, VSP (km/h) at offset 4, shift solenoids SHA/SHB and LCA (A/T T.C.C. solenoid, offset 5 bit 0x20). HC35 (2026-12-19, KOEO Park) and HC37 (2026-12-23, warm idle, Park) probed it and got a valid empty reply both times (05 05 71 20 65). Decoded fields are unverified.",
             PAT_70_SIGNALS,
         ),
         0x12 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0x12 layout (rows 37379..37403, 20 bytes, same shape as 0x62; linked to EAT-P022/EAT-P023 ECUs, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park) returned dynamic 20-byte payloads; big-endian NEW/Nc/NM at offsets 14/16/18 decode as engine/mainshaft RPM (HC32 means 934/871 A/C off, 808/749 A/C on, Pearson 0.9976/0.9897) while Nc and 0x21 VSP stayed 0. HC35 KOEO raw payload decodes ECT 68 degC and zero RPM words; across 24 samples (HC28/HC30/HC31/HC35) NEB <= NEW < NEB + 50 RPM (19 nonzero, 5 zero), matching NEB 50-RPM coarse and NEW 16-bit fine engine speed. Unverified on EAT-P018 until an independent reference.",
+            "HDS PAT tblPids 0x12 layout (rows 37379..37403, 20 bytes, same shape as 0x62; linked to EAT-P022/EAT-P023 ECUs, not EAT-P018). HC30/HC31/HC31.1/HC32 (2026-12-19, stationary Park) returned dynamic 20-byte payloads; big-endian NEW/Nc/NM at offsets 14/16/18 decode as engine/mainshaft RPM (HC32 means 934/871 A/C off, 808/749 A/C on, Pearson 0.9976/0.9897) while Nc and 0x21 VSP stayed 0. HC35 KOEO raw payload decodes ECT 68 degC and zero RPM words; HC37 (warm idle + three KOEO) and HC39 (two warm-idle samples) add six 0x12 replies; across 30 samples (HC28/HC30/HC31/HC35/HC37/HC39) NEB <= NEW < NEB + 50 RPM (20 nonzero, 10 zero), matching NEB 50-RPM coarse and NEW 16-bit fine engine speed. Unverified on EAT-P018 until an independent reference.",
             PAT_12_SIGNALS,
         ),
         0x60 => (
@@ -1343,7 +1350,7 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         ),
         0xE1 => (
             PatConfidence::Unverified,
-            "HDS PAT tblPids 0xE1 layout (rows 38137..38144, 7 linked signals: DFTMON, QLSDFTON/QLSDFTOF/QLSDETRN/QLSDETRF in kgf/cm2, DFTERRCD, DFTRSLT; unlinked duplicate row 38140 QLSDETRN omitted) is linked to no ECU; not probed yet. Decoded fields are unverified.",
+            "HDS PAT tblPids 0xE1 layout (rows 38137..38144, 7 linked signals: DFTMON, QLSDFTON/QLSDFTOF/QLSDETRN/QLSDETRF in kgf/cm2, DFTERRCD, DFTRSLT; unlinked duplicate row 38140 QLSDETRN omitted) is linked to no ECU. HC38 (KOEO Park) and HC39 (warm idle Park) returned a 10-byte payload: all seven mapped fields are zero, and unmapped bytes 8/9 equal B6 bytes 5/6 (ODOMTR_B) in the paired captures (masked in the public CSV); decoded fields are unverified.",
             PAT_E1_SIGNALS,
         ),
         0xC5 => (

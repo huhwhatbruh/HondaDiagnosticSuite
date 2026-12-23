@@ -5,6 +5,13 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+- **PAT probe notes and `--all` list updated from issue #20 HC37-HC39.** `pat-session --all` now includes `0x24`, `0xB0`,
+  `0xB7`, `0xC0` and `0xE1`; the decode notes record `0x20` empty again at warm idle and `0x24`/`0xB0`/`0xC0` empty at KOEO,
+  `0xB7` empty at KOEO, `0xE1`'s 10-byte reply with all seven mapped fields zero and unmapped bytes 8/9 matching B6
+  `ODOMTR_B` in the paired capture (masked in the public CSV), the `0x21` thermal curve through 59/61/68/69 degC and
+  30/30 `NEB <= NEW < NEB + 50 RPM` `0x12` samples including HC37/HC39. Read-only INFO71 only; no new wire frames.
+
 ## [0.11.1]
 
 ### Fixed
