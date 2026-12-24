@@ -83,9 +83,9 @@ impl Database {
             Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
                 .map_err(|e| format!("{}: {e}", path.display()))?
         };
-        let has: i64 = con.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name='signal_help'", [], |r| r.get(0)).map_err(|e| format!("{}: {e}", path.display()))?;
-        if has == 0 {
-            return Err(format!("{} is older than this build (no signal_help table); rebuild it with `cargo run --release --bin build-db` (in hondascan/)", path.display()));
+        let old: i64 = con.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('signal_help','signal_help_links') AND type='table'", [], |r| r.get(0)).map_err(|e| format!("{}: {e}", path.display()))?;
+        if old < 2 {
+            return Err(format!("{} is older than this build (no signal_help/signal_help_links tables); rebuild it with `cargo run --release --bin build-db` (in hondascan/)", path.display()));
         }
         Ok(Database { path: path.canonicalize().unwrap_or(path), con: Mutex::new(con), queries: Default::default() })
     }

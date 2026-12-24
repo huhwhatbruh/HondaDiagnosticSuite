@@ -97,6 +97,9 @@ const SCHEMA: &str = "
     CREATE TABLE help(key TEXT PRIMARY KEY, text TEXT);
     -- the help pages that carry a parameter specification, cleaned once here (signalhelp::analyse) instead of at run time
     CREATE TABLE signal_help(key TEXT PRIMARY KEY, body TEXT, stopped INTEGER);
+    -- a signal's HDS screen (signals.csv -> help_screens.csv) resolved to a signal_help key at build time, for pages whose
+    -- key does not follow the system's usual help prefix (e.g. IDAS 4R_IDAS_CMBS_* on the CMBS_* symbols)
+    CREATE TABLE signal_help_links(system TEXT, symbol TEXT, key TEXT, PRIMARY KEY(system, symbol));
     CREATE TABLE ecus(system TEXT, id_pattern TEXT, name TEXT);
     CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
     -- live data (CAN): which DIDs a system serves, the bytes each signal uses, and how to scale them
@@ -210,7 +213,8 @@ fn build(src: &Path, out: &Path) -> Res<()> {
     // So are the freeze-frame signals (`tblSignal` freeze byte set) of a DID that has a data-list usage: HDS's parameter
     // lists skip them (RuntimeDb.dll `GetCANParamIds`, 0x1000ebd0 / `GetParamIds` 0x1000e0ed test the byte at +0xf of the
     // signal row and skip the signal when it is set); they only share pids with the data list's own signals.
-    let freeze: std::collections::HashSet<i64> = rows(src, "signals.csv")?.iter().filter(|r| r.s("freeze_data") == "1").map(|r| r.i("row")).collect::<Res<_>>()?;
+    let signals = rows(src, "signals.csv")?;
+    let freeze: std::collections::HashSet<i64> = signals.iter().filter(|r| r.s("freeze_data") == "1").map(|r| r.i("row")).collect::<Res<_>>()?;
     let data_list: std::collections::HashSet<(String, i64)> =
         rows(src, "can_packet_usage.csv")?.iter().filter(|r| r.s("usage") == "DataList").map(|r| Ok((r.s("system").to_string(), r.hex("did")?))).collect::<Res<_>>()?;
     for r in rows(src, "can_signal_parts.csv")? {
@@ -224,6 +228,31 @@ fn build(src: &Path, out: &Path) -> Res<()> {
     // The K-line (VKWP) systems go into the same table, the local identifier in the `did` column.
     for r in rows(src, "kwp_signal_parts.csv")? {
         signal_part(&tx, &r)?;
+    }
+    {
+        // Resolve each inserted signal's HDS screen to a non-empty signal_help key, so a page whose key does not carry the
+        // system's prefix (IDAS's CMBS_* / CMTC_* / ... pages) is still found under its symbol. The first inserted part wins.
+        let mut exact: HashMap<String, String> = HashMap::new();
+        let mut folded: HashMap<String, String> = HashMap::new();
+        let mut st = tx.prepare("SELECT key FROM signal_help WHERE body != '' ORDER BY rowid")?;
+        let keys = st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        for key in keys {
+            folded.entry(key.to_lowercase()).or_insert_with(|| key.clone());
+            exact.entry(key.clone()).or_insert(key);
+        }
+        let screens: HashMap<String, (String, String)> = rows(src, "help_screens.csv")?.iter().map(|r| {
+            (r.s("row").trim().to_string(), (r.s("name").trim().to_string(), r.s("url").trim().to_string()))
+        }).collect();
+        let by_row: HashMap<String, String> = signals.iter().map(|r| (r.s("row").trim().to_string(), r.s("screen").trim().to_string())).collect();
+        let mut st = tx.prepare("SELECT system, signal, symbol FROM can_signal_parts ORDER BY rowid")?;
+        let parts = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
+        for (system, signal_row, symbol) in parts {
+            let Some(screen) = by_row.get(&signal_row.to_string()).and_then(|s| screens.get(s)) else { continue };
+            let key = [&screen.0, &screen.1].into_iter().find_map(|c| exact.get(c).or_else(|| folded.get(&c.to_lowercase())).cloned());
+            if let Some(key) = key {
+                tx.execute("INSERT OR IGNORE INTO signal_help_links VALUES(?,?,?)", params![system, symbol, key])?;
+            }
+        }
     }
     for r in rows(src, "diagh_dtc_map.csv")? {
         let byte = |col: &str| -> Res<i64> {
@@ -256,7 +285,7 @@ fn build(src: &Path, out: &Path) -> Res<()> {
     tx.commit()?;
 
     let mut counts = Vec::new();
-    for t in ["systems", "dtc", "help", "signal_help", "ecus", "can_signal_parts", "converters", "diagh_dtc_map"] {
+    for t in ["systems", "dtc", "help", "signal_help", "signal_help_links", "ecus", "can_signal_parts", "converters", "diagh_dtc_map"] {
         let n: i64 = db.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))?;
         counts.push(format!("{t}: {n}"));
     }
@@ -310,6 +339,7 @@ mod tests {
             ("can_packets.csv", "system,did,size,kind", ""),
             ("can_packet_usage.csv", "system,usage,did", ""),
             ("signals.csv", "row,symbol,description_en,screen,unit,quantity_id,unit_conv_group,freeze_data,appearance,property_flags,unique_id,desc_msg_id", ""),
+            ("help_screens.csv", "row,name,url", ""),
             ("can_signal_parts.csv", "system,did,did_in_packets,signal_row,symbol,description,unit,part,pid_symbol,offset,mask,converters", ""),
             ("kwp_signal_parts.csv", "system,did,did_in_packets,signal_row,symbol,description,unit,part,pid_symbol,offset,mask,converters", ""),
             ("diagh_dtc_map.csv", "system,honda_main,honda_sub,dtc_row,pid_row,symbol,address,mask,ppid", diagh_row),

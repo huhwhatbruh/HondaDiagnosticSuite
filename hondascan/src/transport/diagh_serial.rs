@@ -1,9 +1,12 @@
 //! Honda DIAG-H on a plain serial port: a USB-to-K-line cable at 9600 8N1, no J2534 id and no ELM involved. The baud is the one
 //! HDS and the VCM firmware use for DIAG-H (README, "K-line systems": DiagHConnect 0x2580 = 9600; `test.dll` connects the DiagH ids
 //! at 0x2580). Wake-up is HDS's stored message per row (`diagh::Profile`), sent as bytes; HDS's interface also sends an H/99 pulse
-//! first unless the row turns `ESTABLISH_MODE_H99` off, and this layer does not (README, "vhonda_properties"). The DIAG-H line is DLC
-//! pin 14 by default (vendor property `DIAG_H_PIN`: 1, 3, 8, 9, 11, 12, 13 or 14). This layer only moves bytes;
-//! `diagh::HalfDuplexLink` checks the echo a one-wire cable returns.
+//! first unless the row turns `ESTABLISH_MODE_H99` off, and this layer does not (README, "vhonda_properties"). The DIAG-H
+//! physical layer (`PHYSICAL_LAYER` = `DIAG_H` = 0) is DLC pin 14 by default (`DIAG_H_PIN`, whose `vhonda_properties.htm`
+//! list is scoped to "the DIAG H line" only). `PHYSICAL_LAYER` = `ISO_K` = 1 rows use standard K-line pin 7 at their ISO_K
+//! baud: `CM.DetermineSystem` sets `sysdata +44 = 1` and `+48 = baud` when the record's `+8` is 0 and `+12` (ISO_K baud)
+//! is nonzero (`CM.pseudo.txt` 3075-3125); `Pop_Up_Hood` `sub_1830` calls it for PUH with `+8 = 0`, `+12 = 0x28A0`
+//! (10400). This layer only moves bytes; `diagh::HalfDuplexLink` checks the echo a one-wire cable returns.
 //!
 //! `SerialLine::iso9141_slow_init` is the optional ISO 9141-2 5-baud slow init (Linux TIOCSBRK/TIOCCBRK, Windows
 //! SetCommBreak/ClearCommBreak; serial break toggled at 200 ms per bit) that a dumb VAG KKL cable needs before the INFO

@@ -25,14 +25,16 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
   second, and runs Honda's own rule program to name them. 182 systems are catalogued; what answers depends on the car (see
   [Supported vehicles](#supported-vehicles)).
 - **36,000 of Honda's own trouble codes** with Honda's descriptions and repair-help text, not just the standard P-codes.
-  Stored, pending and history codes, freeze frame, emissions readiness.
+  Stored, pending and history codes, freeze frame, emissions readiness. `hondascan dtc` also prints the possible causes and
+  details from Honda's help for each code under its description.
 - **Live data a generic reader never shows.** Misfires counted per cylinder, knock retard in degrees, the valve-timing angle,
   fuel-learning trims, the CVT's shift state: 25,833 signal definitions, each converted with Honda's own formula. Gauges, plus an
   engine-map view built from what the car reports as you drive.
 - **Every drive recorded.** Codes that came and went, fuel economy, misfires, knock, a health report against a saved baseline,
   export to JSON and a `.tar.gz` backup.
 - **Performance screen.** 0-30, 0-60, 30-50 and 50-70 mph, eighth and quarter mile, 60-0 braking, a g-meter and a power estimate
-  from airflow. Runs start and stop by themselves; closed road or track only. Checked on the simulator, not yet on a car.
+  from airflow while the car is moving under load (idle and coasting show `—`, not idle airflow power). Runs start and stop by
+  themselves; closed road or track only. Checked on the simulator, not yet on a car.
 - **Native Linux.** The GODIAG GD101 in J2534 mode runs through a small C driver written for this project. SocketCAN, slcan,
   J2534, ELM327, XHorse M-VCI and clones are supported too.
 - **Offline digital twin.** A stateful simulated 2015 Accord (engine/CVT, SRS, meter) is selectable as `sim:accord2015-twin`

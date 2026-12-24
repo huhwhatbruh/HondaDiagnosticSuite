@@ -15,6 +15,10 @@ use std::time::Duration;
 
 /// Crank horsepower per g/s of intake air: a common rule of thumb for a petrol engine, not measured against a dyno.
 pub const HP_PER_GS: f64 = 1.25;
+/// Below this airflow the engine is idling or in fuel-cut overrun, not making power: real idle sits around 3.5-4.5 g/s
+/// and coasting around 2.5-3.5 g/s. Together with a moving car it keeps the idle 5 hp estimate off the screen and out of
+/// the peaks.
+pub const MIN_POWER_GS: f64 = 4.0;
 const SLACK_MPH: f64 = 2.0; // a run ends unfinished when the speed turns back by more than this
 const GAP_COARSE_S: f64 = 0.4; // a run with a longer pause between two readings is marked
 const GAP_LOST_S: f64 = 1.5; // with a longer one it is dropped
@@ -176,6 +180,15 @@ pub struct Perf {
     peak_torque: f64,
 }
 
+/// Crank power from airflow, but only for a moving car breathing more than idle/overrun air. Idle airflow (~4 g/s) is
+/// not a 5 hp reading, and a closed throttle at speed is engine braking, not power.
+fn power_hp(kmh: Option<f64>, air_gs: Option<f64>) -> Option<f64> {
+    match (kmh, air_gs) {
+        (Some(kmh), Some(air)) if kmh > 0.0 && air > MIN_POWER_GS => Some(air * HP_PER_GS),
+        _ => None,
+    }
+}
+
 impl Perf {
     /// Forget the times and peaks; the polls go on.
     pub fn reset(&mut self) {
@@ -195,7 +208,7 @@ impl Perf {
             Role::Engine => {
                 let (speed, rpm, air) = (p.number("VSP"), p.number("NE"), p.number("GAIR"));
                 if let Some(kmh) = speed { self.speed(t, kmh * MI); }
-                if let Some(air) = air { self.power(air, rpm); }
+                if let Some(hp) = power_hp(speed, air) { self.power(hp, rpm); }
             }
             Role::Gsensor => {
                 let (lat, lon) = (p.number("CGLAT"), p.number("CGLON"));
@@ -235,8 +248,7 @@ impl Perf {
         if self.trail.len() > TRAIL { self.trail.pop_front(); }
     }
 
-    fn power(&mut self, air_gs: f64, rpm: Option<f64>) {
-        let hp = air_gs * HP_PER_GS;
+    fn power(&mut self, hp: f64, rpm: Option<f64>) {
         self.peak_hp = self.peak_hp.max(hp);
         if let Some(rpm) = rpm.filter(|r| *r >= 1000.0) { self.peak_torque = self.peak_torque.max(hp * 5252.0 / rpm); }
     }
@@ -262,6 +274,7 @@ impl Perf {
             if let Some(v) = f["v"].as_f64() { f["text"] = json!(format!("{v:.0}")); }
             f
         };
+        let speed = engine.number("VSP");
         let air = engine.number("GAIR");
         let stat = |label: &str, text: String, unit: &str, hint: &str, tone: &Value| json!({ "label": label, "text": text, "unit": unit, "hint": hint, "tone": tone });
         let whole = |v: Option<f64>| v.map_or_else(dash, |v| format!("{v:.0}"));
@@ -270,9 +283,9 @@ impl Perf {
             stat(label, f["text"].as_str().unwrap_or("—").into(), f["unit"].as_str().unwrap_or(""), hint, &f["tone"])
         };
         let peak = |v: f64| (v > 0.0).then_some(v);
-        let by_air = "estimated from the engine's airflow";
+        let by_air = "while moving under load, estimated from the engine's airflow";
         let mut stats = vec![
-            stat("Power now", whole(air.map(|a| a * HP_PER_GS)), "hp", by_air, &json!(0)),
+            stat("Power now", whole(power_hp(speed, air)), "hp", by_air, &json!(0)),
             stat("Peak power", whole(peak(self.peak_hp)), "hp", by_air, &json!(0)),
             stat("Peak torque", whole(peak(self.peak_torque)), "lb·ft", "from the power estimate and engine speed", &json!(0)),
             heat("Coolant", engine.figure("ECT"), "engine coolant temperature"),
@@ -430,5 +443,34 @@ mod tests {
         assert_eq!(p.view()["speed"]["text"], "—", "no stale speed");
         p.reset();
         assert!(p.polls.len() == 1 && p.peak_hp == 0.0 && p.speeds.is_empty());
+    }
+
+    #[test]
+    fn idle_and_overrun_airflow_do_not_show_or_latch_power() {
+        let (ecu, cat) = engine();
+        let mut p = Perf::default();
+        p.polls.push(Poll::new(Role::Engine, ecu, cat));
+        let feed = |p: &mut Perf, t: f64, rpm: f64, kmh: f64, air: f64| {
+            p.answered(Role::Engine, Ok(json!({"t": t, "dids": [{"did": 0x2610, "values": [rpm, kmh, air, 90, 25]}]})));
+        };
+        // parked at idle: the engine breathes about 4.14 g/s, which is not a 5 hp power pull
+        feed(&mut p, 0.0, 800.0, 0.0, 4.14);
+        let v = p.view();
+        assert_eq!((v["stats"][0]["text"].as_str(), v["stats"][1]["text"].as_str(), v["stats"][2]["text"].as_str()), (Some("—"), Some("—"), Some("—")));
+        assert_eq!((p.peak_hp, p.peak_torque), (0.0, 0.0));
+        // coasting at 50 km/h with the throttle closed: 2.5 g/s is engine braking, not power
+        feed(&mut p, 0.1, 2500.0, 50.0, 2.5);
+        let v = p.view();
+        assert_eq!((v["stats"][0]["text"].as_str(), v["stats"][1]["text"].as_str(), v["stats"][2]["text"].as_str()), (Some("—"), Some("—"), Some("—")));
+        // pulling under load: 15 g/s is 18.75 hp, 39 lb-ft at 2500 rpm
+        feed(&mut p, 0.2, 2500.0, 60.0, 15.0);
+        let v = p.view();
+        assert_eq!((v["stats"][0]["text"].as_str(), v["stats"][1]["text"].as_str(), v["stats"][2]["text"].as_str()), (Some("19"), Some("19"), Some("39")));
+        // back to idle and coasting: the peaks stay and Power now goes back to a dash
+        feed(&mut p, 0.3, 800.0, 0.0, 4.14);
+        feed(&mut p, 0.4, 2500.0, 60.0, 2.5);
+        let v = p.view();
+        assert_eq!((v["stats"][0]["text"].as_str(), v["stats"][1]["text"].as_str(), v["stats"][2]["text"].as_str()), (Some("—"), Some("19"), Some("39")));
+        assert_eq!((p.peak_hp, p.peak_torque), (15.0 * HP_PER_GS, 15.0 * HP_PER_GS * 5252.0 / 2500.0));
     }
 }

@@ -542,11 +542,72 @@ fn found(ecus: &[Ecu]) -> impl Iterator<Item = (u32, &str, &str)> {
     ecus.iter().map(|e| (e.address, e.system_type.as_str(), e.system.as_str()))
 }
 
-/// One trouble code record as `dtc` prints it: the code and its state, then Honda's description.
+/// The lines of a DTC's HDS help page that add something to the code and its description: the page key, lines naming
+/// the code again (or the `DTC HELP` heading), and a line repeating the description go. Trimmed, in page order.
+fn dtc_help(help: &str, description: &str) -> Vec<String> {
+    static CODE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // B0001-13, (U3000-49), P0420(67), 71-5(P0201), 25,26 (P1F04), B 1127, 78-
+    let code = CODE.get_or_init(|| {
+        regex::Regex::new(r"^\(?(?:[A-Za-z0-9]+(?:,\s*[A-Za-z0-9]+)*|[A-Za-z]\s+\d[A-Za-z0-9-]*)(?:-[A-Za-z0-9]*)?(?:\s*\(\s*[A-Za-z0-9-]{1,12}\s*\))?\)?$").unwrap()
+    });
+    let fold = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let want = fold(description);
+    let mut lines: Vec<&str> = help.lines().map(str::trim).filter(|l| !l.is_empty()).skip(1).collect();
+    while let Some(l) = lines.first().copied() {
+        let header = l.to_uppercase().contains("DTC HELP")
+            || (l.len() <= 40 && l.bytes().any(|b| b.is_ascii_digit()) && code.is_match(l))
+            || (!want.is_empty() && fold(l) == want);
+        if !header {
+            break;
+        }
+        lines.remove(0);
+    }
+    // a converted page sometimes leaves a bare `%%%<code>` row
+    lines.into_iter().filter(|l| {
+        let Some(rest) = l.strip_prefix("%%%") else { return true };
+        let b = rest.as_bytes();
+        !(b.len() == 5 && matches!(b[0], b'P' | b'C' | b'B' | b'U') && b[1..].iter().all(|c| c.is_ascii_hexdigit()))
+    }).map(str::to_string).collect()
+}
+
+/// Break `text` at spaces into lines of at most `width` columns including `indent` leading spaces.
+fn wrapped_help(text: &str, indent: usize, width: usize) -> Vec<String> {
+    let pad = " ".repeat(indent);
+    let mut out = Vec::new();
+    let mut line = String::new();
+    let mut used = 0usize; // characters so far, not counting the indent
+    for word in text.split_whitespace() {
+        let n = word.chars().count();
+        if !line.is_empty() && indent + used + 1 + n > width {
+            out.push(format!("{pad}{line}"));
+            line.clear();
+            used = 0;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+            used += 1;
+        }
+        line.push_str(word);
+        used += n;
+    }
+    if !line.is_empty() {
+        out.push(format!("{pad}{line}"));
+    }
+    out
+}
+
+/// One trouble code record as `dtc` prints it: the code and its state, then Honda's description, then any help that
+/// explains it (cleaned, wrapped beneath the description).
 fn dtc_lines(r: &DtcRecord, info: Option<&DtcInfo>) -> String {
     let desc = info.map_or("(not in database)".to_string(), |i| i.description.clone());
     let hcode = info.filter(|i| !i.honda_code.is_empty() && i.honda_code != "0-0").map_or(String::new(), |i| format!(" [{}]", i.honda_code));
-    format!("  {}-{}{hcode}  {:9}  status 0x{:02X} {}\n      {desc}", r.code, hex2(r.failure_type), r.kind(), r.status, r.flags().join(","))
+    let mut lines = vec![format!("  {}-{}{hcode}  {:9}  status 0x{:02X} {}\n      {desc}", r.code, hex2(r.failure_type), r.kind(), r.status, r.flags().join(","))];
+    if let Some(i) = info {
+        for line in dtc_help(&i.help, &i.description) {
+            lines.extend(wrapped_help(&line, 8, 100));
+        }
+    }
+    lines.join("\n")
 }
 
 fn resolve(ecus: &[Ecu], name: &str) -> R<Ecu> {
@@ -2015,4 +2076,37 @@ fn wakeup(hc: &mut HondaCan, addresses: Option<&[u32]>, io: &mut Io) -> R<i32> {
     let same = found.iter().all(|f| *f == found[0]);
     out!(io, "{}", if same { "same systems every way".to_string() } else { format!("the ways differ among the {} addresses (see above)", addresses.len()) });
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dtc_mask_accepts_hex_and_decimal_for_the_same_byte() {
+        // Public issue 29 asked whether --mask takes only decimal; both spellings parse to the u8 byte.
+        for s in ["0xFF", "0Xff", "255", "0o377", "0b11111111"] {
+            let args = parse_args(&["-a".into(), "sim".into(), "dtc".into(), "--mask".into(), s.into()]).unwrap();
+            assert!(matches!(args.cmd, Cmd::Dtc { mask: Some(255), .. }), "--mask {s}");
+        }
+    }
+
+    #[test]
+    fn dtc_help_drops_the_key_code_and_repeated_description() {
+        let page = "4R_CANSRS_B0001-13\nB0001-13 \nOpen or increased resistance in the driver's airbag first inflator\nPOSSIBLE FAILURES\nDriver's airbag\ncable reel\nSRS unit\nDashboard wire harness\n";
+        assert_eq!(dtc_help(page, "Open or increased resistance in the driver's airbag first inflator"), ["POSSIBLE FAILURES", "Driver's airbag", "cable reel", "SRS unit", "Dashboard wire harness"]);
+        // key-only and the malformed %%%<code> rows say nothing new
+        assert!(dtc_help("4R_FI_CAN_P02FE\nDTC HELPP02FE\n%%%P02FE", "NO.1 INJECTOR CIRCUIT OPEN").is_empty());
+        assert!(dtc_help("KEY\nP0420\nCatalyst System Efficiency Below Threshold\n", "CATALYST SYSTEM EFFICIENCY BELOW THRESHOLD").is_empty());
+        assert_eq!(dtc_help("KEY\n25,26 (P1F04)\nCheck wiring\n", "anything"), ["Check wiring"]);
+        assert_eq!(dtc_help("KEY\nB 1127\nCheck switch\n", "anything"), ["Check switch"]);
+    }
+
+    #[test]
+    fn dtc_help_is_wrapped_below_the_description() {
+        let text = "one two three four five six seven eight nine ten";
+        let wrapped = wrapped_help(text, 8, 24);
+        assert!(wrapped.iter().all(|l| l.starts_with("        ") && l.chars().count() <= 24), "{wrapped:?}");
+        assert_eq!(wrapped.join(" ").split_whitespace().collect::<Vec<_>>(), text.split_whitespace().collect::<Vec<_>>());
+    }
 }

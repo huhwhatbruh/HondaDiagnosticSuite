@@ -174,8 +174,20 @@ impl SignalHelp {
         let symbols: Vec<String> = self.db.query("SELECT DISTINCT symbol FROM can_signal_parts WHERE system=?", [system], |r| r.get(0));
         let prefixes = self.prefixes(system, &symbols);
         let pages = self.pages();
-        // the first prefix under which a symbol has a page is its page, whether or not the cleaned page says anything
-        let found: Vec<(&String, String)> = symbols.iter().filter_map(|s| prefixes.iter().map(|p| format!("{p}{s}")).find(|k| pages.set.contains(k)).map(|k| (s, k))).collect();
+        // the first prefix under which a symbol has a page is its page, whether or not the cleaned page says anything;
+        // a symbol with no prefix page takes the page its HDS screen names (signal_help_links, built by build-db).
+        // Several symbols can share one page (e.g. ODX snapshot columns of one CMBS channel), so bodies are borrowed
+        // by key, not consumed by the first symbol.
+        let mut found: Vec<(String, String)> = symbols.iter().filter_map(|s| {
+            prefixes.iter().map(|p| format!("{p}{s}")).find(|k| pages.set.contains(k)).map(|k| (s.clone(), k))
+        }).collect();
+        let mut have: HashSet<String> = found.iter().map(|(s, _)| s.clone()).collect();
+        let valid: HashSet<&str> = symbols.iter().map(String::as_str).collect();
+        for (symbol, key) in self.db.query("SELECT symbol, key FROM signal_help_links WHERE system=? ORDER BY rowid", [system], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+            if valid.contains(symbol.as_str()) && have.insert(symbol.clone()) {
+                found.push((symbol, key));
+            }
+        }
         let mut bodies: HashMap<String, (String, bool)> = HashMap::new();
         for chunk in found.chunks(400) {
             let marks = vec!["?"; chunk.len()].join(",");
@@ -183,7 +195,7 @@ impl SignalHelp {
                 rusqlite::params_from_iter(chunk.iter().map(|f| &f.1)), |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get::<_, i64>(2)? != 0))));
             bodies.extend(rows);
         }
-        let out: SymbolHelp = found.into_iter().filter_map(|(s, k)| bodies.remove(&k).filter(|b| !b.0.is_empty()).map(|b| (s.clone(), b))).collect();
+        let out: SymbolHelp = found.into_iter().filter_map(|(s, k)| bodies.get(&k).filter(|b| !b.0.is_empty()).map(|b| (s, b.clone()))).collect();
         let out = Arc::new(out);
         self.by_system.lock().unwrap().insert(system.into(), out.clone());
         out

@@ -12,11 +12,15 @@
 //!   {"op":"gear","gear":"D"}                -> P/R/N/D/S
 //!   {"op":"drive","throttle":30,"brake":0,"gear":"D"}
 //!   {"op":"values","did":"2610"}            -> raw overlay writes the twin answers for that DID
+//!   {"op":"replay","profile":"accord2015_gd101_j2534_drive_home"}
+//!                                            -> follow a recorded drive instead of the route
+//!   {"op":"fidelity"}                        -> replay that drive through a fresh plant and score the
+//!                                               plant's channels against the recording (per-channel MAE)
 //!   {"op":"reset"}                          -> back to the initial stopped, engine-running twin
 //!   {"op":"quit"}                           -> {"ok":true} and exits
 //!
 //! Every field is a modelled/derived simulation value (see `src/twin.rs`); this binary opens no adapter.
-use hondascan::twin::{new_twin, Gear, TwinState};
+use hondascan::twin::{new_twin, replay_fidelity, Gear, ReplayTrace, TwinState};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
@@ -98,6 +102,17 @@ fn answer(v: &Value, st: &mut TwinState) -> Result<(Value, bool), String> {
                 .map(|((_, off), bytes)| (off.to_string(), Value::String(bytes.iter().map(|b| format!("{b:02x}")).collect())))
                 .collect();
             Ok((json!({"ok": true, "did": format!("{did:04X}"), "values": vals}), false))
+        }
+        "replay" => {
+            let profile = v.get("profile").and_then(Value::as_str).unwrap_or("accord2015_gd101_j2534_drive_home");
+            let trace = ReplayTrace::load(profile)?;
+            st.set_replay(trace);
+            Ok((json!({"ok": true, "replaying": true, "state": st.summary_json()}), false))
+        }
+        "fidelity" => {
+            let profile = v.get("profile").and_then(Value::as_str).unwrap_or("accord2015_gd101_j2534_drive_home");
+            let trace = ReplayTrace::load(profile)?;
+            Ok((json!({"ok": true, "report": replay_fidelity(&trace)}), false))
         }
         "reset" => {
             *st = TwinState::new();

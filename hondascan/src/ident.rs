@@ -97,10 +97,11 @@ pub fn read_vin(hc: &mut HondaCan, addresses: &[u32]) -> Result<Option<String>, 
     Ok(read_vin_and_chassis(hc, addresses)?.0)
 }
 
-/// HDS's ECU ID: the system's ECUID1..n signals (one byte each) read from the car as hex, in order, or None.
+/// HDS's ECU ID: the system's ECUID1..n (or ECU-IDn, as IDAS names it) signals (one byte each) read from the car as hex,
+/// in order, or None.
 pub fn hex_id(db: &Database, system: &str, client: &mut UdsClient) -> Result<Option<String>, std::io::Error> {
     let rows: Vec<(i64, i64)> = db.query(
-        "SELECT did, offset FROM can_signal_parts WHERE system=? AND symbol LIKE '%ECUID%' ORDER BY length(symbol), symbol, part", // ECUID2 before ECUID10 (the fuel-cell systems have 10)
+        "SELECT did, offset FROM can_signal_parts WHERE system=? AND (symbol LIKE '%ECUID%' OR symbol LIKE '%ECU-ID%') ORDER BY length(symbol), symbol, part", // ECUID2 before ECUID10 (the fuel-cell systems have 10)
         [system],
         |r| Ok((r.get(0)?, r.get(1)?)),
     );

@@ -3,6 +3,35 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [Unreleased]
+
+### Added
+- **Digital twin fitted plant and drive replay.** `sim:accord2015-twin` plant constants are fitted to recorded 2015 Accord
+  drives (warm idle 721 rpm, rpm/airflow/manifold-pressure/ignition surfaces, 84.5 °C thermostat plateau) and its DID
+  encodings match recorded frames (`PBAENAN` manifold pressure, `IGENAN` ignition bytes 50-51, CVT speed-sensor scale).
+  `hondascan-twin` adds `replay` and `fidelity` operations to follow a recorded drive profile and report per-channel
+  mean-absolute-error against it.
+
+### Fixed
+- **IDAS identity and help pages on 2017 CR-V (issue #29).** `read_ecu_info` now finds ECU ID signals named `ECU-IDn` as well as
+  `ECUIDn`, so IDAS's `ECU-ID5` on DID `A800` byte 4 populates `ecu_id`. Signal help now also uses HDS's own screen link for
+  a symbol (`signals.csv` -> `help_screens.csv`, resolved into the new `signal_help_links` table by `build-db`) when the symbol
+  has no direct `<system prefix>_<symbol>` page: IDAS symbols with help rise from 57 to 368 (of 504 symbols), and 21 systems that
+  previously showed no parameter help now show Honda's pages. Direct prefix pages still win. Databases without both
+  `signal_help` and `signal_help_links` are refused with instructions to rebuild via `build-db`.
+- **CLI `dtc` help text and `--mask` (issue #29).** Each trouble code's HDS help (possible failures, store unit and related
+  sections) is printed below its description with the page key and repeated title/code headings removed, wrapped to 100 columns.
+  Pages that only repeat the code and description are left out. `--mask` accepts hex (`0xFF`) and decimal (`255`) spellings of
+  the status mask byte (0..=0xFF), as it already did on main.
+- **macOS clippy build (issue #29).** `hondascan-gui/src/bundled.rs` imports `std::path::Path` only where it is used
+  (Linux or tests), so `cargo clippy --all-targets -- -D warnings` is clean on macOS.
+- **Performance power estimate and simulated car drive/temperature.** Power now, Peak power and Peak torque only count
+  readings while the car is moving (`VSP` above 0 km/h) and engine airflow is above 4.0 g/s, so parked idle (~4 g/s) and
+  fuel-cut coasting show `—` instead of 5 hp and no longer set a 5 hp peak. Power now returns to `—` at idle/coast after a pull
+  while the peaks keep the pull until Reset. `sim:drive` now starts at the launch from 0 km/h (10 s into the 140 s cycle) and
+  reports CVT fluid temperature on `0x2301`/`0x2311` warming from ambient instead of `-40 °F`; default `sim` reports ambient
+  CVT fluid temperature too. (The cycle segments and simulated drive golden values are unchanged.)
+
 ## [0.12.0]
 
 ### Added

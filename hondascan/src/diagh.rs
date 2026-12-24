@@ -80,7 +80,9 @@ pub fn split(stream: &[u8]) -> Result<Vec<Vec<u8>>, DiagHError> {
     Ok(out)
 }
 
-/// One protocol row of HDS's table: the messages that open, hold and close a session with a system of that variant.
+/// One row of HDS's `tblProtocolProperty`: `row` is HDS's `system_row` (the `protocol_row` column of `protocol_properties.csv`
+/// — it is `system_row`, not `tblSystemProperty`'s `PROTOCOL_TYPE`; PAT has `system_row` 133 and `PROTOCOL_TYPE` 2, and its
+/// wake/INFO71 properties sit at `protocol_row` 133). Holds the messages that open, hold and close a session with the row.
 #[derive(Debug, Clone, Copy)]
 pub struct Profile {
     pub row: u32,

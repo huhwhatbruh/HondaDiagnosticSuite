@@ -708,9 +708,14 @@ fn accord() -> Vec<SimEcu> {
         ((0x4004, 15), vec![0x01]),                             // BLSSTS brake switch on
         ((0x4008, 8), 84312u32.to_be_bytes()[1..].to_vec()),    // TPMS_ODOINIU: DWS calibrated at 84312 km
     ]);
+    let mut cvt = SimEcu::new(0x1E, "CANCVT", &[(0x2300, &[1])], &[]);
+    cvt.values = Values::from([
+        ((0x2301, 26), vec![65]),                               // TATF 25 degC (ambient), raw - 40
+        ((0x2311, 26), vec![65]),
+    ]);
     vec![
         pcm,
-        SimEcu::new(0x1E, "CANCVT", &[(0x2300, &[1])], &[]),
+        cvt,
         abs,
         SimEcu::new(0x30, "CANEPS", &[(0x4800, &[1])], &[[0x02, 0x03, 0x00, 0x20]]), // P0203, stored only: failed since the last clear (bit 5), passing now
         SimEcu::new(0x53, "CANSRS", &[(0x8000, &[1])], &[[0x80, 0x01, 0x13, 0x08], [0x80, 0x01, 0x1A, 0x08]]),
@@ -918,7 +923,7 @@ impl SimulatedVehicle {
                 if let SimNode::Scripted(e) = n {
                     let (d, s) = (drive.clone(), e.system.clone());
                     e.overlay = Some(Arc::new(move |did| {
-                        let all = d.lock().unwrap().values(&s, t0.elapsed().as_secs_f64());
+                        let all = d.lock().unwrap().values(&s, crate::simdrive::DRIVE_START_S + t0.elapsed().as_secs_f64());
                         all.into_iter().filter(|((vd, _), _)| *vd == did).collect()
                     }));
                 }

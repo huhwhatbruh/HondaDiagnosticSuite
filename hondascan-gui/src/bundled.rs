@@ -2,6 +2,7 @@
 //! QML plugins have a RUNPATH, which makes the loader ignore that RPATH for what they load: they would pick up the system's Qt, and two Qts in one
 //! process is a crash waiting for a machine with a different version. `LD_LIBRARY_PATH` beats both, so the app starts once more with it set (before
 //! any Qt code runs) and hands the original value back to the backend it spawns, which has no use for the bundled libraries.
+#[cfg(any(target_os = "linux", test))]
 use std::path::Path;
 
 /// Remembers the caller's own LD_LIBRARY_PATH across the relaunch (empty when there was none).

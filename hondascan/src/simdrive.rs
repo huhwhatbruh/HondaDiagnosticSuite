@@ -11,6 +11,9 @@ pub const SOFT_TIRE: f64 = 1.005; // right-rear wheel speed factor
 /// (duration s, speed at end km/h); speed changes linearly within a segment
 pub const SEGMENTS: [(f64, f64); 9] = [(10., 0.), (15., 90.), (40., 90.), (5., 0.), (10., 0.), (5., 60.), (30., 60.), (12., 0.), (13., 0.)];
 pub const CYCLE: f64 = 140.0;
+/// `sim:drive` starts here on the cycle clock: the end of the first (parked idle) segment, where the 0 -> 90 km/h
+/// launch begins, so opening the app lands on a car pulling away instead of sitting at idle.
+pub const DRIVE_START_S: f64 = 10.0;
 
 /// km/h and acceleration in m/s^2 at time t (s) into the drive.
 pub fn speed_at(t: f64) -> (f64, f64) {
@@ -125,6 +128,13 @@ impl Drive {
                 put((0x4005, 24), vec![125]);
                 put((0x4005, 13), u(125.0 + 0.05 * (t / 7.0).sin() / 0.02, 1));
                 put((0x4005, 15), vec![125]);
+            }
+            "CANCVT" => {
+                // TATF (converter 3177, raw - 40 degC) on 0x2301 and 0x2311: warms from ambient toward normal CVT fluid
+                // temperature (first-order, ~300 s time constant) instead of the zero-filled 0 = -40 degC.
+                let atf = 25.0 + 60.0 * (1.0 - (-t / 300.0).exp());
+                put((0x2301, 26), u(atf + 40.0, 1));
+                put((0x2311, 26), u(atf + 40.0, 1));
             }
             "CAN_METER" => put((0x7022, 6), u(123456.0 + self.km, 3)),
             "CAN_TPMS" => {
