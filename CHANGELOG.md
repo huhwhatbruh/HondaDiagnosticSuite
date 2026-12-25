@@ -186,7 +186,7 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
 - **Actuator tests stop when the engine computer refuses them.** Before the test and at every refresh it reads Honda's own
   rejection signals (`PGM-FI,EXECMD` and `SDARJC`, DID `0x267F`), as HDS's `SftRejection` does; a car that does not answer them
   gets no test. Still simulator only; nothing has been sent to a car.
-- Public docs: a new README with screenshots and tables for supported vehicles and adapters, `docs/ARCHITECTURE.md`, expanded
+- Public docs: a new README with screenshots and tables for verified vehicles and adapter compatibility, `docs/ARCHITECTURE.md`, expanded
   `CONTRIBUTING.md` (Qt 6.6+ steps), and `SECURITY.md` and `CODE_OF_CONDUCT.md` restored.
 
 ### Fixed

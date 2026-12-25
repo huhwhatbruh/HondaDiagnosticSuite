@@ -12,18 +12,17 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ![Honda Diagnostic Suite desktop app: Overview](docs/screenshots/overview.png)
 
-> **Every Honda is supported.** The scanner finds the control units a car answers on instead of checking a list of models, so any
-> Honda that speaks the protocols it covers works. The tested list only records the cars it has actually been run on so far
-> (confirmed on a 2015 Accord, K24W1, CVT), and every report improves it:
-> **[open a vehicle report](../../issues/new?template=vehicle_report.md)** · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles)
+> **Your Honda can work even if it isn’t listed.** The scanner asks the car which control units respond.
+> Coverage depends on the car, its diagnostic protocols and the adapter.
+> [See verified results](#verified-vehicles) · [Submit a vehicle report](../../issues/new?template=vehicle_report.md)
 
-[Download v0.12.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.12.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.12.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.12.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
 - **Finds the car's control units, not just the emissions computer.** It asks for them the way Honda's own tool does, in under a
   second, and runs Honda's own rule program to name them. 182 systems are catalogued; what answers depends on the car (see
-  [Supported vehicles](#supported-vehicles)).
+  [Verified Vehicles](#verified-vehicles)).
 - **36,000 of Honda's own trouble codes** with Honda's descriptions and repair-help text, not just the standard P-codes.
   Stored, pending and history codes, freeze frame, emissions readiness. `hondascan dtc` also prints the possible causes and
   details from Honda's help for each code under its description.
@@ -72,22 +71,27 @@ On Windows, unzip and run `hondascan-gui.exe` for the desktop app, or `hondascan
 app wraps the same scanner. Adapter names and set-up: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters);
 per-OS install steps and troubleshooting: [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started).
 
-## Supported vehicles
+## Verified Vehicles
 
-Every Honda is supported: the scanner finds the control units a car answers on, so it is not limited to the models below. The
-table records only the cars it has actually been run on; a car that is not listed is **untested, not unsupported**.
+These results were checked on a physical car with the adapter shown. Only the listed functions were verified.
+An unlisted model may work with the same diagnostic protocols.
 
 | Vehicle | Adapter | What works | Status |
 |---|---|---|---|
-| 2015 Honda Accord 2.4 L (K24W1), CVT | GODIAG GD101, J2534 | Engine/CVT, SRS, instrument cluster; codes, freeze frame, readiness, live data, recorded drives | **Confirmed** |
+| 2015 Honda Accord 2.4 L (K24W1), CVT | GODIAG GD101, J2534 | Engine/CVT, SRS, instrument cluster, codes, freeze frame, readiness, live data and recorded drives. ABS and EPS did not answer the initial scans | **Verified** |
+
+### Partial scans and community reports
+
+**Partial** means only some systems answered. **Reported** results come from users and have not been independently checked.
+
+| Vehicle | Adapter | What works | Status |
+|---|---|---|---|
 | 2014 Honda Odyssey 3.5 L V6 | GODIAG GD101, J2534 | Engine, transmission, ACM, airbags, camera; ABS/VSA, power steering and meter did not answer | Partial |
-| 2015 Accord · 2015 Fit (JDM) · 2018 CR-V · 2018 Fit/Jazz · 2020 Clarity Fuel Cell · 2022 Civic · 2021 Civic | ELM327 (macOS/Linux/Windows), XHorse M-VCI (macOS/Linux), GODIAG GD101 | Engine, ABS, power steering, airbags, meter, gateway and more (Clarity: fuel-cell controllers; 2021 Civic: after the ELM327 retry); codes and live data (2015 Fit: ABS/VSA did not answer) | Reported |
+| 2015 Fit (JDM) · 2018 CR-V · 2018 Fit/Jazz · 2020 Accord Hybrid · 2021 Civic | ELM327 (macOS/Linux/Windows), XHorse M-VCI (macOS/Linux), GODIAG GD101 | Reported systems include engine, ABS, power steering, airbags, meter and gateway. Coverage varies by car. ABS/VSA did not answer on the 2015 Fit | Reported |
 | 2019 Civic Sport Plus 1.5 | ELM327 (Bluetooth) | Some data read; an ELM327 reply fix landed after that report and has not been re-tested | Partial |
 
-"Confirmed" means it was run on a real car and the results were checked; "Reported" is a user report whose values have not been
-checked; "Partial" means some systems answered and others did not. The table is the tested list so far, not the limit of what is
-supported. Details, per-car notes and how to add yours:
-[Supported vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Supported-Vehicles).
+See the [Verified Vehicles wiki](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles)
+for individual scan results, known limits and how to add a report.
 
 ## Adapters
 
@@ -133,7 +137,7 @@ only run against fakes/captures, never on a car. Details: [Adapters](https://git
 |---|---|
 | **Works on a real car** | Scan of engine/CVT, SRS and instrument cluster; trouble codes, live data, freeze frame, emissions readiness, recorded drives, health report, JSON export, `.tar.gz` backup; clearing trouble codes. Confirmed on a 2015 Accord with the GD101 in J2534 mode; ELM327 and M-VCI reports on other cars |
 | **Simulator only** | SocketCAN, slcan, K-line (ISO 14230), the four actuator tests and fourteen writing functions, the phone gateway |
-| **Not covered** | ABS and power steering stay silent on the confirmed car (they answered on a 2015 Accord over ELM327 in a user report). 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71/INFO72 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
+| **Not covered** | The recorded scans of the verified Accord received no direct ABS or power steering replies. 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71/INFO72 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
 
 ## How it got here
 
