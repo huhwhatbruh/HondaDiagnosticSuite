@@ -1,5 +1,5 @@
 //! RPC methods for memory reads (memory.rs). Port of hondascan/memservice.py. The memory probe ran once on the car
-//! (2026-10-15: 8 requests; format 0x14 answered NRC 0x33 in the default and extended sessions, 0x24/0x44/0x34 got
+//! (format 0x14 answered NRC 0x33 in the default and extended sessions, 0x24/0x44/0x34 got
 //! NRC 0x13; no read succeeded -- README.md "Open work"). Each needs `confirm: true`, like `clear`: the person has
 //! chosen to send a service the ECU has not been asked before. Addresses and lengths come as numbers or hex strings.
 use crate::honda::PROBE_ADDRESS;

@@ -97,7 +97,7 @@ Column {
                         primary: true
                         text: h.open && h.open.running ? "Comparing…" : "Compare with simulator"
                         enabled: !!h.open && !h.open.busy
-                        hint: "Replay this recording through the 2015 Accord 2.4 CVT model"
+                        hint: "Replay this recording through the CVT simulator model"
                         onClicked: AppModel.compareDrive()
                     }
                     Button {
@@ -113,7 +113,7 @@ Column {
                 Text {
                     visible: !!(h.open && (h.open.compareError || h.open.running))
                     width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                    text: h.open ? (h.open.compareError || "Reading the saved drive and running the Accord simulator…") : ""
+                    text: h.open ? (h.open.compareError || "Reading the saved drive and running the CVT simulator…") : ""
                     color: h.open && h.open.compareError ? Theme.warn : Theme.mutedFg
                     font { family: Theme.sans; pixelSize: Theme.t14 }
                 }

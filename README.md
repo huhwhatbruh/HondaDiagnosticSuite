@@ -16,7 +16,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 > Coverage depends on the car, its diagnostic protocols and the adapter.
 > [See verified results](#verified-vehicles) · [Submit a vehicle report](../../issues/new?template=vehicle_report.md)
 
-[Download v0.13.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.13.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.13.1](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.13.1) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
@@ -36,21 +36,21 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
   themselves; closed road or track only. Checked on the simulator, not yet on a car.
 - **Native Linux.** The GODIAG GD101 in J2534 mode runs through a small C driver written for this project. SocketCAN, slcan,
   J2534, ELM327, XHorse M-VCI and clones are supported too.
-- **Offline digital twin.** A stateful simulated 2015 Accord (engine/CVT, SRS, meter) is selectable as `sim:accord2015-twin`
-  and can be driven from the `hondascan-twin` JSON-lines console: ignition, throttle, brake, gear and a shared K24W1/CVT plant
+- **Offline digital twin.** A stateful simulated car (engine/CVT, SRS, meter) is selectable as `sim:accord2015-twin`
+  and can be driven from the `hondascan-twin` JSON-lines console: ignition, throttle, brake, gear and a shared engine/CVT plant
   update live-data values for the simulated bus.
 - **Phone gateway.** The backend can answer a phone over Wi-Fi or Bluetooth; it is off by default and the phone app is not
   published. Read [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety#the-phone-gateway) first.
 
 ## Download
 
-**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.13.0)** — every archive has a `.sha256` file beside it.
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.13.1)** — every archive has a `.sha256` file beside it.
 
 | Platform | Archive | Notes |
 |---|---|---|
-| Linux x86_64 | [`hondascan-0.13.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.0/hondascan-0.13.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
-| Windows 64-bit | [`hondascan-0.13.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.0/hondascan-0.13.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
-| Windows 32-bit | [`hondascan-0.13.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.0/hondascan-0.13.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| Linux x86_64 | [`hondascan-0.13.1-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.1/hondascan-0.13.1-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.13.1-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.1/hondascan-0.13.1-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.13.1-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.1/hondascan-0.13.1-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
 | macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the 0.8.2 release (the last macOS archive) | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
@@ -60,7 +60,7 @@ the udev rule and, for the GD101's J2534 mode, install a C compiler once — bot
 ### Quick start
 
 ```
-tar xzf hondascan-0.13.0-linux-x86_64.tar.gz && cd hondascan-0.13.0-linux-x86_64
+tar xzf hondascan-0.13.1-linux-x86_64.tar.gz && cd hondascan-0.13.1-linux-x86_64
 ./hondascan -a sim scan                    # no car: the built-in simulated one
 ./hondascan -a socketcan:can0 scan         # on the car: find the control units
 ./hondascan -a socketcan:can0 dtc          # trouble codes, every system
@@ -153,9 +153,7 @@ only run against fakes/captures, never on a car. Details: [Adapters](https://git
 
 ## How it got here
 
-I took HDS apart piece by piece, without installing Windows.
-
-- **Honda's diagnostic logic is bytecode.** I wrote a decompiler for it: 139 modules, 10,021 functions, no opcode left undecoded.
+- **Honda's diagnostic logic is bytecode.** The decompiler processed 139 modules and 10,021 functions and decoded every opcode.
   Every in-scope function was run next to Honda's own interpreter on 127,313 inputs. **9,660 compared, 0 mismatches.**
 - **All 3,607 unit converters were run against Honda's own conversion code**: 67,553 runs, 0 mismatches.
 - **The bus was read from the interface's firmware** with a disassembler (addressing, ISO-TP framing, bit rate, CAN address
@@ -164,7 +162,7 @@ I took HDS apart piece by piece, without installing Windows.
   device's 10-frame transmit queue.
 - **The simulators are stricter than the hardware**, so bugs show up on the bench and not on your car.
 
-Longer version, with field notes from the car: [How it was built](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/How-It-Was-Built).
+For protocol details and test results, see [How it was built](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/How-It-Was-Built).
 
 ## Screenshots
 
@@ -192,7 +190,7 @@ cargo build --manifest-path hondascan/Cargo.toml --release --target-dir target -
 cargo run --manifest-path hondascan-gui/Cargo.toml --release --target-dir target
 ```
 
-To check a recorded 2015 Accord 2.4 CVT drive, open **History**, select a completed drive and choose
+To check a recorded CVT drive, open **History**, select a completed drive and choose
 **Compare with simulator**. Use **Recorded peak** or **Largest error** to inspect matching readings.
 Choose **High load · driver inputs** to compare RPM using speed, throttle and shift state. Gaps
 between pulls stay blank. The summary includes the mean, 95th percentile and worst absolute error.
@@ -228,4 +226,4 @@ of the same database. The binary releases are built from this source and carry t
 Independent project, **not affiliated with or endorsed by Honda Motor Co.** "Honda" and "HDS" are trademarks of their owners.
 Provided as is, without warranty. Use it on your own vehicle, at your own risk.
 
-*We all have a right to repair. Nothing on a car should be proprietary.*
+*This project supports the right to repair.*

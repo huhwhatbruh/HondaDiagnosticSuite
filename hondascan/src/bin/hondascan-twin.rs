@@ -1,4 +1,4 @@
-//! `hondascan-twin`: drive the stateful 2015 Accord digital twin without a car.
+//! `hondascan-twin`: drive the stateful digital twin without a car.
 //!
 //! JSON lines on stdin, one JSON reply per line on stdout (the same plant `sim:accord2015-twin` serves on the
 //! simulated CAN bus). Time only moves when a `step` command says so, so scenarios are deterministic:
@@ -12,8 +12,7 @@
 //!   {"op":"gear","gear":"D"}                -> P/R/N/D/S
 //!   {"op":"drive","throttle":30,"brake":0,"gear":"D"}
 //!   {"op":"values","did":"2610"}            -> raw overlay writes the twin answers for that DID
-//!   {"op":"replay","profile":"accord2015_gd101_j2534_drive_home"}
-//!                                            -> follow a recorded drive instead of the route
+//!   {"op":"replay","profile":"NAME"}         -> follow a local simulator profile instead of the route
 //!   {"op":"fidelity","frames":"frames.log"} -> score a local recording directly (also works with replay)
 //!   {"op":"fidelity"}                        -> replay that drive through a fresh plant and score the
 //!                                               plant's channels against the recording (per-channel MAE)
@@ -47,7 +46,7 @@ fn recording(v: &Value) -> Result<ReplayTrace, String> {
     }
     match v.get("profile") {
         Some(p) => ReplayTrace::load(p.as_str().ok_or("profile must be a string")?),
-        None => ReplayTrace::load("accord2015_gd101_j2534_drive_home"),
+        None => ReplayTrace::load("accord2015_gd101_j2534_replay"),
     }
 }
 

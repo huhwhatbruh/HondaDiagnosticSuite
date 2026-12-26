@@ -6,7 +6,7 @@
 //! (`summary["condition"]`). `evaluate` compares one session's statistics with the car's earlier sessions and returns one
 //! finding per check, each with a verdict, the evidence signals, a confidence, what to do, and its source.
 //!
-//! The valid-state gate is HDS's own, read from the decompiled `.umf` modules (hds-xref/decompiled):
+//! The valid-state gate is HDS's own, read from the decompiled `.umf` modules:
 //! - ECT at least 75 degC: `HealthCheck.umf`, `sub_1d8b3` (ValveClearance_HCHK), `PGM_FI_UTILS.EngWarmUp(..., 75)`.
 //! - ECT below 100 degC: `PGMFI_INSP.umf`, `sub_29f02` (AF_IMBALANCE condition check, "ECT >= 100C" stops the test).
 //! - Idle is 500 to 1000 rpm with vehicle speed 0: `HealthCheck.umf`, `sub_1d43e` (VSP <= 0, 500000 < NE < 1000000 in the

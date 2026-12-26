@@ -37,7 +37,7 @@ pub fn overlay(data: &mut [u8], did: u16, values: &Values) {
     }
 }
 
-/// DID 0x2600 bytes 0-4 (ECUID1-5) of the 2015 Accord's PCM as measured (README.md, "Measured on the car (2026-10-12)"): HDS's ECU 5A0-A510.
+/// DID 0x2600 bytes 0-4 (ECUID1-5) for HDS's ECU 5A0-A510.
 pub const ECUID_5A0_A510: [u8; 5] = [0x42, 0x15, 0x00, 0x00, 0x01];
 pub const RAM_START: u64 = 0xFFF8_0000;
 
@@ -234,7 +234,7 @@ impl SimEcu {
         self
     }
 
-    /// The 2015 Accord PCM's memory gate as measured on the car (2026-10-20; README "Spark inputs", "The `0x23` memory
+    /// The reference PCM memory gate: 2-byte seeds, a level 2, and 0x23 locked.
     /// gate"; commit 414a935): `27 01` answers `67 01 hh ll` (2 seed bytes, no type byte), `27 02` wants
     /// `seedkey::calc_key_pcm(seed)` and answers `67 02` (seed 0x6635 -> key 0x6A48 and seed 0x4FBA -> key 0x5F18, both
     /// accepted), a wrong key is NRC 0x35. Level 2 (`27 03` / `27 04`) rejected the level-1 key with NRC 0x35. `23` stays
@@ -426,8 +426,8 @@ impl SimEcu {
 
     /// SecurityAccess (an NRC on any rule broken): `27 01` hands out a fixed (seed, type) and remembers it; `27
     /// 02 <keyH><keyL>` checks the key against `seedkey::calc_key` for that same pair -- the real algorithm, not a
-    /// stub, so this fake actually enforces the seed/key exchange rather than granting access unconditionally
-    /// (CLAUDE.md "Guard rails": fakes at least as strict as the hardware). Default `sec_type` is 1. This 3-byte-seed
+    /// stub, so this fake actually enforces the seed/key exchange rather than granting access unconditionally.
+    /// Default `sec_type` is 1. This 3-byte-seed
     /// layout is HDS's CM.SecurityAccess one, a hypothetical for other ECUs: the 2015 PCM does NOT behave so (it is
     /// `with_pcm_security`).
     fn security_access(&mut self, req: &[u8]) -> Vec<u8> {
@@ -460,7 +460,7 @@ impl SimEcu {
     /// The PCM's SecurityAccess, as `with_pcm_security` documents. Key checks use `calc_key_pcm` for level 1; level 2
     /// accepts no key.
     fn pcm_security_access(&mut self, req: &[u8]) -> Vec<u8> {
-        const SEEDS: [u16; 2] = [0x6635, 0x4FBA]; // measured on the car, 2026-10-20
+        const SEEDS: [u16; 2] = [0x6635, 0x4FBA];
         const PCM_MAX_KEY_TRIES: u8 = 3; // assumed (ISO 14229 practice), not measured
         if self.pcm_bad_keys >= PCM_MAX_KEY_TRIES {
             return nrc(0x27, 0x37); // requiredTimeDelayNotExpired
@@ -502,7 +502,7 @@ impl SimEcu {
             return nrc(0x23, 0x13);
         }
         if !self.mem_formats.contains(&fmt) {
-            return nrc(0x23, 0x13); // the 2015 PCM answers every other format with 0x13 (car, 2026-10-15)
+            return nrc(0x23, 0x13); // every other format returns 0x13
         }
         if self.mem_extended && !self.extended {
             return nrc(0x23, 0x7F);
@@ -750,7 +750,7 @@ const J2534_CAR: &[(u32, &[&str])] = &[(0x0E, &["CANFI", "CANCVT"]), (0x53, &["C
 pub const PROFILE_NAMES: [&str; 17] = [
     "accord2015", "accord2015-ram", "accord2015-ram-locked", "accord2015-io", "accord2015-write", "accord2015-write-cvt",
     "accord2015-write-meter", "accord2015-write-pad", "accord2015-stored", "accord2015-sticky", "drive", "evps", "accord2015-gd101", "accord2015-gd101-j2534",
-    "accord2015-gd101-j2534-drive-home", "accord2015-twin", "empty",
+    "accord2015-gd101-j2534-replay", "accord2015-twin", "empty",
 ];
 
 /// The routine ids of the meter's US smart-maintenance resets that HDS's USM_Item menu defines (`sub_7231`, Meterapp
@@ -759,8 +759,7 @@ pub const PROFILE_NAMES: [&str; 17] = [
 /// `0x7027`/`0x7028` unless a test enables byte 7 bits `0x04`/`0x02`.
 const METER_USM_IDS: [u16; 8] = [0x7021, 0x7022, 0x7023, 0x7024, 0x7025, 0x7026, 0x7027, 0x7028];
 
-/// The meter's DID 0x7068 as the car answered `22 70 68` (the J2534 recording of 2026-10-12, first reply, 54 bytes; the
-/// database's packet size for CAN_METER 0x7068 is 54 too). byte 7 = the item enable bits (0xF8: items 1-5 offered, 6-9
+/// The meter's DID 0x7068 reference payload (54 bytes; database packet size for CAN_METER 0x7068 is 54). byte 7 = the item enable bits (0xF8: items 1-5 offered, 6-9
 /// not), byte 9 bit 0x01 = ITAFLAG and bit 0x02 = IT3JDGMETH (both 0 here), bytes 10-11 = OUT_USS_ITARDI (item A's
 /// remaining value, 0x003C = 60), 12-13 = item 1 (0x0C1E), 14-15 = item 2 (0x17F9), 16-17 = item 3 (0 — with
 /// IT3JDGMETH = 0 item 3 is not judged by distance and HDS displays "----"), 18-19 = item 4 (0x73F9), 20-21 = item 5
@@ -783,7 +782,7 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
             e.mem_extended = true;
             scripted(vec![e])
         }
-        // The PCM as measured on the car (2026-10-15 probe, 2026-10-20 SecurityAccess; README "The `0x23` memory gate"):
+        // The PCM security/memory gate model:
         // only format 0x14 is parsed (every other: 0x13); 27 01 answers a 2-byte seed, 27 02 takes calc_key_pcm and
         // answers 67 02, level 2 (27 03/04) rejects that key (0x35), and 23 stays NRC 0x33 in both sessions after any of
         // it, because the lock flag 0xFFF944ED is never cleared at run time. Nothing can read this memory, as on the car.
@@ -870,14 +869,12 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
             e.also = vec!["CANEVPS".into()];
             scripted(vec![e, SimEcu::new(0x28, "CANABS", &[(0x4000, &[1])], &[])])
         }
-        // The real car: the 2015 Accord's PCM as recorded on the GD101 drive of 2026-10-11 (simcapture.rs).
+        // Local captured PCM profile (loaded from profiles/ when present).
         "accord2015-gd101" => simcapture::load("accord2015_gd101", &[(0x0E, &["CANFI", "CANCVT"])], false)?.into_iter().map(SimNode::Captured).collect(),
-        // The same car on the GD101's J2534 mode, a 48 minute drive (2026-10-12): physical addressing reaches the PCM (PGM-FI and
-        // CVT), the SRS and the meter. The ABS and EPS never answered from the DLC, so they are absent.
+        // Local J2534 captured profile (PCM, SRS, meter; ABS and EPS absent).
         "accord2015-gd101-j2534" => simcapture::load("accord2015_gd101_j2534", J2534_CAR, true)?.into_iter().map(SimNode::Captured).collect(),
-        // The same car and adapter on the drive home of 2026-10-15 (session 113, 1,972 s, 30.3 km): the same three ECUs and the same
-        // requests answered or refused, with that drive's values (profiles/accord2015_gd101_j2534_drive_home.json.gz).
-        "accord2015-gd101-j2534-drive-home" => simcapture::load("accord2015_gd101_j2534_drive_home", J2534_CAR, true)?.into_iter().map(SimNode::Captured).collect(),
+        // Local secondary J2534 captured profile (PCM, SRS, meter).
+        "accord2015-gd101-j2534-replay" => simcapture::load("accord2015_gd101_j2534_replay", J2534_CAR, true)?.into_iter().map(SimNode::Captured).collect(),
         // The stateful 1:1 digital twin: PCM 0x0E (PGM-FI + CVT), SRS 0x53, meter 0x60, recorded identities/DTCs and
         // refusals, live plant values (twin.rs).
         "accord2015-twin" => crate::twin::nodes(),

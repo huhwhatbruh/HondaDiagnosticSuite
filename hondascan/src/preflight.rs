@@ -1,5 +1,5 @@
-//! The checks that tell a drive that will record the car from one that will not: is the adapter a real one, is the VIN
-//! the owner's car, did the systems every CAN Honda has answer. Used by `hondascan preflight`, by the scan's reply
+//! The checks that tell a drive that will record the car from one that will not: is the adapter a real one, does the VIN
+//! match the expected value, did the systems every CAN Honda has answer. Used by `hondascan preflight`, by the scan's reply
 //! (`missing`) and by the session summary, so a silent VSA/ABS is named in all three instead of being one absent row.
 //!
 //! The core list is what the 2015 Accord has (ABS/VSA 0x28, EPS 0x30, SRS 0x53, METER 0x60; README "Measured on the car")
@@ -42,7 +42,7 @@ pub struct Check {
     pub detail: String,
 }
 
-/// `expected_vin`: the car the owner means to test (None: nothing to compare). `wakeup`: who answered the all-ECU wakeup.
+/// `expected_vin`: the expected vehicle identifier (None: nothing to compare). `wakeup`: who answered the all-ECU wakeup.
 pub fn evaluate(adapter: &str, vin: &str, expected_vin: Option<&str>, ecus: &[(u32, &str)], wakeup: Option<&[u32]>) -> Vec<Check> {
     let mut out = vec![];
     let sim = simulated(adapter);
@@ -55,7 +55,7 @@ pub fn evaluate(adapter: &str, vin: &str, expected_vin: Option<&str>, ecus: &[(u
     out.push(Check { name: "VIN read", ok: known, detail: if known { vin.to_string() } else { "the car's VIN did not come back".into() } });
     if let Some(want) = expected_vin.filter(|v| !v.is_empty()) {
         out.push(Check {
-            name: "VIN is the owner's car",
+            name: "VIN matches expected value",
             ok: known && vin == want,
             detail: if known && vin == want { "matches".into() } else { format!("read `{vin}`, expected `{want}`") },
         });
@@ -133,7 +133,7 @@ mod tests {
         let failing = |c: &[Check]| c.iter().filter(|c| !c.ok).map(|c| c.name).collect::<Vec<_>>();
         assert_eq!(failing(&evaluate("sim:drive", "1HGCR2F30FA000001", None, &FULL, None)), ["real adapter"]);
         assert_eq!(failing(&evaluate("gd101-j2534", "UNKNOWN", None, &FULL, None)), ["VIN read"]);
-        assert_eq!(failing(&evaluate("gd101-j2534", "1HGCR2F3XFA000000", Some("1HGCR2F30FA000001"), &FULL, None)), ["VIN is the owner's car"]);
+        assert_eq!(failing(&evaluate("gd101-j2534", "1HGCR2F3XFA000000", Some("1HGCR2F30FA000001"), &FULL, None)), ["VIN matches expected value"]);
         assert_eq!(failing(&evaluate("gd101-j2534", "1HGCR2F30FA000001", None, &FULL[..1], None)), ["ABS/VSA", "EPS", "SRS", "METER"]);
         assert_eq!(failing(&evaluate("gd101-j2534", "1HGCR2F30FA000001", None, &[], None)), ["engine computer", "ABS/VSA", "EPS", "SRS", "METER"]);
     }
@@ -141,6 +141,6 @@ mod tests {
     #[test]
     fn no_expected_vin_means_no_vin_comparison() {
         let c = evaluate("gd101-j2534", "1HGCR2F30FA000001", None, &FULL, None);
-        assert!(c.iter().all(|c| c.name != "VIN is the owner's car"));
+        assert!(c.iter().all(|c| c.name != "VIN matches expected value"));
     }
 }

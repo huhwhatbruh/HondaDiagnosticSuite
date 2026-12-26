@@ -4,7 +4,7 @@
 
 use crate::db::Database;
 use crate::honda::{rx_id, tx_id, HondaCan};
-use crate::scfl::{Prompt, ScflRun};
+use crate::scfl::{PromptHandler, ScflError, ScflOutcome, ScflPrompt, ScflRunner};
 use crate::transport::can::{CaptureLog, VirtualBus};
 use crate::transport::isotp::{DiagLink, IsoTpLink};
 use crate::transport::RawCanAdapter;
@@ -51,6 +51,7 @@ pub struct Model {
     pub fail_commit: bool,
     pub lose_start_reply: bool,
     pub reject_readback: bool,
+    pub bad_vin: bool,
     pub fail_next_poll: Option<u8>,
     pub progress_polls: usize,
     pub requests: Vec<(u32, Vec<u8>)>,
@@ -76,6 +77,7 @@ impl Default for Model {
             fail_commit: false,
             lose_start_reply: false,
             reject_readback: false,
+            bad_vin: false,
             fail_next_poll: None,
             progress_polls: 2,
             requests: vec![],
@@ -110,15 +112,15 @@ impl Model {
     }
 
     /// The operator actions in the successful simulated example.
-    pub fn respond(&mut self, prompt: Prompt) -> bool {
+    pub fn respond(&mut self, prompt: ScflPrompt) -> bool {
         match prompt {
-            Prompt::Neutral => self.gear = Shifter::N,
-            Prompt::Drive => self.gear = Shifter::D,
-            Prompt::Park => self.gear = Shifter::P,
-            Prompt::IgnitionOff => self.ignition_off(),
-            Prompt::Restart => self.restart(),
-            Prompt::Conditions => return !self.accelerator,
-            Prompt::Relearn | Prompt::Store => {}
+            ScflPrompt::ShiftN | ScflPrompt::ShiftNAndConfirm => self.gear = Shifter::N,
+            ScflPrompt::ShiftDReady => self.gear = Shifter::D,
+            ScflPrompt::ShiftP => self.gear = Shifter::P,
+            ScflPrompt::IgnitionOff => self.ignition_off(),
+            ScflPrompt::IgnitionOnAndStartEngine => self.restart(),
+            ScflPrompt::Conditions => return !self.accelerator,
+            _ => {}
         }
         true
     }
@@ -218,7 +220,11 @@ impl Model {
         match (addr, req) {
             (PCM, [0x22, 0xf1, 0x90]) => {
                 reply.extend([0x62, 0xf1, 0x90]);
-                reply.extend(VIN.as_bytes());
+                if self.bad_vin {
+                    reply.extend(b"SHORT");
+                } else {
+                    reply.extend(VIN.as_bytes());
+                }
             }
             (CVT, [0x22, hi, lo]) => {
                 let Some(data) = self.packet(u16::from_be_bytes([*hi, *lo])) else {
@@ -291,14 +297,15 @@ impl ScflSim {
         Self { hc, model, stop, threads }
     }
 
-    pub(crate) fn scanner(&mut self) -> &mut HondaCan {
+    pub fn scanner(&mut self) -> &mut HondaCan {
         &mut self.hc
-    }
-    pub(crate) fn ignition_on(&self) -> bool {
-        self.model.lock().unwrap().powered
     }
     pub fn client(&mut self, address: u32) -> &mut UdsClient {
         self.hc.client(address)
+    }
+    /// Run one `ScflRunner` attempt against this simulated car (the only backend the tests use).
+    pub fn run(&mut self, runner: &mut ScflRunner, vin: &str, prompt: &mut dyn PromptHandler, cancel: &dyn Fn() -> bool) -> Result<ScflOutcome, ScflError> {
+        runner.run(&mut self.hc, vin, prompt, cancel)
     }
 }
 
@@ -315,7 +322,13 @@ impl Drop for ScflSim {
 pub fn demo(db: Arc<Database>, log: Arc<CaptureLog>) -> Result<Value, String> {
     let mut sim = ScflSim::new(db, Some(log));
     let model = sim.model.clone();
-    let mut run = ScflRun::new(CVT);
+    let mut run = ScflRunner::new(CVT);
     run.vin_address = Some(PCM);
-    run.run(&mut sim, VIN, true, |p| model.lock().unwrap().respond(p), &|| false).map_err(|e| e.to_string())
+    run.confirm = true;
+    let mut handler = |_hc: &mut HondaCan, p: ScflPrompt| {
+        let mut m = model.lock().unwrap();
+        m.respond(p)
+    };
+    let out = sim.run(&mut run, VIN, &mut handler, &|| false).map_err(|e| e.to_string())?;
+    Ok(out.to_json())
 }

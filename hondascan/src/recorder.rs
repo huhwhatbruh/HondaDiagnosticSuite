@@ -280,7 +280,7 @@ impl Recorder {
     }
 
     /// This ECU answered: its unanswered reads so far were not the car switching off. Another ECU's answer says nothing about
-    /// it (2026-10-15: the SRS, which stays powered, answered while the PCM had already gone quiet).
+    /// it (e.g. an SRS module that stays powered can still answer while the PCM has gone quiet).
     pub fn answered(&mut self, address: u32) {
         self.silence.retain(|(a, _), _| *a != address);
     }
@@ -509,8 +509,8 @@ impl Recorder {
         let mut out = vec![];
         let bv = &trip["battery_v"];
         // Honda's PCM commands 12.5-14.5 V over LIN (import-car.com, "Honda LIN Line Controlled Charging Systems"); the ECU's own
-        // VB reads under the alternator target, by up to about 0.5 V at idle (2015 Accord, session 115, 2026-10-18: 10 s means
-        // down to 11.99 V on a sound system). This checks the whole session's mean (13.04 V there), so 12.2 V still leaves room;
+        // VB reads under the alternator target, by up to about 0.5 V at idle (observed 10 s means down to 11.99 V on a
+        // healthy charging system). This checks the whole session's mean (13.04 V there), so 12.2 V still leaves room;
         // the live alert, which sees 10 s at a time, uses alerts::VB_LOW (11.8 V).
         if let Some(mean) = bv["engine_running"]["mean"].as_f64() {
             if !(12.2..=14.9).contains(&mean) {

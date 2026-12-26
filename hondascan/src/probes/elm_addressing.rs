@@ -1,7 +1,7 @@
 //! Which addressing does the car answer through an ELM327 adapter? One run, read-only (3E 00 / 3E 80 only).
 //!
 //! The 2015 Accord on the GD101 answered 3E 00 on the OBD-II functional id 0x18DB33F1 but nothing on its own id 0x18DA0EF1. The second
-//! run (2026-10-11 12:44, README "Fourth capture") narrowed it: every header set with ATCP18 + ATSH got no answer, even 0x18DB33F1, and
+//! run showed every header set with ATCP18 + ATSH got no answer, even 0x18DB33F1, and
 //! only the adapter's power-up header did. So the suspect is how this clone takes a header. Every row starts from ATZ (no state carried
 //! over) and tests one way of setting it:
 //!

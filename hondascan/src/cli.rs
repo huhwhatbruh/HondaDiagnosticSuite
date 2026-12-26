@@ -9,7 +9,7 @@
 //!   hondascan -a sim scan                         same, against the built-in simulated vehicle
 //!   hondascan ports                               list USB serial adapters (GODIAG GD101 = e327:2534)
 //!   hondascan -a gd101 adapter                    identify the adapter (ELM version, baud, battery voltage)
-//!   hondascan -a gd101-j2534 preflight [--vin VIN]  before a drive: real adapter, the owner's VIN, the engine, VSA/ABS, EPS, SRS, METER answering (exit 1 if not)
+//!   hondascan -a gd101-j2534 preflight [--vin VIN]  before a drive: real adapter, expected VIN if supplied, the engine, VSA/ABS, EPS, SRS, METER answering (exit 1 if not)
 //!   hondascan -a gd101 wakeup                     does one functional 3E 00 reach every system? (vs one per address)
 //!   hondascan -a elm-kline:/dev/ttyUSB0 kwp ecu-id|read|dtc|clear|present|live ADDR [LID] [--system S]   K-line (ISO 14230); never run on a car
 //!   hondascan -a elm-obd:/dev/ttyUSB0 obd scan|dtc|vin|live [PID...]   generic OBD-II on the K-line (cars before ~2008; elm-obd9141: forces ISO 9141-2); never run on a car
@@ -670,7 +670,7 @@ const HELP: [&str; 28] = [
     "   hondascan -a sim scan                         same, against the built-in simulated vehicle",
     "   hondascan ports                               list USB serial adapters (GODIAG GD101 = e327:2534)",
     "   hondascan -a gd101 adapter                    identify the adapter (ELM version, baud, battery voltage)",
-    "   hondascan -a gd101-j2534 preflight [--vin VIN]  before a drive: real adapter, the owner's VIN, the engine, VSA/ABS, EPS, SRS, METER answering (exit 1 if not)",
+    "   hondascan -a gd101-j2534 preflight [--vin VIN]  before a drive: real adapter, expected VIN if supplied, the engine, VSA/ABS, EPS, SRS, METER answering (exit 1 if not)",
     "   hondascan -a gd101 wakeup                     does one functional 3E 00 reach every system? (vs one per address)",
     "   hondascan -a elm-kline:/dev/ttyUSB0 kwp ecu-id|read|dtc|clear|present|live ADDR [LID] [--system S]   K-line (ISO 14230); never run on a car",
     "   hondascan -a elm-obd:/dev/ttyUSB0 obd scan|dtc|vin|live [PID...]   generic OBD-II on the K-line (cars before ~2008; elm-obd9141: forces ISO 9141-2); never run on a car",

@@ -1,4 +1,4 @@
-//! `build-db [DECODED_DIR] [OUT_DB]`: build hondascan.db (SQLite) from the decoded HDS tables in ../hds-xref/decoded.
+//! `build-db [DECODED_DIR] [OUT_DB]`: build hondascan.db (SQLite) from decoded HDS tables.
 //!
 //! The default output is data/hondascan.db in this crate, where `hondascan::db` finds it. The database is generated,
 //! not tracked: the build is deterministic, so the CSVs are the source of truth. (Ported from the Python
@@ -281,7 +281,7 @@ fn build(src: &Path, out: &Path) -> Res<()> {
         ])?;
     }
     tx.execute_batch(INDEXES)?;
-    tx.execute("INSERT INTO meta VALUES('source','HDS 3.105.12 decoded tables (hds-xref)')", [])?;
+    tx.execute("INSERT INTO meta VALUES('source','HDS 3.105.12 decoded tables')", [])?;
     tx.commit()?;
 
     let mut counts = Vec::new();
@@ -298,7 +298,7 @@ fn build(src: &Path, out: &Path) -> Res<()> {
 fn main() {
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let src = args.first().map(PathBuf::from).unwrap_or_else(|| crate_dir.join("../hds-xref/decoded"));
+    let src = args.first().map(PathBuf::from).unwrap_or_else(|| crate_dir.join("decoded"));
     let out = args.get(1).map(PathBuf::from).unwrap_or_else(|| crate_dir.join("data/hondascan.db"));
     if let Err(e) = build(&src, &out) {
         eprintln!("build-db: {e}");

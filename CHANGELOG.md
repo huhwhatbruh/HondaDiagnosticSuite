@@ -3,23 +3,32 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.13.1]
+
+### Fixed
+- **Drive review.** The History screen identifies CVT replay by its function. Preflight
+  now describes the VIN check as a comparison with the expected value.
+- **Start Clutch Feedback Learn (source library).** Updated the prompts, timing and CVT
+  fault checks to match HDS. The engine-running threshold is 300 rpm. Only the start
+  request can use the temporary write permission.
+
 ## [0.13.0]
 
 > **Christmas release.** Thank you to everyone who tested builds, sent vehicle reports and helped improve Honda Diagnostic Suite this year. Merry Christmas and happy holidays!
 
 ### Added
 - **Recorded drive review.** Select a completed drive in History and choose **Compare with simulator**
-  to inspect a 2015 Accord 2.4 CVT replay. The charts show paired readings, a two-minute zoom, the
+  to inspect a CVT simulator replay. The charts show paired readings, a two-minute zoom, the
   recorded peak and the largest model error. The comparison runs separately from live scanning.
   In source builds, `drive-series FRAMES.LOG --save-review` saves an optional review next to the original summary.
-- **Accord digital twin.** The replay and fidelity commands now accept raw drive logs. Recorded CVT
+- **Offline digital twin.** The replay and fidelity commands now accept raw capture logs. CVT
   shift-map and pedal inputs improve the engine-speed, airflow, cam angle and ignition estimates.
   The warm-up model uses the recorded outside temperature when available.
 - **High-load CVT replay.** History separates the engine-speed estimate based on road speed,
-  throttle history and shift state from reconstructions using a recorded throttle command or
-  pulley ratio. Replay models gradual climbs, kickdowns and throttle release, and aligns pulley
-  readings within a single shift map. The high-load chart shows errors using driver inputs alone.
-  Manual drives use the simulated transmission.
+  throttle history and shift state from reconstructions using a throttle command or pulley ratio.
+  Replay models gradual climbs, kickdowns and throttle release, and aligns pulley readings within
+  a single shift map. The high-load chart shows errors using driver inputs alone. Manual drives use
+  the simulated transmission.
 - **Verified Vehicles.** The README and wiki distinguish checked functions from partial scans
   and community reports. Unlisted models can also work with a compatible adapter and protocol.
 
@@ -52,11 +61,11 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
 - **Opt-in reports.** Scans, ECU identities and trouble codes now come from completed adapter sessions.
   Simulated and replayed sessions stay out of reports even when they share a VIN with a real scan.
 - **Vehicle coverage.** Corrected the 2020 Accord Hybrid entry and removed two unverified ELM327
-  entries. Direct ABS and EPS communication on the 2015 Accord remains unconfirmed.
-- **Simulated idle.** The stationary Accord demo now supplies warm idle readings. Its five scripted
+  entries.
+- **Simulated idle.** The stationary simulator demo now supplies warm idle readings. Its five scripted
   trouble codes remain visible without extra charging and fuel-trim warnings from empty fields.
 - **Mileage.** Long, uninterrupted drives can use whole-kilometre odometer intervals to correct the
-  speed integral. The Accord simulator reports whole miles on the cluster and kilometres at the PCM.
+  speed integral. The simulator reports whole miles on the cluster and kilometres at the PCM.
 - **Recording accuracy.** Capture replay discards broken frame sequences. When the injector signal is
   available, the airflow fuel estimate uses pulse width from the same engine reply to identify fuel cut.
 - **Drive peaks.** Performance includes readings recorded before you opened the screen. New drive summaries
@@ -80,8 +89,8 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   spin-down (`< 550 rpm`, stationary, zero injector pulse or fuel cut) is excluded from minimum running RPM and running battery
   voltage. Saturated wideband lift-off fuel-cut readings (`LAMBDA >= 1.35`) no longer skew idle map cells into false lean
   warnings. Full-rate drive reviews now list moving single-wheel speed outliers (`>= 4 km/h` from the median of the other three
-  wheels in `2322`). The Accord digital twin uses the two-parameter NTC Beta divider curve for `TA`, keeps `TA` synced during
-  key-off cool-down, and updates `LTFT_MEAN` to the 14-drive pooled mean (`1.0054`).
+  wheels in `2322`). The digital twin uses the two-parameter NTC Beta divider curve for `TA`, keeps `TA` synced during
+  key-off cool-down, and updates `LTFT_MEAN` to the pooled mean (`1.0054`).
 - **macOS clippy build (issue #29).** `hondascan-gui/src/bundled.rs` imports `std::path::Path` only where it is used
   (Linux or tests), so `cargo clippy --all-targets -- -D warnings` is clean on macOS.
 - **Performance power estimate and simulated car drive/temperature.** Power now, Peak power and Peak torque only count
@@ -95,12 +104,12 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
 ## [0.12.0]
 
 ### Added
-- **Offline digital twin (`sim:accord2015-twin`, `hondascan-twin`).** Added a stateful simulated 2015 Accord built from the
-  recorded 0x0E PCM (PGM-FI + CVT), 0x53 SRS and 0x60 meter: measured identities, DID refusals, DTC masks/records and a
-  shared K24W1/CVT plant driving the live-data DIDs (speed, rpm, temperatures, trims, VTC, odometer/trip). The
+- **Offline digital twin (`sim:accord2015-twin`, `hondascan-twin`).** Added a stateful simulated CAN vehicle built with a
+  0x0E PCM (PGM-FI + CVT), 0x53 SRS and 0x60 meter: identities, DID refusals, DTC masks/records and a
+  shared engine/CVT plant driving the live-data DIDs (speed, rpm, temperatures, trims, VTC, odometer/trip). The
   `sim:accord2015-twin` profile is selectable in the app, and `hondascan-twin` exposes the plant over JSON lines
   (`state`, `step`, `auto`, `ignition`, `throttle`, `brake`, `gear`, `drive`, `values`, `reset`, `quit`). Older simulator
-  profiles and recorded drives are unchanged; model constants are labelled placeholders and this is an offline simulator,
+  profiles are unchanged; model constants are labelled placeholders and this is an offline simulator,
   not a car measurement.
 
 ### Changed

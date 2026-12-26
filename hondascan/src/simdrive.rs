@@ -47,7 +47,7 @@ pub fn u(v: f64, n: usize) -> Vec<u8> {
 const KLAF_LAMBDA: f64 = 1.0;
 const LTFT: f64 = 1.04; // the long-term trim sits 4 % rich-corrected (1.04)
 const KNOCK_RAW: f64 = 0.5; // KNRTD1..4 scale, converter 1860; cylinder 4 knocks 4x harder in the sim
-const ENGINE_RUN_AT_START: f64 = 2839.0; // s the engine has run when the scripted drive starts (live car, 2026-10-12)
+const ENGINE_RUN_AT_START: f64 = 2839.0; // s the engine has run when the scripted drive starts
 
 /// Overlay values per (did, offset) for each simulated system at time t since the sim started.
 #[derive(Default)]

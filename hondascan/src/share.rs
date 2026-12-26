@@ -50,7 +50,7 @@ pub const MAX_BYTES: usize = 32 * 1024;
 /// Newest sessions per car a report carries.
 const MAX_SESSIONS: i64 = 5;
 
-/// Reports one install sends in any 24 hours (owner, 2026-11-12: a report after every finished scan, at most five a day). The
+/// Maximum reports per installation in a rolling 24-hour window. The
 /// collector refuses a sixth in one UTC day for the same install id (worker.js PER_DAY); counting the last 24 hours here is the
 /// stricter of the two, so the app never runs into that refusal. ShareDialog.qml and the wiki's Privacy page say this number;
 /// text_audit.rs checks the dialog against it.
@@ -126,7 +126,7 @@ pub fn answer(root: &Path, enabled: bool) -> Result<Value, ServiceError> {
 
 /// False for an id with 17 digits in a row: the VIN-shaped pattern (`[A-HJ-NPR-Z0-9]{17}`, upper case, so only the digits of a
 /// lower-case hex id can match) would turn it into `<vin>` here and have the collector refuse every report (worker.js
-/// VIN_SHAPE). About 1 random id in 400 has such a run (live check, 2026-11-12: an all-digit id answered 422).
+/// VIN_SHAPE). About 1 random id in 400 has such a run.
 pub fn usable_id(id: &str) -> bool {
     !id.as_bytes().windows(17).any(|w| w.iter().all(u8::is_ascii_digit))
 }
@@ -340,9 +340,8 @@ pub fn due(store: &Store, root: &Path) -> Option<String> {
 /// Keys already reported that a later report does not need to repeat (the newest `KEEP_KEYS` of each kind are remembered).
 const KEEP_KEYS: usize = 200;
 
-/// What is new in a report is what it is sent for (owner, 2026-11-12: "we want to know when it's wrong"): an error this install
-/// has not reported, or a car that worked on a platform it has not reported. A further scan of a known car on a known platform is
-/// not news. One key per distinct error (without its count, so the same error again is not news).
+/// Deduplicate errors by method, adapter, kind and message. A change in the number of
+/// occurrences alone does not trigger another report.
 fn error_keys(doc: &Value) -> Vec<String> {
     let f = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
     doc["errors"].as_array().map(|a| a.iter().map(|e| [f(e, "method"), f(e, "adapter"), f(e, "kind"), f(e, "message")].join("|")).collect()).unwrap_or_default()

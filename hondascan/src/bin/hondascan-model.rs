@@ -1,4 +1,4 @@
-//! The decoding models, as a JSON-lines service for hds-xref's vendor-differential tools (convverify, rulesverify, kwpverify),
+//! The decoding models, as a JSON-lines service for vendor-differential verification tools (convverify, rulesverify, kwpverify),
 //! which run HDS's own code under emulation and compare it with these models. One request per line, one answer per line:
 //!   {"op":"convert","equation":0,"coefficients":[..],"points":[[x,y],..],"xs":[..]}      -> {"value": number|null}
 //!   {"op":"rule","text":"...","comms_ok":true,"answers":[dids],"word":4}                  -> {"match":bool,"dids":[..]}

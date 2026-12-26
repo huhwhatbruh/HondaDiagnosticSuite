@@ -1,8 +1,4 @@
-//! What a drive was like, computed from the values the car reports. Port of hondascan/trip.py (distance, fuel,
-//! economy); the driving-score feature (acceleration/braking events, brake-application and stop counts, the
-//! 0-100 score) was dropped 2026-10-19, owner's instruction -- it never had anything to validate it against and
-//! duplicated the plain time-above-4500-rpm and brake-pressure stats this module already reports. The Python
-//! original still has it (git history, hondascan/trip.py).
+//! Distance, fuel use, economy and driving statistics calculated from recorded vehicle data.
 use crate::value::{jnum, jopt, round_to, Named, Val};
 use serde_json::{json, Map, Value};
 

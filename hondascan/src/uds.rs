@@ -10,9 +10,9 @@
 //! exactly like 0x23 itself, not a separate always-open service. `security_access()` runs the exchange HDS's own
 //! `CM.SecurityAccess`/`PGM_FI_UTILS.CalcTypeIIIKey` do (`hondascan/src/seedkey.rs`, decompiled from GRADE
 //! bytecode and verified against the vendor interpreter by execution): request a seed (`27 01`), compute the key
-//! from the reply, send it back (`27 02 KeyH KeyL`). Wire sub-functions and the 16-bit key layout confirmed
-//! offline 2026-10-19 from `test.dll` + A550 ROM; measured on the car 2026-10-20: the PCM's seed reply carries
-//! two seed bytes and no type byte, and the key it wants is the ECU's own ROM routine (`seedkey::calc_key_pcm`).
+//! from the reply, send it back (`27 02 KeyH KeyL`). Wire sub-functions and the 16-bit key layout match
+//! `test.dll` + A550-family ROM; some PCMs return a 2-byte seed with no type byte and expect the ECU's own ROM routine
+//! (`seedkey::calc_key_pcm`).
 use crate::actuator::{self, IoPolicy, IO_CONTROL};
 use crate::hexfmt::{hex, hex_spaced};
 use crate::memory::{self, MemoryPolicy, READ_MEMORY};
@@ -370,10 +370,9 @@ impl UdsClient {
     }
 
     /// SecurityAccess, HDS's own exchange (`seedkey.rs`): request a seed (`27 01`), compute the key, send
-    /// it (`27 02 KeyH KeyL`). Measured on the car 2026-10-20: the PCM's seed reply is two seed bytes and
-    /// no type byte, and the key it wants is its own ROM's (`seedkey::calc_key_pcm`); a reply with a type
-    /// byte is the layout CM.SecurityAccess parses, key = `CalcTypeIIIKey`'s for it (sub-functions 01/02
-    /// and the 16-bit key layout settled offline 2026-10-19 from `test.dll` + A550 ROM).
+    /// it (`27 02 KeyH KeyL`). Some PCMs return two seed bytes and no type byte and expect their own ROM routine
+    /// (`seedkey::calc_key_pcm`); a reply with a type byte is the layout CM.SecurityAccess parses, key =
+    /// `CalcTypeIIIKey`'s for it (sub-functions 01/02 and the 16-bit key layout from `test.dll` + A550-family ROM).
     /// `UdsError::Other` for a seed reply that is neither 2 nor 3 bytes or a type
     /// with no defined key (32 of 121 types, seedkey.rs); any other error (NRC, transport, timeout) from either
     /// leg propagates as-is.
@@ -387,11 +386,9 @@ impl UdsClient {
         self.security_access_levels(REQUEST_SEED, SEND_KEY)
     }
 
-    /// The second level pair, `27 03`/`27 04`: the 2015 Accord's PCM accepted the level 01/02 key
-    /// (seedkey::calc_key_pcm, measured 2026-10-20) yet kept ReadMemoryByAddress locked (NRC 0x33 on
-    /// the retried read), so its memory gate is guarded by this pair. Its seed length was not
-    /// recorded (the level-1 reply has no type byte; CM.SecurityAccess parses a 3-byte layout with one, and the A550
-    /// ROM's type-7 block at 0x3F15E would be the matching key material), so the client handles both lengths.
+    /// The second level pair, `27 03`/`27 04`: a PCM that accepts the level 01/02 key (`seedkey::calc_key_pcm`)
+    /// yet keeps ReadMemoryByAddress locked (NRC 0x33) guards its memory gate with this pair. Its seed length can
+    /// be 2 bytes (no type byte) or 3 bytes (with type byte, as CM.SecurityAccess parses), so the client handles both.
     pub fn security_access_2(&mut self) -> Result<(), UdsError> {
         self.security_access_levels(REQUEST_SEED_2, SEND_KEY_2)
     }
@@ -412,10 +409,8 @@ impl UdsClient {
     fn security_exchange(&mut self, request: u8, send: u8) -> Result<(), UdsError> {
         let seed_rsp = self.request(&[SECURITY_ACCESS, request], None, None)?;
         let seed_bytes = seed_rsp.get(2..).unwrap_or(&[]);
-        // The reply's length picks the routine. The 2015 Accord's PCM answers `67 01 SeedH SeedL` — two
-        // seed bytes, no type byte (measured 2026-10-20, extended session, `~/hondascan-live.log`) — and
-        // expects the key its own ROM computes (`seedkey::calc_key_pcm`). A reply that also carries a type
-        // byte is the layout CM.SecurityAccess parses 3 bytes from: the key is CalcTypeIIIKey's for it.
+        // The reply's length picks the routine: `67 01 SeedH SeedL` (two seed bytes, no type byte) expects the
+        // ECU's own ROM routine (`seedkey::calc_key_pcm`); a 3-byte reply with a type byte uses CalcTypeIIIKey.
         let key = match seed_bytes {
             [hi, lo] => {
                 let seed = u16::from_be_bytes([*hi, *lo]);

@@ -3,7 +3,7 @@
 //! service unless it carries a MemoryPolicy, never sends it on a functional id, and the policy refuses anything outside its
 //! windows or longer than max_length. Writing and programming are not implemented. SecurityAccess seed/key is
 //! implemented in `uds::UdsClient::security_access` / `seedkey::calc_key`, tried automatically by `HondaCan::read_memory`
-//! on NRC 0x33 -- the level-1 exchange was confirmed live 2026-10-20, but 2026-10-20 also proved the 0x33 itself is
+//! on NRC 0x33 -- the level-1 exchange passes on some PCMs, yet the 0x33 itself remains locked by a calibration flag.
 //! permanent on a real car (the lock flag is a ROM calibration bit; README.md "Spark inputs" bullet "The `0x23` memory
 //! gate"): no key can open it, so this policy will only ever matter against fakes.
 use crate::hexfmt::hex;

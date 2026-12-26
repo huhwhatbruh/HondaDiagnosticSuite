@@ -202,7 +202,7 @@ Column {
         }
         Text {
             width: parent.width; wrapMode: Text.WordWrap
-            text: "2015 Accord 2.4 CVT model   ·   " + root.series.count + " paired readings   ·   Chart shows selected samples. Errors use all matched readings."
+            text: "CVT simulator model   ·   " + root.series.count + " paired readings   ·   Chart shows selected samples. Errors use all matched readings."
             color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 }
         }
     }

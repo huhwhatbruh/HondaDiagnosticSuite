@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn display_preserves_pairs_outliers_and_capture_gaps() {
         // A real profile supplies the clock when present. All channel observations below are synthetic.
-        let profile = "accord2015_gd101_j2534_drive_home";
+        let profile = "accord2015_gd101_j2534_replay";
         if !crate::simcapture::profiles_dir().join(format!("{profile}.json.gz")).exists() { return; }
         let trace = ReplayTrace::load(profile).unwrap();
         let rows: Vec<_> = (0..trace.samples.len()).map(|index| Pair {

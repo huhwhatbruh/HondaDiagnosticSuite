@@ -17,22 +17,22 @@ pub const KNOCK_SHARE: f64 = 0.5;
 pub const KNOCK_FAULT_SHARE: f64 = 0.4;
 // g/rev (GAIR / revolutions per second, the maps' load axis): while the engine pulls this hard or harder anywhere in the
 // window, knock retard is the knock control working and no knock alert is raised; sustained knock at lighter load
-// (cruise, idle) is the abnormal case. Measured on the 2015 Accord, session 115 (2026-10-18, 54 min): 90 % of the
-// samples with KNRTD >= 2 deg were at >= 0.6 g/rev (median 0.97), and 1,233 of its 1,283 samples at >= 6 deg.
+// (cruise, idle) is the abnormal case. Observed on reference captures: 90 % of samples with KNRTD >= 2 deg were
+// at >= 0.6 g/rev (median 0.97), and 1,233 of 1,283 samples at >= 6 deg.
 pub const KNOCK_LOAD: f64 = 0.6;
 pub const KNOCK_GAP: f64 = 1.5;
 pub const FRESH: f64 = 2.0; // s: an engine speed from another group this recent still names the rpm of a misfire counter's rise
 pub const ECT_WARN: f64 = 105.0;
 pub const ECT_FAULT: f64 = 115.0;
 // V, the 10 s mean of the ECU's own VB while running. Honda's PCM commands 12.5-14.5 V over LIN and runs it low on
-// purpose at idle, and VB reads below that target: on the 2015 Accord, session 115 (2026-10-18), healthy 10 s means went
-// down to 11.99 V, mostly stopped at idle (VB median 12.70 V while running), so the old 12.2 V limit fired 8 times on a
-// sound system. 11.8 V is under every healthy window measured and is where the app's VB gauge already marks discharging.
+// purpose at idle, and VB reads below that target: healthy 10 s means went down to 11.99 V, mostly stopped at idle
+// under electrical load (median 12.70 V while running), so the old 12.2 V limit fired repeatedly on a healthy system.
+// 11.8 V is under every healthy window observed and is where the app's VB gauge already marks discharging.
 pub const VB_LOW: f64 = 11.8;
 pub const VB_HIGH: f64 = 15.0;
 pub const TRIM: f64 = 0.15;
-// Misfires counted on one cylinder this session: a stray one or two happen on healthy engines (the 2015 Accord counted
-// one on cylinder 1 in a clean 30-min drive, 2026-10-18), and the PCM only sets P030x after many. Rules of thumb.
+// Misfires counted on one cylinder this session: a stray one or two happen on healthy engines (e.g. one count in a
+// clean 30-min capture), and the PCM only sets P030x after many. Rules of thumb.
 pub const MISFIRE_WARN: f64 = 5.0;
 pub const MISFIRE_FAULT: f64 = 20.0;
 const MISFIRE: [&str; 3] = ["NMCYLOBS", "NMFACYL", "NMFBCYL"];
@@ -148,8 +148,7 @@ impl Alerts {
     /// *sustained* -- KNOCK_HITS samples at or above KNOCK_WARN over at least KNOCK_SHARE of the window, so one brief
     /// spike under hard throttle (the knock control doing its job) is not enough -- or when it is *heavy*: KNOCK_HITS
     /// samples at or above KNOCK_FAULT over KNOCK_FAULT_SHARE of the window, a lower bar than mild knock, because
-    /// sustained heavy retard is the damaging case (cloud review, 2026-10-18) while one hard-acceleration burst stays
-    /// below it.
+    /// sustained heavy retard is the damaging case while one hard-acceleration burst stays below it.
     fn knocking(&self, s: &str) -> Option<(&'static str, f64, f64)> {
         let v = self.vals(s);
         if v.is_empty() {

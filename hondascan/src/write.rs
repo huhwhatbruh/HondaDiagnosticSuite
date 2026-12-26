@@ -1,8 +1,8 @@
 //! Writing functions: the whitelist, the wire form and the per-function conditions.
 //!
 //! STATUS: written against HDS's decompiled code and strict fake ECUs; never sent to a real car. Authorization and
-//! conditions: CLAUDE.md "Writing functions": only functions HDS itself defines, whitelisted per system and function,
-//! `confirm: true` on every request plus a confirmation the person ticks, only on the owner's car (matched by VIN),
+//! conditions: only functions HDS itself defines, whitelisted per system and function,
+//! `confirm: true` on every request plus a confirmation the person ticks, only when the expected VIN matches,
 //! HDS's conditions, the old value read and stored first, every frame logged, and a fake at least as strict as the ECU.
 //! A write is not an actuator test: the routine itself changes stored adaptation data.
 //!
@@ -42,7 +42,7 @@
 //! `31 03 70 2x` (`CM.RoutineControlWithStatus(3, ...)`) until the status is not 0x7F; 0 is complete and anything
 //! else is a failure. **HDS sends no RoutineControl stop in this procedure**, so `stop` is None and the runner never
 //! invents one. The status layout: test.dll `FUN_1001393d` case 0x134 drops the CAN header and two payload bytes
-//! (`vcomms_decomp.c` 15630-15635), so HDS's `sub_65f9` checks buffer byte 2; on the wire the positive reply is
+//! (`test.dll` 0x1001393d case 0x134), so HDS's `sub_65f9` checks buffer byte 2; on the wire the positive reply is
 //! `71 03 70 2x <status>` and the status is byte 4 — derived and verified by `tools/meterstatus.py`, which executes
 //! HDS's own `sub_65f9` with mocked replies (`README.md`, "The meter maintenance reset"). The menu gate is
 //! `METERADJUST.TestMode` needing `METER,FNC_USSM == 1` or `FNC_EUSM == 1`; the car's `22 7010` byte 11 = 0x80 gives
@@ -351,7 +351,7 @@ pub const WRITES: [Write; 14] = [
         start: &[ROUTINE_CONTROL, 0x01, 0x70, 0x21],
         monitor: Some(&[ROUTINE_CONTROL, 0x03, 0x70, 0x21]),
         old: OldValue { did: 0x7068, offset: 10, len: 2, label: "METER,OUT_USS_ITARDI (item A remaining distance)" },
-        source: "METERADJUST.TestMode (Meterapp.umf 0x7ad1, lines 2419-2440) -> sub_796d (2382-2417) -> METERADJUST.MaintMinder (0x77b0, 2341-2358) -> sub_7231 (2207-2315; item A routine 0x7021 at line 2212) -> METERADJUST.Reset (0x6667, 1867-1887) -> sub_65f9 (0x65f9, 1840-1866): CM.RoutineControl(1, g_370, -1) then CM.RoutineControlWithStatus(3, g_370, -1, &l_2, 6) until the status is not 0x7F; 0 is complete and anything else fails. No RoutineControl stop, no session change and no DTC/engine/park check in this procedure. Status layout: test.dll FUN_1001393d case 0x134 drops the CAN header and 2 payload bytes (vcomms_decomp.c 15630-15635), so CM sees 70 21 <status> and sub_65f9 checks byte 2; on the wire the positive reply is 71 03 70 21 <status>. Executed by tools/meterstatus.py. Menu gate: METERADJUST.TestMode needs METER,FNC_USSM == 1 or FNC_EUSM == 1 (2419-2425); the car's 22 7010 byte 11 = 0x80 gives FNC_USSM = 1, FNC_EUSM = 0. CST_USS_RDCALC (0x70A9 byte 11 bit 0x80) is unsupported (7F 22 31), so sub_796d binds MaintMinder, not MaintMinder_Days. Item A is always offered; items 1-7 are offered only when their enable bit in 0x7068 byte 7 is set (the car's byte 7 = 0xF8 enables 1-5 and leaves 6-7 clear).",
+        source: "METERADJUST.TestMode (Meterapp.umf 0x7ad1, lines 2419-2440) -> sub_796d (2382-2417) -> METERADJUST.MaintMinder (0x77b0, 2341-2358) -> sub_7231 (2207-2315; item A routine 0x7021 at line 2212) -> METERADJUST.Reset (0x6667, 1867-1887) -> sub_65f9 (0x65f9, 1840-1866): CM.RoutineControl(1, g_370, -1) then CM.RoutineControlWithStatus(3, g_370, -1, &l_2, 6) until the status is not 0x7F; 0 is complete and anything else fails. No RoutineControl stop, no session change and no DTC/engine/park check in this procedure. Status layout: test.dll FUN_1001393d case 0x134 drops the CAN header and 2 payload bytes, so CM sees 70 21 <status> and sub_65f9 checks byte 2; on the wire the positive reply is 71 03 70 21 <status>. Executed by tools/meterstatus.py. Menu gate: METERADJUST.TestMode needs METER,FNC_USSM == 1 or FNC_EUSM == 1 (2419-2425); 22 7010 byte 11 = 0x80 gives FNC_USSM = 1, FNC_EUSM = 0. CST_USS_RDCALC (0x70A9 byte 11 bit 0x80) is unsupported (7F 22 31), so sub_796d binds MaintMinder, not MaintMinder_Days. Item A is always offered; items 1-7 are offered only when their enable bit in 0x7068 byte 7 is set (byte 7 = 0xF8 enables 1-5 and leaves 6-7 clear).",
         read_back: "routine 0x7021 status: 0x7F while running, 0 when HDS calls it complete (wire 71 03 70 21 <status>); old value METER,OUT_USS_ITARDI in DID 0x7068 bytes 10-11 (item A remaining distance; the car read 0x003C = 60 in all eight recordings)",
         ..METER_MAINT
     },

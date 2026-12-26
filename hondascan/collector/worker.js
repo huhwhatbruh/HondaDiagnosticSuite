@@ -77,9 +77,8 @@ export default {
     const why = valid(doc);
     if (why) return new Response(why, { status: 422 });
     if (VIN_SHAPE.test(body)) return new Response("report still carries a VIN-shaped string", { status: 422 });
-    // A report without errors is worth keeping only for a car and platform not seen before (owner, 2026-11-12: one success per
-    // car or platform): each new one leaves a marker `cars/<key>` (no install id in it); a report whose cars are all known is
-    // accepted and dropped, so the app does not try again.
+    // Keep error-free reports only for new vehicle and platform combinations. Each combination
+    // gets a `cars/<key>` marker without an install id. Acknowledge duplicates to prevent retries.
     const errorFree = (doc.errors || []).length === 0;
     const fresh = [];
     if (errorFree) {

@@ -170,7 +170,7 @@ struct WheelEvidence {
 
 impl WheelEvidence {
     fn observe(&mut self, t: f64, p: &[u8]) {
-        // CANCVT VLVEL1, VLVABSRL/RR/FL/FR on the recorded Accord.
+        // CANCVT VLVEL1, VLVABSRL/RR/FL/FR in the CVT reference capture.
         if p.len() < 23 || !(20..=250).contains(&p[4]) { return; }
         let (fl, fr, rl, rr) = (p[21], p[22], p[7], p[8]);
         // A missing wheel contributes to neither the agreement ratio nor the outlier count.
@@ -367,7 +367,7 @@ fn analyze(frames: &std::path::Path, db: Arc<Database>, address: u32, compare: b
     };
     let trace = capture.finish().map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
     if !trace.samples.iter().any(|r| r.shift_map.is_some() && r.throttle_observed) {
-        return Err(Error::new(ErrorKind::InvalidData, "The Accord comparison needs recorded throttle and CVT shift-map readings."));
+        return Err(Error::new(ErrorKind::InvalidData, "Comparison requires recorded throttle and CVT shift-map readings."));
     }
     let mut report = super::comparison::charts(&trace);
     let mut notes = vec![];

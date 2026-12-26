@@ -7,7 +7,7 @@
 //! sent to a car. The reply byte layouts for status/count/type and the seed type word are INFERRED and marked in
 //! `immobi.rs`; a real-car capture can change them.
 //!
-//! Policy gates: confirm + a ticked confirmation (CLI `--yes`), the owner's VIN matched against the PCM's F190 before
+//! Policy gates: confirm + a ticked confirmation (CLI `--yes`), the supplied VIN matched against the PCM's F190 before
 //! any DIAG-H traffic, an owner-supplied password/PCM code (required input; HDS's local password check is not
 //! implemented in this build, so the code is accepted as entered and labelled in the audit), HDS's status/key-count
 //! conditions, old values stored first, every DIAG-H frame written to the frame log, and an audit attempt + pending

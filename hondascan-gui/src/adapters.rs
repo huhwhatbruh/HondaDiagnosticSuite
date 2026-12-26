@@ -4,7 +4,7 @@ use crate::api::Port;
 pub const PRESETS: [(&str, &str); 7] = [
     ("gd101-j2534", "GODIAG GD101 (J2534 mode, all modules)"), ("gd101", "GODIAG GD101 (ELM mode)"),
     ("elm", "ELM327 / OBDLink · auto"), ("socketcan:can0", "SocketCAN · can0"),
-    ("sim:drive", "Simulated car · driving"), ("sim:accord2015-twin", "Simulated 2015 Accord twin (0x0E PCM, stateful plant)"),
+    ("sim:drive", "Simulated car · driving"), ("sim:accord2015-twin", "Simulated digital twin (0x0E PCM, stateful plant)"),
     ("sim", "Simulated car · parked"),
 ];
 
