@@ -13,12 +13,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Crank horsepower per g/s of intake air: a common rule of thumb for a petrol engine, not measured against a dyno.
-pub const HP_PER_GS: f64 = 1.25;
-/// Below this airflow the engine is idling or in fuel-cut overrun, not making power: real idle sits around 3.5-4.5 g/s
-/// and coasting around 2.5-3.5 g/s. Together with a moving car it keeps the idle 5 hp estimate off the screen and out of
-/// the peaks.
-pub const MIN_POWER_GS: f64 = 4.0;
+#[path = "../../hondascan/src/power.rs"]
+mod power;
+
 const SLACK_MPH: f64 = 2.0; // a run ends unfinished when the speed turns back by more than this
 const GAP_COARSE_S: f64 = 0.4; // a run with a longer pause between two readings is marked
 const GAP_LOST_S: f64 = 1.5; // with a longer one it is dropped
@@ -176,39 +173,66 @@ pub struct Perf {
     peak_accel: f64,
     peak_brake: f64,
     peak_lat: f64,
+    session: Option<u32>,
+    local_peaks_only: bool,
+    airflow: power::Airflow,
+    current_hp: Option<f64>,
     peak_hp: f64,
     peak_torque: f64,
-}
-
-/// Crank power from airflow, but only for a moving car breathing more than idle/overrun air. Idle airflow (~4 g/s) is
-/// not a 5 hp reading, and a closed throttle at speed is engine braking, not power.
-fn power_hp(kmh: Option<f64>, air_gs: Option<f64>) -> Option<f64> {
-    match (kmh, air_gs) {
-        (Some(kmh), Some(air)) if kmh > 0.0 && air > MIN_POWER_GS => Some(air * HP_PER_GS),
-        _ => None,
-    }
 }
 
 impl Perf {
     /// Forget the times and peaks; the polls go on.
     pub fn reset(&mut self) {
         let polls = std::mem::take(&mut self.polls);
-        *self = Perf { polls, ..Perf::default() };
+        *self = Perf { polls, session: self.session, airflow: self.airflow, local_peaks_only: true, ..Perf::default() };
+    }
+
+    /// Include readings taken while this page was closed. Reset only clears the display,
+    /// so subsequent status replies must not reintroduce the pre-reset drive peak.
+    pub fn recorded(&mut self, status: &crate::api::Status) {
+        let Some(id) = status.session else { return };
+        if self.session.is_some_and(|prev| prev != id) {
+            self.reset();
+            self.airflow = Default::default();
+            self.local_peaks_only = false;
+        }
+        self.session = Some(id);
+        if let Some(p) = status.trip.as_ref().and_then(|t| t.power_estimate.as_ref()) {
+            self.airflow.injector_seen |= p.injector_seen;
+            if self.local_peaks_only { return; }
+            self.peak_hp = self.peak_hp.max(p.peak_hp);
+            self.peak_torque = self.peak_torque.max(p.peak_torque_lbft.unwrap_or_default());
+        }
     }
 
     pub fn poll(&mut self, role: Role) -> Option<&mut Poll> { self.polls.iter_mut().find(|p| p.role == role) }
 
     /// The backend's reply to one poll's `live` request.
     pub fn answered(&mut self, role: Role, r: Result<Value, String>) {
-        let t = r.as_ref().ok().and_then(|v| crate::api::parse::<LivePacket>(v.clone()).ok()).map(|p| p.t);
+        let packet = r.as_ref().ok().and_then(|v| crate::api::parse::<LivePacket>(v.clone()).ok());
+        if role == Role::Engine { self.current_hp = None; }
         let Some(p) = self.poll(role) else { return };
         p.live.answered(r, role.every());
-        let Some(t) = t else { return };
+        let Some(packet) = packet else { return };
+        let t = packet.t;
         match role {
             Role::Engine => {
-                let (speed, rpm, air) = (p.number("VSP"), p.number("NE"), p.number("GAIR"));
-                if let Some(kmh) = speed { self.speed(t, kmh * MI); }
-                if let Some(hp) = power_hp(speed, air) { self.power(hp, rpm); }
+                // Live retains earlier values for other groups. A peak requires one fresh packet.
+                let Some((did, idx, _)) = p.cat.find("VSP") else { return };
+                let Some(values) = packet.dids.iter().find(|d| d.did == did && d.error.is_none()).and_then(|d| d.values.as_ref()) else { return };
+                let Some(kmh) = values.get(idx).and_then(Value::as_f64) else { return };
+                let number = |symbol| {
+                    let (group, i, _) = p.cat.find(symbol)?;
+                    if group != did { return None; }
+                    values.get(i)?.as_f64()
+                };
+                let (rpm, air, pulse) = (number("NE"), number("GAIR"), number("TOUT"));
+                self.speed(t, kmh * MI);
+                if let (Some(rpm), Some(air)) = (rpm, air) {
+                    self.current_hp = self.airflow.hp(kmh, rpm, air, pulse);
+                    if let Some(hp) = self.current_hp { self.power(hp, Some(rpm)); }
+                }
             }
             Role::Gsensor => {
                 let (lat, lon) = (p.number("CGLAT"), p.number("CGLON"));
@@ -250,7 +274,7 @@ impl Perf {
 
     fn power(&mut self, hp: f64, rpm: Option<f64>) {
         self.peak_hp = self.peak_hp.max(hp);
-        if let Some(rpm) = rpm.filter(|r| *r >= 1000.0) { self.peak_torque = self.peak_torque.max(hp * 5252.0 / rpm); }
+        if let Some(torque) = rpm.and_then(|r| power::torque_lbft(hp, r)) { self.peak_torque = self.peak_torque.max(torque); }
     }
 
     /// Reads of the speed per second over the last two seconds.
@@ -274,8 +298,6 @@ impl Perf {
             if let Some(v) = f["v"].as_f64() { f["text"] = json!(format!("{v:.0}")); }
             f
         };
-        let speed = engine.number("VSP");
-        let air = engine.number("GAIR");
         let stat = |label: &str, text: String, unit: &str, hint: &str, tone: &Value| json!({ "label": label, "text": text, "unit": unit, "hint": hint, "tone": tone });
         let whole = |v: Option<f64>| v.map_or_else(dash, |v| format!("{v:.0}"));
         let heat = |label: &str, f: Option<Value>, hint: &str| {
@@ -285,7 +307,7 @@ impl Perf {
         let peak = |v: f64| (v > 0.0).then_some(v);
         let by_air = "while moving under load, estimated from the engine's airflow";
         let mut stats = vec![
-            stat("Power now", whole(power_hp(speed, air)), "hp", by_air, &json!(0)),
+            stat("Power now", whole(self.current_hp.filter(|_| live)), "hp", by_air, &json!(0)),
             stat("Peak power", whole(peak(self.peak_hp)), "hp", by_air, &json!(0)),
             stat("Peak torque", whole(peak(self.peak_torque)), "lb·ft", "from the power estimate and engine speed", &json!(0)),
             heat("Coolant", engine.figure("ECT"), "engine coolant temperature"),
@@ -446,6 +468,47 @@ mod tests {
     }
 
     #[test]
+    fn opening_late_includes_recorded_peaks_and_reset_sticks_until_next_session() {
+        let status = |id, hp| serde_json::from_value(json!({"session":id, "trip":{"power_estimate":{
+            "peak_hp":hp, "peak_torque_lbft":181.21, "injector_seen":true}}})).unwrap();
+        let mut p = Perf::default();
+        p.recorded(&status(1, 174.29));
+        assert!(p.airflow.injector_seen);
+        let (ecu, cat) = engine();
+        p.polls.push(Poll::new(Role::Engine, ecu, cat));
+        assert_eq!(p.view()["stats"][1]["text"], "174");
+        assert_eq!(p.view()["stats"][2]["text"], "181");
+        p.reset();
+        p.recorded(&status(1, 174.29));
+        assert_eq!(p.view()["stats"][1]["text"], "—");
+        p.power(20.0, Some(2000.0));
+        p.recorded(&status(1, 174.29));
+        assert_eq!(p.view()["stats"][1]["text"], "20");
+        p.recorded(&status(2, 15.0));
+        assert_eq!(p.view()["stats"][1]["text"], "15");
+    }
+
+    #[test]
+    fn overrun_and_truncated_packets_cannot_reuse_old_power() {
+        let (ecu, mut cat) = engine();
+        Arc::make_mut(&mut cat).dids[0].signals.push(SignalDef { symbol: "TOUT".into(), ..Default::default() });
+        let mut p = Perf::default();
+        p.polls.push(Poll::new(Role::Engine, ecu, cat));
+        for (t, values, now) in [
+            (0, json!([800,0,4.14,90,25,1]), "—"),
+            (1, json!([3674,116,11.27,90,25,0]), "—"),
+            (2, json!([6127,76,139.43,90,25,4]), "174"),
+            (3, json!([1100,72]), "—"),
+        ] {
+            p.answered(Role::Engine, Ok(json!({"t":t,"dids":[{"did":0x2610,"values":values}]})));
+            assert_eq!(p.view()["stats"][0]["text"], now);
+            if t == 1 { assert_eq!(p.peak_hp, 0.0); }
+        }
+        assert_eq!(p.view()["stats"][1]["text"], "174");
+        assert_eq!(p.view()["stats"][2]["text"], "149");
+    }
+
+    #[test]
     fn idle_and_overrun_airflow_do_not_show_or_latch_power() {
         let (ecu, cat) = engine();
         let mut p = Perf::default();
@@ -471,6 +534,6 @@ mod tests {
         feed(&mut p, 0.4, 2500.0, 60.0, 2.5);
         let v = p.view();
         assert_eq!((v["stats"][0]["text"].as_str(), v["stats"][1]["text"].as_str(), v["stats"][2]["text"].as_str()), (Some("—"), Some("19"), Some("39")));
-        assert_eq!((p.peak_hp, p.peak_torque), (15.0 * HP_PER_GS, 15.0 * HP_PER_GS * 5252.0 / 2500.0));
+        assert_eq!((p.peak_hp, p.peak_torque), (15.0 * 1.25, 15.0 * 1.25 * 5252.0 / 2500.0));
     }
 }

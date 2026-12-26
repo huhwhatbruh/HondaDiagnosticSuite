@@ -16,7 +16,6 @@ use crate::signalhelp::SignalHelp;
 use crate::store::Store;
 use crate::transport::can::{now, CaptureLog};
 use crate::transport::{open_adapter, Adapter};
-use crate::trip::fuel_flow_lph;
 use crate::uds::{UdsError, READ_DID};
 use crate::value::{round_to, Val};
 use serde_json::{json, Value};
@@ -344,20 +343,27 @@ impl Service {
         // Build the recorder first: it re-attaches the capture file (recorder.rs), and if it fails no state that a
         // write reads may have moved -- self.ecus must not point at a scan whose frames are not being recorded.
         let mut rec = Recorder::with_map_limits(store, self.capture.clone(), &vin, &self.spec, ecus.clone(), seconds, self.map_limits)?;
-        rec.wakeup = self.hc.as_ref().and_then(|h| h.last_wakeup.clone());
+        if let Some(hc) = &self.hc {
+            rec.wakeup = hc.last_wakeup.clone();
+            rec.chassis_checks.clone_from(&hc.last_chassis_checks);
+        }
+        rec.scan_addresses = addresses;
         rec.chassis = chassis;
         self.ecus = ecus.clone();
         self.scan_generation += 1;
         if let Some(hc) = self.hc.as_mut() {
             hc.capture = self.capture.clone();
         }
-        let (sid, folder) = (rec.sid, rec.journal.folder.to_string_lossy().into_owned());
+        let mut reply = json!({"ecus": ecus.iter().map(EcuInfo::to_json).collect::<Vec<_>>(), "seconds": seconds, "vin": vin,
+            "session": rec.sid, "folder": rec.journal.folder.to_string_lossy(), "simulated": crate::preflight::simulated(&self.spec),
+            "missing": crate::preflight::missing_json(&rec.missing_core())});
+        if !rec.chassis_checks.is_empty() {
+            reply["chassis_checks"] = json!(rec.chassis_checks);
+        }
         self.rec = Some(rec);
         self.monitor.reset(&ecus, self.sched_now());
         self.ident_queue = ecus.iter().map(|e| e.address).collect::<BTreeSet<_>>().into_iter().collect();
-        let missing = self.rec.as_ref().map(Recorder::missing_core).unwrap_or_default();
-        Ok(json!({"ecus": ecus.iter().map(EcuInfo::to_json).collect::<Vec<_>>(), "seconds": seconds, "vin": vin, "session": sid, "folder": folder,
-                  "simulated": crate::preflight::simulated(&self.spec), "missing": crate::preflight::missing_json(&missing)}))
+        Ok(reply)
     }
 
     /// The scan's entry for this address (and system), or a made-up one for an address that was not found.
@@ -408,10 +414,10 @@ impl Service {
         let mut out = vec![];
         let mut answered: Vec<i64> = vec![];
         for did in list {
-            if self.monitor.unsupported.contains(&(ecu.address, did)) {
-                // refused with NRC 0x31 earlier this session: the car's answer is known, so no request goes out
-                let refused = UdsError::Negative { sid: READ_DID, nrc: 0x31 };
-                out.push(json!({"did": did, "error": refused.to_string(), "nrc": 0x31}));
+            if let Some(nrc) = self.monitor.refusal_nrc(ecu.address, did) {
+                // refused with NRC 0x31/0x33 earlier this session: the car's answer is known, so no request goes out
+                let refused = UdsError::Negative { sid: READ_DID, nrc };
+                out.push(json!({"did": did, "error": refused.to_string(), "nrc": nrc}));
                 continue;
             }
             let sigs = self.live.signals(&system, did);
@@ -426,9 +432,16 @@ impl Service {
                     if !gone {
                         answered.push(did);
                     }
-                    if matches!(e, UdsError::Negative { nrc: 0x31, .. }) {
-                        // requestOutOfRange: this car has no such group
-                        self.monitor.unsupported.insert((ecu.address, did));
+                    match e {
+                        UdsError::Negative { nrc: 0x31, .. } => {
+                            // requestOutOfRange: this car has no such group
+                            self.monitor.unsupported.insert((ecu.address, did));
+                        }
+                        UdsError::Negative { nrc: 0x33, .. } => {
+                            // securityAccessDenied: read-only monitoring never unlocks it; skip for this session
+                            self.monitor.denied.insert((ecu.address, did));
+                        }
+                        _ => {}
                     }
                     let refused = matches!(e, UdsError::Negative { .. });
                     if let Some(r) = self.rec.as_mut() {
@@ -500,7 +513,7 @@ impl Service {
                     .into_iter()
                     .filter(|d| {
                         !self.live.signals(&ecu.system, *d).is_empty()
-                            && !self.monitor.unsupported.contains(&(ecu.address, *d))
+                            && !self.monitor.is_skipped(ecu.address, *d)
                             && !self.monitor.snap_queue.iter().any(|(e, qd)| e.address == ecu.address && *qd == *d)
                     })
                     .map(|d| (ecu.clone(), d))
@@ -742,14 +755,12 @@ impl Service {
             crate::actservice::add_status(self, &mut out);
             return out;
         };
-        let g = r.last_value("GAIR");
-        let fc = r.last_value("FC") == Val::Text("ON".into());
-        let flow = g.num().map(|g| round_to(fuel_flow_lph(g, fc), 2));
+        let flow = r.trip.flow_lph.map(|lph| round_to(lph, 2));
         let alerts: Vec<Value> = r.alerts.active(now()).into_iter().map(|a| json!({"id": a.id, "level": a.level, "title": a.title, "text": a.text})).collect();
         let o = out.as_object_mut().unwrap();
         for (k, v) in [
             ("session", json!(r.sid)), ("folder", json!(r.journal.folder.to_string_lossy())), ("started", json!(r.t0)),
-            ("reads", json!({"ok": r.reads_ok, "failed": r.reads_failed})), ("signals_seen", json!(r.signals_seen())), ("trip", r.trip.summary()),
+            ("reads", json!({"ok": r.reads_ok, "failed": r.reads_failed, "refused": r.reads_refused, "car_off": r.car_off_timeouts})), ("signals_seen", json!(r.signals_seen())), ("trip", r.trip.summary()),
             ("maps", r.maps.out()), ("alerts", json!(alerts)), ("fuel_flow_lph", json!(flow)), ("self_tests", r.selftests.summary()),
         ] {
             o.insert(k.into(), v);

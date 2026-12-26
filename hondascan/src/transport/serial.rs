@@ -55,31 +55,90 @@ impl SerialPort {
 mod sys {
     use super::*;
 
-    fn baud_const(baud: u32) -> Option<libc::speed_t> {
+    /// OS family for baud planning, passed explicitly so unit tests on one Unix can check every Unix's plan.
+    #[cfg_attr(not(test), allow(dead_code))] // `current()` builds one per target; unit tests build all three
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum BaudOs {
+        Linux,
+        MacOs,
+        OtherUnix,
+    }
+
+    impl BaudOs {
+        fn current() -> BaudOs {
+            #[cfg(target_os = "linux")]
+            {
+                BaudOs::Linux
+            }
+            #[cfg(target_os = "macos")]
+            {
+                BaudOs::MacOs
+            }
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            {
+                BaudOs::OtherUnix
+            }
+        }
+    }
+
+    /// How `open` applies a supported baud rate. `Standard` and `LinuxBother` do their whole setup in one call;
+    /// `MacOsIoctl` applies `fallback` through termios + `tcsetattr` FIRST and only then issues `IOSSIOSPEED` for `baud`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum BaudPlan {
+        Standard(libc::speed_t),
+        LinuxBother(u32),
+        MacOsIoctl { fallback: libc::speed_t, baud: u32 },
+    }
+
+    /// Pure baud plan (no fd touched): `None` means unsupported on that OS and `open` refuses it before opening the port.
+    fn baud_plan(baud: u32, os: BaudOs) -> Option<BaudPlan> {
         Some(match baud {
-            9600 => libc::B9600,
-            38400 => libc::B38400,
-            57600 => libc::B57600,
-            115200 => libc::B115200,
-            230400 => libc::B230400,
+            9600 => BaudPlan::Standard(libc::B9600),
+            38400 => BaudPlan::Standard(libc::B38400),
+            57600 => BaudPlan::Standard(libc::B57600),
+            115200 => BaudPlan::Standard(libc::B115200),
+            230400 => BaudPlan::Standard(libc::B230400),
+            10400 => match os {
+                // Linux termios has no B10400; open() uses termios2 BOTHER for it.
+                BaudOs::Linux => BaudPlan::LinuxBother(10400),
+                // macOS has no B10400 either; IOSSIOSPEED (`_IOW('T', 2, speed_t)`, `<IOKit/serial/ioss.h>`) sets both speeds
+                // to an arbitrary rate after tcsetattr set a standard fallback. Refusing was the old fallback behaviour.
+                BaudOs::MacOs => BaudPlan::MacOsIoctl { fallback: libc::B9600, baud: 10400 },
+                // Other BSDs have no verified non-standard-baud path here: keep refusing 10400 rather than leaving the old speed.
+                BaudOs::OtherUnix => return None,
+            },
             #[cfg(target_os = "linux")]
-            460800 => libc::B460800,
+            460800 => BaudPlan::Standard(libc::B460800),
             #[cfg(target_os = "linux")]
-            500000 => libc::B500000,
+            500000 => BaudPlan::Standard(libc::B500000),
             #[cfg(target_os = "linux")]
-            921600 => libc::B921600,
+            921600 => BaudPlan::Standard(libc::B921600),
             #[cfg(target_os = "linux")]
-            1000000 => libc::B1000000,
+            1000000 => BaudPlan::Standard(libc::B1000000),
             #[cfg(target_os = "linux")]
-            2000000 => libc::B2000000,
-            // Linux termios has no B10400; open() uses termios2 BOTHER for it. The BSDs and macOS have no B constants
-            // above 230400: there speed_t is the baud rate itself. On Unix 10400 is Linux-only here (macOS needs IOSSIOSPEED,
-            // which this code does not use, so refusing is better than silently leaving the port at its old speed).
+            2000000 => BaudPlan::Standard(libc::B2000000),
+            // The BSDs and macOS have no B constants above 230400: there speed_t is the baud rate itself.
             #[cfg(not(target_os = "linux"))]
-            460800 | 500000 | 921600 | 1000000 | 2000000 => baud as libc::speed_t,
+            460800 | 500000 | 921600 | 1000000 | 2000000 => BaudPlan::Standard(baud.into()),
             _ => return None,
         })
     }
+
+    /// Darwin `_IOW('T', 2, speed_t)` from `<sys/ttycom.h>` via `<sys/ioccom.h>` (`IOSerialFamily` `ioss.h`):
+    /// `_IOC(IOC_IN, 'T', 2, sizeof(speed_t))` with `IOC_IN = 0x8000_0000`, `IOCPARM_MASK = 0x1fff`, group in bits 8..15,
+    /// number in bits 0..7 and length in bits 16..28. For `speed_t` of 8 bytes (LP64 macOS, `libc::speed_t = c_ulong`) this is
+    /// `0x8008_5402` (`IOSSIOSPEED_64`); for 4 bytes it is `0x8004_5402` (`IOSSIOSPEED_32`). Both are accepted by
+    /// `IOSerialBSDClient::iossioctl` (`IOSSIOSPEED_32` / `IOSSIOSPEED_64` cases); we pass a native `speed_t` with the matching
+    /// native length in the command, as Apple's own `IOSerialTestLib.c` `_testIOSSIOSPEEDIoctl` does (`ioctl(fd, IOSSIOSPEED, &speed)`).
+    #[cfg(any(target_os = "macos", test))]
+    const fn iossiospeed_for(speed_size: usize) -> libc::c_ulong {
+        const IOC_IN: libc::c_ulong = 0x8000_0000;
+        const IOCPARM_MASK: usize = 0x1fff;
+        IOC_IN | (((speed_size & IOCPARM_MASK) as libc::c_ulong) << 16) | ((b'T' as libc::c_ulong) << 8) | 2
+    }
+
+    #[cfg(target_os = "macos")]
+    const IOSSIOSPEED: libc::c_ulong = iossiospeed_for(std::mem::size_of::<libc::speed_t>());
 
     /// Linux `struct termios2` (asm-generic): the kernel's custom-baud interface (same ioctls as `probes/gd101_hello.rs`).
     #[cfg(target_os = "linux")]
@@ -116,16 +175,45 @@ mod sys {
         Ok(())
     }
 
+    /// 8N1 raw (no parity, one stop bit, no flow control: `CS8 | CREAD | CLOCAL`, raw input/output/local flags) at a standard speed.
+    fn set_termios_speed(fd: libc::c_int, speed: libc::speed_t) -> io::Result<()> {
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(fd, &mut t) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            t.c_iflag = 0;
+            t.c_oflag = 0;
+            t.c_cflag = libc::CS8 | libc::CREAD | libc::CLOCAL;
+            t.c_lflag = 0; // raw
+            if libc::cfsetspeed(&mut t, speed) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            t.c_cc[libc::VMIN] = 0;
+            t.c_cc[libc::VTIME] = 0;
+            if libc::tcsetattr(fd, libc::TCSANOW, &t) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        }
+    }
+
+    /// macOS `IOSSIOSPEED` ioctl with a native `speed_t`: sets BOTH input and output speed (`IOSerialBSDClient.cpp` sets
+    /// `tp->t_ispeed = tp->t_ospeed = speed` and emits `PD_E_DATA_RATE`). Must run AFTER `tcsetattr` succeeded: a later
+    /// `tcsetattr` with the termios speed would overwrite the custom rate (also why `serialport` runs it after `tcsetattr`).
+    #[cfg(target_os = "macos")]
+    fn set_iossiospeed(fd: libc::c_int, baud: u32) -> io::Result<()> {
+        let speed: libc::speed_t = baud.into();
+        if unsafe { libc::ioctl(fd, IOSSIOSPEED, &speed as *const libc::speed_t) } < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
+
     impl SerialPort {
         pub fn open(path: &str, baud: u32) -> io::Result<SerialPort> {
-            let speed = baud_const(baud);
-            #[cfg(target_os = "linux")]
-            let custom = baud == 10400;
-            #[cfg(not(target_os = "linux"))]
-            let custom = false;
-            if speed.is_none() && !custom {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")));
-            }
+            let plan = baud_plan(baud, BaudOs::current()).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")))?;
             let c = std::ffi::CString::new(path).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
             unsafe {
                 // one reader only: a second one (another hondascan, ModemManager probing with AT commands) takes replies
@@ -139,30 +227,29 @@ mod sys {
                     libc::close(fd);
                     return Err(busy());
                 }
-                let configured = if let Some(speed) = speed {
-                    let mut t: libc::termios = std::mem::zeroed();
-                    libc::tcgetattr(fd, &mut t);
-                    t.c_iflag = 0;
-                    t.c_oflag = 0;
-                    t.c_cflag = libc::CS8 | libc::CREAD | libc::CLOCAL;
-                    t.c_lflag = 0; // raw
-                    libc::cfsetispeed(&mut t, speed);
-                    libc::cfsetospeed(&mut t, speed);
-                    t.c_cc[libc::VMIN] = 0;
-                    t.c_cc[libc::VTIME] = 0;
-                    if libc::tcsetattr(fd, libc::TCSANOW, &t) != 0 {
-                        Err(io::Error::last_os_error())
-                    } else {
-                        Ok(())
+                let configured = match plan {
+                    BaudPlan::Standard(speed) => set_termios_speed(fd, speed),
+                    BaudPlan::LinuxBother(baud) => {
+                        #[cfg(target_os = "linux")]
+                        {
+                            set_custom_baud(fd, baud)
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")))
+                        }
                     }
-                } else {
-                    #[cfg(target_os = "linux")]
-                    {
-                        set_custom_baud(fd, baud)
-                    }
-                    #[cfg(not(target_os = "linux"))]
-                    {
-                        Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")))
+                    BaudPlan::MacOsIoctl { fallback, baud } => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            // Documented Apple order: fallback termios + tcsetattr first, then IOSSIOSPEED. 8N1 c_cflag is set above.
+                            set_termios_speed(fd, fallback).and_then(|()| set_iossiospeed(fd, baud))
+                        }
+                        #[cfg(not(target_os = "macos"))]
+                        {
+                            let _ = (fallback, baud);
+                            Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported baud {baud}")))
+                        }
                     }
                 };
                 if let Err(e) = configured {
@@ -260,6 +347,75 @@ mod sys {
                 libc::ioctl(self.fd, libc::TIOCNXCL as _); // the flag outlives us while another fd is open (a pty)
                 libc::close(self.fd);
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn baud_plans_match_each_unixs_10400_mechanism() {
+            assert_eq!(baud_plan(10400, BaudOs::Linux), Some(BaudPlan::LinuxBother(10400)));
+            assert_eq!(baud_plan(10400, BaudOs::MacOs), Some(BaudPlan::MacOsIoctl { fallback: libc::B9600, baud: 10400 }));
+            // Unverified on the other BSDs: keep the previous refusal instead of guessing an ioctl.
+            assert_eq!(baud_plan(10400, BaudOs::OtherUnix), None);
+            #[cfg(target_os = "macos")]
+            assert_eq!(libc::B9600, 9600); // Darwin termios.h: B constants equal the numeric baud rate
+        }
+
+        #[test]
+        fn iossiospeed_matches_the_darwin_ioccom_encoding() {
+            // XNU bsd/sys/ioccom.h: _IOW('T', 2, speed_t) = IOC_IN(0x8000_0000) | (sizeof(speed_t) << 16) | ('T' << 8) | 2.
+            // IOSerialFamily ioss.h also names these explicitly as IOSSIOSPEED_64 and IOSSIOSPEED_32; iossioctl handles both.
+            assert_eq!(iossiospeed_for(8), 0x8008_5402);
+            assert_eq!(iossiospeed_for(4), 0x8004_5402);
+            #[cfg(target_os = "macos")]
+            {
+                // libc crate on Apple: `pub type speed_t = c_ulong` (src/unix/bsd/apple/mod.rs) -> 8 bytes on LP64 macOS.
+                assert_eq!(std::mem::size_of::<libc::speed_t>(), 8);
+                assert_eq!(IOSSIOSPEED, 0x8008_5402);
+            }
+        }
+
+        #[test]
+        fn standard_bauds_keep_their_b_constants() {
+            for (b, c) in [
+                (9600u32, libc::B9600),
+                (38400, libc::B38400),
+                (57600, libc::B57600),
+                (115200, libc::B115200),
+                (230400, libc::B230400),
+            ] {
+                for os in [BaudOs::Linux, BaudOs::MacOs, BaudOs::OtherUnix] {
+                    assert_eq!(baud_plan(b, os), Some(BaudPlan::Standard(c)));
+                }
+            }
+        }
+
+        #[test]
+        fn unsupported_bauds_are_none_on_every_plan_target() {
+            for os in [BaudOs::Linux, BaudOs::MacOs, BaudOs::OtherUnix] {
+                for b in [0u32, 1, 9601, 19200, 10401, 12345, 50_000_000, u32::MAX] {
+                    assert_eq!(baud_plan(b, os), None, "baud {b} on {os:?} should be None");
+                }
+            }
+            // 19200 is not in BAUDS either: the public list and plan agree.
+            for b in 0u32..=20_000u32 {
+                assert_eq!(baud_plan(b, BaudOs::Linux).is_some(), SerialPort::supported_baud(b), "mismatch at {b}");
+            }
+        }
+
+        #[test]
+        fn open_refuses_unsupported_baud_before_touching_the_device_path() {
+            for b in [0u32, 19200, 12345] {
+                let e = SerialPort::open("/nonexistent/hondascan-serial-test-port", b).err().expect("unsupported baud must fail");
+                assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+                assert_eq!(e.to_string(), format!("unsupported baud {b}"));
+            }
+            // 10400 passes the Linux baud gate (so a missing device fails with NotFound, not InvalidInput).
+            let e = SerialPort::open("/nonexistent/hondascan-serial-test-port", 10400).err().expect("missing path must fail");
+            assert_eq!(e.kind(), io::ErrorKind::NotFound);
         }
     }
 }

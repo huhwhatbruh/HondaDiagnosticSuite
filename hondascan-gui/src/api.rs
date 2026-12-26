@@ -81,7 +81,11 @@ pub struct Times { pub engine: f64, pub idle: f64 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
-pub struct Trip { pub duration_s: f64, pub distance_km: f64, pub times_s: Times, pub engine_run_s: Option<f64>, pub fuel: Fuel,
+pub struct PowerEstimate { pub injector_seen: bool, pub peak_hp: f64, pub peak_torque_lbft: Option<f64> }
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(default)]
+pub struct Trip { pub power_estimate: Option<PowerEstimate>, pub duration_s: f64, pub distance_km: f64, pub times_s: Times, pub engine_run_s: Option<f64>, pub fuel: Fuel,
     pub lateral_g: Option<MinMax>, pub brake_pressure_bar: Option<MinMax> }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -104,7 +108,7 @@ pub struct CylBase { pub signal: String, pub cylinder: u32, pub now: f64, pub se
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
-pub struct Reads { pub ok: u32, pub failed: u32 }
+pub struct Reads { pub ok: u32, pub failed: u32, pub refused: u32, pub car_off: u32 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
@@ -163,8 +167,13 @@ pub struct WriteResult { pub write: String, pub name: String, pub ok: bool, pub 
 pub struct ScanResult { pub ecus: Vec<Ecu>, pub seconds: f64, pub vin: String, pub session: u32, pub folder: String,
     /// The adapter is a simulated car (`sim`, `sim:...`).
     pub simulated: bool,
-    /// Systems every CAN Honda has that did not answer (preflight.rs `CORE`).
-    pub missing: Vec<MissingSystem> }
+    /// Requested core systems unavailable to the scan.
+    pub missing: Vec<MissingSystem>,
+    pub chassis_checks: Vec<ChassisCheck> }
+
+#[derive(Serialize, Deserialize, Default, Debug)]
+#[serde(default)]
+pub struct ChassisCheck { pub address: u32, pub status: String, pub nrc: Option<u8>, pub ping_reply: bool }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
 #[serde(default)]

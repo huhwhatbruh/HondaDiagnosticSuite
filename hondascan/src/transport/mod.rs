@@ -22,6 +22,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
+// TesterPresent can share an RX id with a late data reply. Validate the
+// service, echo and actual message length on both ELM and raw CAN paths.
+fn matches_probe(payload: &[u8], reply: &[u8]) -> bool {
+    payload != [0x3E, 0] || !matches!(crate::uds::answer(reply, payload[0], &payload[1..]), crate::uds::Answer::Other)
+}
+
+fn matches_probe_frame(payload: &[u8], frame: &[u8]) -> bool {
+    let Some((&n, data)) = frame.split_first() else { return false };
+    (1..=7).contains(&n) && frame.len() <= 8 && data.get(..usize::from(n)).is_some_and(|reply| matches_probe(payload, reply))
+}
+
 pub trait Adapter: Send + Sync {
     fn link(&self, tx_id: u32, rx_id: u32) -> Box<dyn DiagLink>;
     fn describe(&self) -> String;
@@ -35,6 +46,11 @@ pub trait Adapter: Send + Sync {
     /// The raw CAN bus behind this adapter, if it is one (the probes listen on it directly).
     fn bus(&self) -> Option<Arc<dyn CanBus>> {
         None
+    }
+
+    /// A physical CAN link supporting single-target diagnostic reads.
+    fn supports_chassis_reads(&self) -> bool {
+        self.bus().is_some()
     }
 
     /// The K-line adapter behind this one, if it is one (the `kwp` commands need it).
@@ -109,7 +125,7 @@ impl RawCanAdapter {
         let end = Instant::now() + secs(timeout);
         loop {
             let Some(f) = self.bus.recv(end.saturating_duration_since(Instant::now()).as_secs_f64()) else { return Ok(found) };
-            if want.contains(&f.can_id) && !f.data.is_empty() && f.data[0] >> 4 == 0 && (1..f.data.len() as u8).contains(&(f.data[0] & 0xF)) {
+            if want.contains(&f.can_id) && matches_probe_frame(payload, &f.data) {
                 found.entry(f.can_id).or_insert_with(|| t0.elapsed().as_secs_f64());
             }
         }

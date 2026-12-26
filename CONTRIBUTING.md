@@ -36,11 +36,12 @@ cargo clippy --all-targets -- -D warnings
 
 For the desktop app you also need **Qt 6.6 or newer** with its QML modules, and `qmake6` on `PATH` (the release is built
 with Qt 6.8.3; on Debian/Ubuntu the distribution's Qt 6 packages or the official Qt installer both work, set `QMAKE` if your
-qmake is somewhere else). Then:
+qmake is somewhere else). From the repository root, build the RPC backend beside the desktop executable.
 
 ```
+cargo build --manifest-path hondascan/Cargo.toml --release --target-dir target --bin hondascan-rpc
+cargo run --manifest-path hondascan-gui/Cargo.toml --release --target-dir target
 cd hondascan-gui
-cargo run --release
 cargo test
 cargo clippy --all-targets -- -D warnings
 ```

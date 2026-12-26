@@ -23,11 +23,13 @@ Rectangle {
     readonly property int confirmed: codes.filter(c => c.kind === "confirmed").length
     readonly property bool readingCodes: ecus.some(e => (codeState[e.key] || {}).loading === true)
     readonly property bool reading: AppModel.scanning || readingCodes
-    readonly property int unread: { const h = JSON.parse(AppModel.health); return h.unread ? h.unread.length : 0 }
+    readonly property var health: JSON.parse(AppModel.health)
+    readonly property int unread: (health.unread || []).length
+    readonly property var unavailable: health.unavailable || []
     readonly property bool running: !!engine.NE && engine.NE.v != null && engine.NE.v > 400
 
     readonly property string mark: alerts.length > 0 ? (alerts[0].level === "fault" ? "fault" : "warn")
-        : reading ? "link" : confirmed > 0 ? "fault" : (codes.length > 0 || unread > 0) ? "warn" : "ok"
+        : reading ? "link" : confirmed > 0 ? "fault" : (codes.length > 0 || unread > 0 || unavailable.length > 0 || ecus.length === 0) ? "warn" : "ok"
     readonly property var words: {
         if (alerts.length > 0) {
             const more = alerts.length > 1 ? " (" + (alerts.length - 1) + " more warning" + (alerts.length > 2 ? "s" : "") + " in the bar above.)" : ""
@@ -36,6 +38,8 @@ Rectangle {
         if (AppModel.scanning) return ["Scanning your car…", "Looking for control units."]
         if (readingCodes) return ["Reading trouble codes…", "Reading codes from the selected systems."]
         if (codes.length > 0) return [codes.length + " trouble code" + (codes.length > 1 ? "s" : "") + " to look at.", "Open one below for what Honda says can cause it."]
+        if (unavailable.length > 0) return ["Partial scan", "Fault status unavailable for " + unavailable.join(", ") + "."]
+        if (ecus.length === 0) return ["No systems found", "Check the connection and try scanning again."]
         if (unread > 0) return ["Codes not read yet in " + unread + " system" + (unread > 1 ? "s" : "") + ".",
                                 "Choose systems under Read codes below, or open a system to read its codes."]
         if (running) return ["Nothing flagged right now.", "No active warnings or trouble codes — the bar above stays empty while all is well."]

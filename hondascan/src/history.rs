@@ -8,6 +8,20 @@ pub const TRENDS: [(&str, &str); 8] = [
     ("CAN_TPMS", "FLAIR"), ("CAN_TPMS", "FRAIR"), ("CAN_TPMS", "RLAIR"), ("CAN_TPMS", "RRAIR"),
 ];
 
+/// Tiny optional review index. Invalidated by changes to the source recording.
+fn reviewed(folder: &std::path::Path) -> Option<Value> {
+    let file = folder.join("drive-review.json");
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > 16 * 1024 { return None; }
+    let review: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    let raw = folder.join("frames.log").metadata().ok()?;
+    (review["version"] == 1 && review["bytes"] == raw.len()
+        && review["modified"] == json!(raw.modified().ok()?) && review["samples"].as_u64()? > 1
+        && review["trip"]["gaps"] == 0 && review["trip"]["distance_km"].as_f64()? > 0.0
+        && review["markdown"].as_str()?.starts_with("## Drive review from the original frames\n"))
+        .then_some(review)
+}
+
 pub fn vehicle(store: &Store, vin: &str) -> Value {
     let mut sessions = store.sessions(vin, 200);
     for s in sessions.iter_mut() {
@@ -16,6 +30,23 @@ pub fn vehicle(store: &Store, vin: &str) -> Value {
         let mut slim = Map::new();
         for k in ["duration_s", "trip", "codes", "notes", "reads"] {
             slim.insert(k.into(), sm.get(k).cloned().unwrap_or(Value::Null));
+        }
+        // Overlay only verified drive metrics. Other trip data stays as originally recorded.
+        if let Some(review) = s["dir"].as_str().and_then(|d| reviewed(std::path::Path::new(d))) {
+            let corrected = &review["trip"];
+            if let Some(trip) = slim.get_mut("trip").filter(|v| v.is_object()) {
+                if corrected["speed_integral_km"].is_number() {
+                    trip["distance_km"] = corrected["distance_km"].clone();
+                    trip["speed_integral_km"] = corrected["speed_integral_km"].clone();
+                }
+                if review["injector_seen"] == true && trip["fuel"]["engine_counter_l"].is_null()
+                    && trip["distance_km"] == corrected["distance_km"] && corrected["fuel"]["economy"]["mpg_us"].is_number() {
+                    trip["fuel"] = corrected["fuel"].clone();
+                }
+                if corrected["power_estimate"].is_object() {
+                    trip["power_estimate"] = corrected["power_estimate"].clone();
+                }
+            }
         }
         s["summary"] = Value::Object(slim);
     }
@@ -55,8 +86,26 @@ pub fn trends(store: &Store, vin: &str) -> Map<String, Value> {
 
 pub fn session_detail(store: &Store, sid: i64) -> Result<Value, String> {
     let dir = store.session_dir(sid).ok_or_else(|| format!("no session {sid}"))?;
-    let md = std::fs::read_to_string(std::path::Path::new(&dir).join("summary.md")).unwrap_or_default();
-    Ok(json!({"id": sid, "folder": dir, "summary_md": md}))
+    let folder = std::path::Path::new(&dir);
+    let mut md = std::fs::read_to_string(folder.join("summary.md")).unwrap_or_default();
+    // An optional, offline drive-series review. Never parse a large capture on the live RPC thread.
+    let review = folder.join("drive-review.md");
+    if review.metadata().is_ok_and(|m| m.is_file() && m.len() <= 16 * 1024) {
+        if let Ok(text) = std::fs::read_to_string(review) {
+            if text.starts_with("## Drive review from the original frames\n") {
+                md = format!("{}\n\n{md}", text.trim_end());
+            }
+        }
+    }
+    let can_compare = folder.join("frames.log").metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+        && folder.join("summary.json").is_file();
+    if !md.starts_with("## Drive review from the original frames\n") {
+        if let Some(review) = reviewed(folder) {
+            let text = review["markdown"].as_str().unwrap_or_default().trim_end();
+            md = format!("{text}\n\n## Original session summary\n\n{md}");
+        }
+    }
+    Ok(json!({"id": sid, "folder": dir, "summary_md": md, "can_compare": can_compare}))
 }
 
 /// vehicle.md from every session (no limit), so the totals of older sessions are complete.

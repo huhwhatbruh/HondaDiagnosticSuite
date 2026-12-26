@@ -555,6 +555,10 @@ impl Inner {
 }
 
 impl Adapter for Elm327Wrap {
+    fn supports_chassis_reads(&self) -> bool {
+        true
+    }
+
     fn link(&self, tx_id: u32, rx_id: u32) -> Box<dyn DiagLink> {
         Box::new(Elm327Link::new(self.0.clone(), tx_id, Some(rx_id)))
     }
@@ -595,7 +599,7 @@ impl Adapter for Elm327Wrap {
                     exchange(i, tx, Some(rx), payload, t)
                 });
                 match r {
-                    Ok(v) if !v.is_empty() => {
+                    Ok(v) if v.iter().any(|reply| super::matches_probe(payload, reply)) => {
                         found.insert(rx);
                     }
                     Ok(_) => {}
@@ -642,7 +646,7 @@ impl Adapter for Elm327Wrap {
                         }
                         Err(e) => return Err(e),
                     };
-                    Ok(parsed.into_iter().filter(|(cid, d)| want.contains(cid) && !d.is_empty() && d[0] >> 4 == 0).map(|(cid, _)| (cid, None)).collect())
+                    Ok(parsed.into_iter().filter(|(cid, d)| want.contains(cid) && super::matches_probe_frame(payload, d)).map(|(cid, _)| (cid, None)).collect())
                 });
                 inn.set_timeout((saved * 1000.0) as u32)?;
                 r

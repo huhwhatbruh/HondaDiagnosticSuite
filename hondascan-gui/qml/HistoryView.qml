@@ -8,6 +8,28 @@ Column {
     spacing: 12
 
     readonly property var h: JSON.parse(AppModel.history)
+    signal revealSession(real top)
+    readonly property int selectedId: h.open ? h.open.id : -1
+    property bool summaryShown: false
+    property int requestedSession: -1
+    // Explicit history/ID launch hint, also used for reproducible offscreen checks.
+    onHChanged: {
+        const parts = AppModel.openHint().split("/")
+        if (parts[0] === "history" && parts.length === 2 && requestedSession < 0 && h.sessions
+                && h.sessions.rows.some(r => r.id === Number(parts[1]))) {
+            requestedSession = Number(parts[1])
+            AppModel.historySession(requestedSession)
+        }
+    }
+    onSelectedIdChanged: {
+        if (selectedId < 0) return
+        summaryShown = !h.open.canCompare
+        Qt.callLater(function() {
+            if (root.h.open && root.selectedId === root.requestedSession && root.h.open.canCompare && !root.h.open.comparison)
+                AppModel.compareDrive()
+            root.revealSession(detail.y)
+        })
+    }
     function cells(list) { return list.map(r => r.cells) }
 
     Text {
@@ -58,6 +80,59 @@ Column {
         }
 
         Panel {
+            id: detail
+            visible: !!h.open
+            width: parent.width
+            title: h.open ? h.open.title : ""
+            action: Button {
+                visible: !!(h.open && h.open.folder)
+                text: "Open folder"; onClicked: AppModel.openPath(h.open.folder)
+            }
+            Column {
+                x: Theme.inset; width: parent.width - 2 * Theme.inset; spacing: 12; topPadding: 12; bottomPadding: 12
+                Flow {
+                    width: parent.width; spacing: 8
+                    Button {
+                        visible: !!(h.open && h.open.canCompare && !h.open.comparison)
+                        primary: true
+                        text: h.open && h.open.running ? "Comparing…" : "Compare with simulator"
+                        enabled: !!h.open && !h.open.busy
+                        hint: "Replay this recording through the 2015 Accord 2.4 CVT model"
+                        onClicked: AppModel.compareDrive()
+                    }
+                    Button {
+                        text: root.summaryShown ? "Hide summary" : "Show summary"
+                        onClicked: root.summaryShown = !root.summaryShown
+                    }
+                    Text {
+                        visible: !!(h.open && h.open.comparison)
+                        topPadding: 6; text: h.open && h.open.comparison ? "Recorded vs simulated   ·   " + h.open.comparison.samples + " engine readings" : ""
+                        color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 }
+                    }
+                }
+                Text {
+                    visible: !!(h.open && (h.open.compareError || h.open.running))
+                    width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                    text: h.open ? (h.open.compareError || "Reading the saved drive and running the Accord simulator…") : ""
+                    color: h.open && h.open.compareError ? Theme.warn : Theme.mutedFg
+                    font { family: Theme.sans; pixelSize: Theme.t14 }
+                }
+                Loader {
+                    width: parent.width
+                    active: !!(h.open && h.open.comparison)
+                    visible: active
+                    sourceComponent: Component { DriveComparison { report: root.h.open.comparison } }
+                }
+                Text {
+                    visible: root.summaryShown
+                    width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.MarkdownText
+                    text: h.open && visible ? h.open.summary : ""; color: Theme.foreground
+                    font { family: Theme.sans; pixelSize: Theme.t14 }
+                }
+            }
+        }
+
+        Panel {
             visible: !!h.sessions
             width: parent.width; title: "Sessions"
             Column {
@@ -71,14 +146,7 @@ Column {
                     selected: h.sessions && h.sessions.selected != null ? h.sessions.rows.findIndex(r => r.id === h.sessions.selected) : -1
                     onRowTapped: i => AppModel.historySession(h.sessions.rows[i].id)
                 }
-                Column {
-                    visible: !!h.open
-                    x: Theme.inset; width: parent.width - 2 * Theme.inset; spacing: 4; topPadding: 12; bottomPadding: 12
-                    Row { spacing: 10
-                        Text { text: h.open ? h.open.title : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold } }
-                        Button { visible: !!(h.open && h.open.folder); text: "Open folder"; onClicked: AppModel.openPath(h.open.folder) } }
-                    Text { width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.MarkdownText; text: h.open ? h.open.summary : ""; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
-                }
+
             }
         }
 

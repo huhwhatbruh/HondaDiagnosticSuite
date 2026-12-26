@@ -8,11 +8,13 @@ Panel {
     signal open(string key)
 
     readonly property var s: JSON.parse(AppModel.health)
+    readonly property var unavailable: s.unavailable || []
     readonly property var systems: s.systems ? s.systems : []
     readonly property bool reading: AppModel.scanning || Object.values(JSON.parse(AppModel.dtcs)).some(d => d && d.loading)
 
     title: "Health"
-    note: systems.length === 0 ? "nothing found yet" : (systems.length - (s.unknown || 0)) + " of " + systems.length + " systems read"
+    note: unavailable.length > 0 ? unavailable.join(", ") + " unavailable"
+        : systems.length === 0 ? "nothing found yet" : (systems.length - (s.unknown || 0)) + " of " + systems.length + " systems read"
 
     function plural(n, one, many) { return n + " " + (n === 1 ? one : many) }
     function countsOf(h) {
@@ -29,7 +31,7 @@ Panel {
     readonly property color totalTone: systems.length === 0 ? Theme.warn
         : s.faults > 0 ? Theme.fault
         : reading ? Theme.mutedFg
-        : (s.unknown > 0 || s.pending > 0 || s.stored > 0) ? Theme.warn
+        : (s.unknown > 0 || s.pending > 0 || s.stored > 0 || unavailable.length > 0) ? Theme.warn
         : Theme.ok
     readonly property string totalText: systems.length === 0 ? "No systems found"
         : s.faults > 0 ? plural(s.faults, "confirmed fault", "confirmed faults") + (s.unknown > 0 ? " · " + plural(s.unknown, "system", "systems") + " not read" : "")
@@ -37,6 +39,7 @@ Panel {
         : s.unknown > 0 ? plural(s.unknown, "system", "systems") + " not read"
         : s.pending > 0 ? plural(s.pending, "pending code", "pending codes")
         : s.stored > 0 ? plural(s.stored, "stored code", "stored codes")
+        : unavailable.length > 0 ? "Partial scan"
         : "All clear"
     readonly property string totalBits: {
         const b = []

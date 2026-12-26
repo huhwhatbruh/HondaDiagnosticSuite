@@ -150,6 +150,27 @@ fn backend_binary() -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
+/// Run a single offline comparison outside the live scanner's RPC queue.
+pub fn compare_drive(folder: &str) -> Reply {
+    let mut cmd = Command::new(backend_binary().ok_or("Scanner backend unavailable")?);
+    crate::bundled::restore_for_child(&mut cmd);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let output = cmd.arg("--compare-drive").arg(Path::new(folder).join("frames.log"))
+        .env_remove("HONDASCAN_PHONE").stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().chars().take(240).collect());
+    }
+    let result: Value = serde_json::from_slice(&output.stdout).map_err(|_| "Update the scanner backend to compare drives.")?;
+    if !result["plots"].as_array().is_some_and(|p| !p.is_empty()) {
+        return Err("This session has no paired Accord readings.".into());
+    }
+    Ok(result)
+}
+
 // the stand-in backend is a sh script and the test sets a Unix file mode
 #[cfg(all(test, unix))]
 mod tests {

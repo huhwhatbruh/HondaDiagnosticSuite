@@ -67,6 +67,7 @@ pub struct Monitor {
     last: HashMap<(u32, i64), f64>,           // (address, did) -> time read
     tried: HashSet<(u32, i64)>,               // (address, did) asked at least once since the scan, answered or not
     pub unsupported: HashSet<(u32, i64)>,     // the car answered NRC 0x31 (no such group): not asked again this session
+    pub denied: HashSet<(u32, i64)>,          // the car answered NRC 0x33 (securityAccessDenied): not asked again this session
     addresses: Vec<u32>,
     dtc_due: HashMap<(u32, String), f64>,
     pub snap_queue: Vec<(EcuInfo, i64)>,
@@ -84,7 +85,7 @@ pub struct Monitor {
 impl Monitor {
     pub fn new(live: Arc<LiveData>) -> Monitor {
         let mut m = Monitor {
-            live, ecus: vec![], last: HashMap::new(), tried: HashSet::new(), unsupported: HashSet::new(), addresses: vec![], dtc_due: HashMap::new(),
+            live, ecus: vec![], last: HashMap::new(), tried: HashSet::new(), unsupported: HashSet::new(), denied: HashSet::new(), addresses: vec![], dtc_due: HashMap::new(),
             snap_queue: vec![], snap_due: 0.0, snap_next: 0.0, fails: 0, failed_at: None, asleep: false, wake_due: 0.0, dtc_every: DTC_EVERY, wake_every: WAKE_EVERY,
         };
         m.reset(&[], 0.0);
@@ -96,6 +97,7 @@ impl Monitor {
         self.last.clear();
         self.tried.clear();
         self.unsupported.clear();
+        self.denied.clear();
         let mut a: Vec<u32> = self.ecus.iter().map(|e| e.address).collect();
         a.sort();
         a.dedup();
@@ -108,6 +110,22 @@ impl Monitor {
         self.failed_at = None;
         self.asleep = false;
         self.wake_due = 0.0;
+    }
+
+    /// The session-cached refusal NRC for a DID this car already rejected (`0x31` or `0x33`), if any.
+    pub fn refusal_nrc(&self, address: u32, did: i64) -> Option<u8> {
+        if self.unsupported.contains(&(address, did)) {
+            Some(0x31)
+        } else if self.denied.contains(&(address, did)) {
+            Some(0x33)
+        } else {
+            None
+        }
+    }
+
+    /// True if the car already refused this DID with NRC 0x31 or 0x33 this session.
+    pub fn is_skipped(&self, address: u32, did: i64) -> bool {
+        self.refusal_nrc(address, did).is_some()
     }
 
     /// Every read, by anyone: refreshes the schedule and tracks whether the car still answers.
@@ -155,7 +173,7 @@ impl Monitor {
         for e in &self.ecus {
             let served: HashSet<i64> = self.live.dids(&e.system, "DataList").into_iter().collect();
             for &(did, every) in watch(&e.system_type) {
-                if served.contains(&did) && !self.unsupported.contains(&(e.address, did)) && !self.live.signals(&e.system, did).is_empty() {
+                if served.contains(&did) && !self.is_skipped(e.address, did) && !self.live.signals(&e.system, did).is_empty() {
                     out.push((e.clone(), did, every));
                 }
             }
@@ -196,7 +214,7 @@ impl Monitor {
             for e in &self.ecus {
                 for u in SNAPSHOT_USAGES {
                     for d in self.live.dids(&e.system, u) {
-                        if self.live.signals(&e.system, d).is_empty() || self.unsupported.contains(&(e.address, d)) {
+                        if self.live.signals(&e.system, d).is_empty() || self.is_skipped(e.address, d) {
                             continue;
                         }
                         let k = (e.address, e.system.clone(), d);
@@ -249,5 +267,35 @@ impl Monitor {
         self.asleep = true;
         self.wake_due = now + self.wake_every;
         self.snap_queue = vec![];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nrc_0x33_denied_dids_are_skipped_for_the_session_and_reset_on_scan() {
+        let db = Arc::new(crate::db::Database::open(None).unwrap());
+        let live = Arc::new(LiveData::new(db));
+        let mut m = Monitor::new(live);
+        let ecu = EcuInfo::new(0x0E, "PGM-FI", "CANFI", "PGM-FI", "");
+        m.reset(&[ecu], 0.0);
+        assert_eq!(m.refusal_nrc(0x0E, 0x2682), None);
+        m.denied.insert((0x0E, 0x2682));
+        m.unsupported.insert((0x0E, 0x2614));
+        assert_eq!(m.refusal_nrc(0x0E, 0x2682), Some(0x33));
+        assert_eq!(m.refusal_nrc(0x0E, 0x2614), Some(0x31));
+        assert!(m.is_skipped(0x0E, 0x2682));
+        // Next snapshot queue must omit both 0x2682 (0x33) and 0x2614 (0x31)
+        m.snap_queue.clear();
+        m.snap_due = 0.0;
+        let _ = m.next_task(10.0);
+        assert!(!m.snap_queue.iter().any(|(_, d)| *d == 0x2682), "0x2682 should be skipped after NRC 0x33");
+        assert!(!m.snap_queue.iter().any(|(_, d)| *d == 0x2614), "0x2614 should be skipped after NRC 0x31");
+        // Fresh scan clears session refusal cache
+        m.reset(&[], 20.0);
+        assert_eq!(m.refusal_nrc(0x0E, 0x2682), None);
+        assert_eq!(m.refusal_nrc(0x0E, 0x2614), None);
     }
 }

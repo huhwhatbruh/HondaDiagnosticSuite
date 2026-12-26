@@ -695,13 +695,32 @@ impl SimNode {
     }
 }
 
-fn accord() -> Vec<SimEcu> {
+fn accord(static_idle: bool) -> Vec<SimEcu> {
     let mut pcm = SimEcu::new(0x10, "CANFI", &[(0x2600, &[1]), (0xF190, b"1HGCR2F3XFA000000"), (0xF187, b"37820-5A2-A57"), (0xF18C, b"SIM0000010")], &[[0x04, 0x20, 0x00, 0x2F]]);
     pcm.values = Values::from([
         ((0x2610, 6), 3200u16.to_be_bytes().to_vec()), // NE 800 rpm (0.25 * raw)
         ((0x2610, 11), vec![130]),                    // ECT 90 degC (raw - 40)
         ((0x2610, 18), vec![0]),                      // VSP 0 km/h
     ]);
+    if static_idle {
+        // Warm closed-loop idle for the stationary fault demo. Zero-filled groups would
+        // imply 0 V, -64 degrees of spark and both trims pegged at zero. The driving
+        // cycle and recorded profiles supply their own measurements.
+        pcm.values.extend([
+            ((0x2610, 13), vec![65]),                     // intake 25 degC
+            ((0x2610, 15), vec![30]),                     // manifold 30 kPa
+            ((0x2610, 17), vec![99]),                     // barometric 99 kPa
+            ((0x2610, 21), vec![148]),                    // spark 10 degrees
+            ((0x2610, 22), vec![142]),                    // charging 14.2 V
+            ((0x2610, 24), 298u16.to_be_bytes().to_vec()), // positive idle injector width
+            ((0x2610, 34), 250u16.to_be_bytes().to_vec()), // airflow 2.50 g/s
+            ((0x2610, 48), 2250u16.to_be_bytes().to_vec()), // manifold 225.0 mmHg
+            ((0x2610, 50), 100u16.to_be_bytes().to_vec()), // spark 10 degrees, high resolution
+            ((0x2611, 8), 32787u16.to_be_bytes().to_vec()), // lambda 1.0
+            ((0x2611, 10), vec![128]),                    // short-term trim 1.0
+            ((0x2611, 11), vec![128]),                    // long-term trim 1.0
+        ]);
+    }
     let mut abs = SimEcu::new(0x28, "CANABS", &[(0x4000, &[1]), (0xF187, b"57100-T2F-A51")], &[[0x40, 0x10, 0x49, 0x09]]);
     abs.pending_on_clear = true;
     abs.values = Values::from([
@@ -757,7 +776,7 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
     let scripted = |v: Vec<SimEcu>| v.into_iter().map(|e| SimNode::Scripted(Box::new(e))).collect::<Vec<_>>();
     Ok(match name {
         // Roughly a 2013-2016 Accord: engine, CVT, VSA, EPS, SRS, gauges, TPMS, gateway.
-        "accord2015" | "drive" => scripted(accord()), // 'drive': the same car, driving the cycle in simdrive.rs
+        "accord2015" | "drive" => scripted(accord(name == "accord2015")), // 'drive': the same car, driving the cycle in simdrive.rs
         // The PCM with a RAM image, to try memory reads without a car (the real ECU's rules are unknown: this is a strict guess).
         "accord2015-ram" => {
             let mut e = SimEcu::new(0x10, "CANFI", &[(0x2600, &ECUID_5A0_A510)], &[]).with_memory(BTreeMap::from([(RAM_START, ram_image())]));

@@ -58,8 +58,62 @@ struct Ttrip {
     used: f64,
 }
 
+/// One coherent sample at peak airflow. Torque can peak at a different time.
+struct PowerPeak {
+    hp: f64,
+    air: f64,
+    rpm: f64,
+    kmh: f64,
+    elapsed: f64,
+}
+
+// DSTODO is quantized in whole km. Only replace the speed integral between
+// observed tick boundaries. Keep both fractional ends, even on a rolling start.
+#[derive(Default)]
+struct OdoSpan {
+    previous: Option<(f64, f64, f64)>, // time, counter, integrated km
+    first: Option<(f64, f64)>, // counter and integrated km at a tick
+    last: Option<(f64, f64)>,
+    invalid: bool,
+}
+
+impl OdoSpan {
+    fn observe(&mut self, t: f64, counter: f64, km: f64) {
+        if self.invalid || counter.fract() != 0.0 || counter < 0.0 { return }
+        let Some((pt, old, before)) = self.previous.replace((t, counter, km)) else { return };
+        if old == counter { return }
+        if counter != old + 1.0 || t <= pt || t - pt > 3.0 || km < before {
+            self.invalid = true;
+            return;
+        }
+        let mid = (before + km) * 0.5;
+        // Reject jumps and unit mismatches, including an odometer in miles.
+        if self.last.is_some_and(|(_, prev)| !(0.85..=1.15).contains(&(mid - prev))) {
+            self.invalid = true;
+            return;
+        }
+        self.first.get_or_insert((counter, mid));
+        self.last = Some((counter, mid));
+    }
+
+    fn distance(&self, km: f64) -> Option<f64> {
+        let (start, left) = self.first?;
+        let (end, right) = self.last?;
+        let span = end - start;
+        // Average out polling jitter over at least ten complete kilometres.
+        if self.invalid || span < 10.0 || right > km || !(0.90..=1.10).contains(&((right - left) / span)) {
+            return None;
+        }
+        Some(left + span + (km - right))
+    }
+}
+
 #[derive(Default)]
 pub struct Trip {
+    anchors: OdoSpan,
+    airflow: crate::power::Airflow,
+    peak: Option<PowerPeak>,
+    peak_torque: Option<f64>,
     t0: Option<f64>,
     t_last: Option<f64>,
     km: f64,
@@ -75,6 +129,8 @@ pub struct Trip {
     prev: Option<(f64, f64, f64, bool)>, // (t, vsp, ne, fc) of the last engine sample
     ttrip: Ttrip,
     maf_g: f64,
+    injected_air: Option<f64>, // same-sample airflow, zero when the injectors are off
+    pub flow_lph: Option<f64>,
     odo: Vec<(&'static str, (f64, f64))>,
     meter_miles: bool,
     brake_on: bool,
@@ -112,10 +168,33 @@ impl Trip {
         }
         if let Some(o) = odo {
             self.odo_add("engine", o);
+            if let Some((pt, speed, _, _)) = self.prev {
+                let dt = t - pt;
+                if (0.0..=1.0).contains(&dt) {
+                    self.anchors.observe(t, o, self.km + dt * speed / 3600.0);
+                }
+            }
         }
         let (Some(vsp), Some(ne)) = (num("VSP"), num("NE")) else { return };
-        self.t0.get_or_insert(t);
-        let fc = self.fc;
+        let start = *self.t0.get_or_insert(t);
+        // Every primary engine poll counts, before the recorder downsamples history.
+        // Never join a cached speed or RPM to airflow from a different packet.
+        if let Some((air, hp)) = gair.and_then(|air| self.airflow.hp(vsp, ne, air, num("TOUT")).map(|hp| (air, hp))) {
+            if self.peak.as_ref().is_none_or(|p| hp > p.hp) {
+                self.peak = Some(PowerPeak { hp, air, rpm: ne, kmh: vsp, elapsed: t - start });
+            }
+            if let Some(torque) = crate::power::torque_lbft(hp, ne) {
+                self.peak_torque = Some(self.peak_torque.unwrap_or_default().max(torque));
+            }
+        }
+        // FC arrives on a slower group. Where TOUT is active, integrate the
+        // two matched endpoints instead of applying an old FC flag to new airflow.
+        let pulse = num("TOUT").filter(|ms| ms.is_finite() && *ms >= 0.0);
+        let metered = self.airflow.injector_seen;
+        let fc = if metered { pulse.map_or(self.fc, |ms| ms == 0.0) } else { self.fc };
+        let air = gair.filter(|g| g.is_finite() && *g >= 0.0 && (!metered || pulse.is_some()))
+            .map(|g| if fc || ne <= 0.0 { 0.0 } else { g });
+        self.flow_lph = air.map(|g| fuel_flow_lph(g, false));
         if let Some((pt, pv, pne, pfc)) = self.prev {
             let dt = t - pt;
             if 0.0 < dt && dt <= GAP {
@@ -126,16 +205,24 @@ impl Trip {
                     self.secs.high_rpm += if pne > HIGH_RPM { dt } else { 0.0 };
                     self.secs.fuel_cut += if pfc { dt } else { 0.0 };
                 }
-                if let (Some(g), false) = (gair, pfc) {
+                if metered {
+                    if let (Some(before), Some(after)) = (self.injected_air, air) {
+                        self.maf_g += (before + after) * 0.5 / AFR * dt;
+                    }
+                } else if let (Some(g), false) = (gair, pfc) {
                     self.maf_g += g / AFR * dt;
                 }
             } else if dt > GAP {
                 self.gaps += 1;
             }
         }
+        self.injected_air = air;
         self.prev = Some((t, vsp, ne, fc));
         self.speed.add(vsp);
-        if ne > 0.0 {
+        // Key-off spin-down (stationary, fuel cut / zero injector pulse, below idle)
+        // is the engine stopping, not a running minimum RPM or running voltage.
+        let spin_down = ne < 550.0 && vsp < 1.0 && pulse.map_or(fc, |ms| ms == 0.0);
+        if ne > 0.0 && !spin_down {
             self.rpm.add(ne);
         }
         if let Some(e) = ect {
@@ -146,7 +233,7 @@ impl Trip {
             }
         }
         if let Some(b) = vb {
-            if ne > 0.0 { self.vb_run.add(b) } else { self.vb_off.add(b) }
+            if ne > 0.0 && !spin_down { self.vb_run.add(b) } else { self.vb_off.add(b) }
         }
         self.t_last = Some(t);
     }
@@ -219,12 +306,17 @@ impl Trip {
     }
 
     pub fn summary(&self) -> Value {
-        let km = self.km;
+        let anchored = self.anchors.distance(self.km).filter(|_| self.gaps == 0);
+        let km = anchored.unwrap_or(self.km);
         let fuel_l = Some(self.ttrip.used / 1000.0).filter(|x| *x != 0.0); // 0: counter absent or stuck
         let est_l = Some(self.maf_g).filter(|x| *x != 0.0).map(|g| g / DENSITY / 1000.0);
         let s = &self.secs;
-        json!({
+        let mut out = json!({
             "duration_s": self.t0.map_or(json!(0), |t0| jnum(round_to(self.t_last.unwrap_or(t0) - t0, 1))),
+            "power_estimate": self.peak.as_ref().map(|p| json!({
+                "peak_hp": p.hp, "peak_torque_lbft": self.peak_torque, "injector_seen": self.airflow.injector_seen,
+                "air_gs": p.air, "rpm": p.rpm, "speed_kmh": p.kmh, "elapsed_s": round_to(p.elapsed, 2)
+            })),
             "distance_km": round_to(km, 3), "odometer_km": self.odo_km(),
             "gaps": self.gaps,
             "times_s": {"engine": round_to(s.engine, 1), "idle": round_to(s.idle, 1), "moving": round_to(s.moving, 1),
@@ -239,7 +331,11 @@ impl Trip {
             "warmup_s": self.warm_at.map_or(Value::Null, |w| jnum(round_to(w - self.t0.unwrap_or(w), 1))),
             "battery_v": {"engine_running": self.vb_run.out(2), "engine_off": self.vb_off.out(2)},
             "brake_pressure_bar": self.pmc.out(1), "lateral_g": self.lat.out(2),
-        })
+        });
+        if anchored.is_some() {
+            out["speed_integral_km"] = json!(round_to(self.km, 3));
+        }
+        out
     }
 }
 
@@ -255,4 +351,79 @@ pub fn economy(km: f64, litres: Option<f64>) -> Value {
 /// Instantaneous fuel flow from MAF (estimate): g/s of air / AFR / density -> litres per hour.
 pub fn fuel_flow_lph(gair: f64, fuel_cut: bool) -> f64 {
     if fuel_cut { 0.0 } else { gair / AFR / DENSITY * 3.6 }
+}
+
+#[cfg(test)]
+mod power_tests {
+    use super::*;
+    use crate::value::named_from_json;
+
+    #[test]
+    fn odometer_uses_only_complete_intervals_and_keeps_speed_for_both_ends() {
+        let mut trip = Trip::new();
+        let driving = named_from_json(&json!({"VSP": 70.2, "NE": 1800, "GAIR": 10}));
+        for i in 0..=550 {
+            trip.engine(i as f64, &driving);
+            trip.engine(i as f64, &named_from_json(&json!({"DSTODO": 1000 + (i + 25) / 50})));
+            if i == 500 { assert!(trip.summary()["speed_integral_km"].is_null()); }
+        }
+        let s = trip.summary();
+        assert_eq!(s["speed_integral_km"], 10.725);
+        assert_eq!(s["distance_km"], 10.975);
+        assert_eq!(s["fuel"]["economy"], economy(10.975, Some(trip.maf_g / DENSITY / 1000.0)));
+        trip.engine(551.0, &named_from_json(&json!({"DSTODO": 1})));
+        assert_eq!(trip.summary()["distance_km"], 10.725);
+    }
+
+    #[test]
+    fn fuel_integrates_paired_endpoints_and_does_not_bridge_missing_pulses_or_gaps() {
+        let mut trip = Trip::new();
+        let sample = |ms: Option<f64>| named_from_json(&json!({"VSP":50,"NE":2000,"GAIR":14.7,"TOUT":ms}));
+        trip.engine(0.0, &sample(Some(2.0)));
+        trip.engine(1.0, &sample(Some(0.0)));
+        assert_eq!(trip.flow_lph, Some(0.0));
+        assert!((trip.maf_g - 0.5).abs() < 1e-9);
+        trip.engine(2.0, &sample(None));
+        assert_eq!(trip.flow_lph, None);
+        trip.engine(3.0, &sample(Some(2.0)));
+        trip.engine(10.0, &sample(Some(2.0)));
+        assert_eq!(trip.gaps, 1);
+        assert!((trip.maf_g - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fresh_injector_pulse_takes_precedence_over_an_older_fuel_cut_flag() {
+        let mut trip = Trip::new();
+        let sample = |kmh, rpm, air, pulse| named_from_json(&json!({
+            "VSP": kmh, "NE": rpm, "GAIR": air, "TOUT": pulse,
+        }));
+        trip.engine(0.0, &sample(0, 800, 4.14, 1.0));
+        trip.engine(0.1, &named_from_json(&json!({"FC":"OFF"})));
+        trip.engine(0.2, &sample(116, 3674, 11.27, 0.0));
+        assert!(trip.summary()["power_estimate"].is_null());
+        trip.engine(0.3, &named_from_json(&json!({"FC":"ON"})));
+        trip.engine(0.4, &sample(76, 6127, 139.43, 4.0));
+        let s = trip.summary();
+        assert_eq!(s["power_estimate"]["peak_hp"], 139.43 * 1.25);
+        assert_eq!(s["power_estimate"]["injector_seen"], true);
+    }
+
+    #[test]
+    fn key_off_spin_down_does_not_pollute_min_rpm_or_running_voltage() {
+        let mut trip = Trip::new();
+        let sample = |kmh, rpm, pulse, vb| named_from_json(&json!({
+            "VSP": kmh, "NE": rpm, "TOUT": pulse, "VB": vb,
+        }));
+        trip.engine(0.0, &sample(0, 734, 1.8, 14.0));
+        trip.engine(0.3, &sample(0, 535, 0.0, 12.4));
+        trip.engine(0.6, &sample(0, 344, 0.0, 12.5));
+        trip.engine(0.9, &sample(0, 0, 0.0, 12.6));
+        let s = trip.summary();
+        assert_eq!(s["rpm"]["min"], 734.0);
+        assert_eq!(s["battery_v"]["engine_running"]["min"], 14.0);
+        assert_eq!(s["battery_v"]["engine_off"]["min"], 12.4);
+        // Real fueled dip at idle still counts.
+        trip.engine(1.2, &sample(0, 480, 1.8, 13.1));
+        assert_eq!(trip.summary()["rpm"]["min"], 480.0);
+    }
 }

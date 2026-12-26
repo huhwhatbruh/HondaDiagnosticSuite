@@ -171,15 +171,49 @@ pub fn render_summary(s: &Value) -> String {
         py(get(s, "adapter")),
         if truthy(get(s, "end_reason")) { py(get(s, "end_reason")) } else { "still running".into() }
     ));
-    let car_off = get(s, "car_off_timeouts").as_u64().filter(|&n| n > 0).map_or(String::new(), |n| format!(" ({n} at car off)"));
-    p(format!("- {} systems; scan {} s; {} reads, {} failed{car_off}", arr(get(s, "ecus")).len(), py(get(s, "scan_s")), py(get(get(s, "reads"), "ok")), py(get(get(s, "reads"), "failed"))));
+    let reads = get(s, "reads");
+    let mut summary = format!("- {} systems; scan {} s; {} reads, {} failed", arr(get(s, "ecus")).len(), py(get(s, "scan_s")), py(get(reads, "ok")), py(get(reads, "failed")));
+    if let Some(n) = get(reads, "refused").as_u64().filter(|&n| n > 0) {
+        summary.push_str(&format!(", {n} refused by the car"));
+    }
+    if let Some(n) = get(reads, "car_off").as_u64().filter(|&n| n > 0) {
+        summary.push_str(&format!(", {n} at car off"));
+    }
+    p(summary);
     if let Some(w) = s.get("wakeup").and_then(Value::as_array) {
         let who: Vec<String> = w.iter().map(|a| format!("{:02X}", a.as_u64().unwrap_or(0))).collect();
         p(format!("- all-ECU wakeup (3E 00 on 18DBEFF1) answered by: {}", if who.is_empty() { "nobody".to_string() } else { who.join(" ") }));
     }
+    let checks = arr(get(s, "chassis_checks"));
+    for check in checks {
+        let addr = check["address"].as_u64().unwrap_or(0);
+        let did = check["did"].as_u64().unwrap_or(0);
+        let Some((_, name)) = crate::preflight::CORE.iter().find(|(a, _)| u64::from(*a) == addr) else { continue };
+        let outcome = match check["status"].as_str() {
+            Some("data") => format!("received {} data bytes", py(&check["bytes"])),
+            Some("negative") => format!("request refused (NRC 0x{:02X})", check["nrc"].as_u64().unwrap_or(0)),
+            Some("empty") => "reply had no data".into(),
+            Some("no_response") => "no matching reply".into(),
+            Some("transport_error") => "ISO-TP transfer failed".into(),
+            _ => "read failed".into(),
+        };
+        let detail = match (check["attempts"].as_u64(), check["retry_wake_reply"].as_bool()) {
+            (Some(2), Some(true)) => " (second attempt after a wake reply)",
+            (Some(2), _) => " (second attempt after a fresh wake, no wake reply from this module)",
+            (_, Some(false)) => " (no responders to the fresh wake, no retry)",
+            _ => "",
+        };
+        let ping = if check["ping_reply"] == true { " (ping answered)" } else { "" };
+        p(format!("- {name} (0x{addr:02X}) direct read 22 {did:04X} — {outcome}{detail}{ping}"));
+    }
     if let Some(m) = s.get("missing").and_then(Value::as_array) {
         let who: Vec<String> = m.iter().map(|x| format!("{} (0x{:02X})", py(get(x, "name")), get(x, "address").as_i64().unwrap_or(0))).collect();
-        p(format!("- NOT ANSWERING: {}; every CAN Honda has them, so nothing from them is in this session", who.join(", ")));
+        let label = if checks.iter().any(|r| r["ping_reply"] == true || matches!(r["status"].as_str(), Some("negative" | "empty" | "transport_error" | "error"))) {
+            "UNAVAILABLE"
+        } else {
+            "NOT ANSWERING"
+        };
+        p(format!("- {label}: {}; no readings or fault status available for these systems", who.join(", ")));
     }
     p(String::new());
     for x in ["## Systems", "| address | type | database | identity |", "|---|---|---|---|"] {
@@ -239,7 +273,11 @@ pub fn render_summary(s: &Value) -> String {
         let eco = get(f, "economy");
         p(String::new());
         p("## Drive".into());
-        p(format!("- distance {} km (speed integral); odometer change {}; data gaps {}", py(get(tr, "distance_km")), kv(get(tr, "odometer_km"), " km"), py(get(tr, "gaps"))));
+        let source = match tr.get("speed_integral_km").and_then(Value::as_f64) {
+            Some(raw) => format!("engine odometer between whole km ticks, speed at both ends. Speed alone {raw} km"),
+            None => "speed integral".to_string(),
+        };
+        p(format!("- distance {} km ({source}); odometer change {}; data gaps {}", py(get(tr, "distance_km")), kv(get(tr, "odometer_km"), " km"), py(get(tr, "gaps"))));
         let run = if !get(tr, "engine_run_s").is_null() { format!("; PCM Eng Run Time (ERUNTM): {} s", py(get(tr, "engine_run_s"))) } else { String::new() };
         p(format!("- time (recorded): {}{run}", kv(get(tr, "times_s"), " s")));
         let economy = if truthy(eco) {
@@ -254,6 +292,21 @@ pub fn render_summary(s: &Value) -> String {
             mm(get(tr, "speed_kmh"), "km/h"), mm(get(tr, "rpm"), ""), mm(get(tr, "coolant_c"), "degC"), secs_(get(tr, "warmup_s")),
             mm(get(b, "engine_running"), "V"), mm(get(b, "engine_off"), "V"), mm(get(tr, "brake_pressure_bar"), "bar"), mm(get(tr, "lateral_g"), "G")
         ));
+    }
+    // Even a single complete sample has a peak, though its duration and distance are zero.
+    let power = get(tr, "power_estimate");
+    if let (Some(hp), Some(rpm), Some(speed), Some(air), Some(elapsed)) = (
+        power["peak_hp"].as_f64(), power["rpm"].as_f64(), power["speed_kmh"].as_f64(),
+        power["air_gs"].as_f64(), power["elapsed_s"].as_f64(),
+    ) {
+        if !truthy(get(tr, "duration_s")) {
+            p(String::new());
+            p("## Drive".into());
+        }
+        p(format!("- Estimated peak power {hp:.0} hp at {rpm} rpm and {speed} km/h, {air:.2} g/s airflow, {elapsed} s into the drive"));
+        if let Some(torque) = power["peak_torque_lbft"].as_f64() {
+            p(format!("- Estimated peak torque {torque:.0} lb·ft"));
+        }
     }
     if !arr(get(s, "notes")).is_empty() {
         p(String::new());

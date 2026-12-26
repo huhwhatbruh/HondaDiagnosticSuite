@@ -32,29 +32,45 @@ fn round3(x: f64) -> f64 {
 
 /// ISO-TP receive side for one direction of one address: feed frames, get complete payloads.
 #[derive(Default)]
-struct Reassembly {
+pub(super) struct Reassembly {
     want: usize,
+    next: u8,
     buf: Vec<u8>,
 }
 
 impl Reassembly {
-    fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
-        match data[0] >> 4 {
-            0 => Some(data.get(1..).unwrap_or(&[])[..((data[0] & 0xF) as usize).min(data.len() - 1)].to_vec()),
-            1 if data.len() >= 2 => {
-                self.want = (((data[0] & 0xF) as usize) << 8) | data[1] as usize;
-                self.buf = data[2..].to_vec();
+    pub(super) fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
+        let pci = *data.first()?;
+        match pci >> 4 {
+            0 => {
+                self.want = 0;
+                let len = (pci & 15) as usize;
+                if len == 0 { return None; }
+                Some(data.get(1..=len)?.to_vec())
+            }
+            1 => {
+                self.want = 0;
+                let len = (((pci & 15) as usize) << 8) | *data.get(1)? as usize;
+                if len <= 7 || data.len() != 8 { return None; }
+                self.want = len;
+                self.next = 1;
+                self.buf.clear();
+                self.buf.extend_from_slice(&data[2..]);
                 None
             }
             2 if self.want > 0 => {
-                self.buf.extend_from_slice(&data[1..]);
-                if self.buf.len() >= self.want {
-                    let out = self.buf[..self.want].to_vec();
+                // ISO 15765-2 consecutive frames wrap from 0x2F to 0x20.
+                // Never splice a missing, repeated or short frame into a sensor value.
+                let count = (self.want - self.buf.len()).min(7);
+                if pci & 15 != self.next || data.len() <= count {
                     self.want = 0;
-                    Some(out)
-                } else {
-                    None
+                    return None;
                 }
+                self.next = (self.next + 1) & 15;
+                self.buf.extend_from_slice(&data[1..=count]);
+                if self.buf.len() != self.want { return None; }
+                self.want = 0;
+                Some(std::mem::take(&mut self.buf))
             }
             _ => None,
         }
@@ -71,22 +87,7 @@ fn payloads(lines: &[String], line: &Regex) -> Answers {
         let Some(m) = line.captures(ln) else { continue };
         let addr = u8::from_str_radix(&m[1], 16).unwrap();
         let Some(data) = from_hex(&m[2]) else { continue };
-        let kind = data[0] >> 4;
-        let p = match kind {
-            0 => Reassembly::default().feed(&data),
-            1 => {
-                partial.entry(addr).or_default().feed(&data);
-                None
-            }
-            2 if partial.contains_key(&addr) => {
-                let p = partial.get_mut(&addr).unwrap().feed(&data);
-                if p.is_some() {
-                    partial.remove(&addr);
-                }
-                p
-            }
-            _ => None,
-        };
+        let p = partial.entry(addr).or_default().feed(&data);
         if let Some(p) = p {
             match out.iter_mut().find(|(a, _)| *a == addr) {
                 Some((_, v)) => v.push(p),
@@ -350,6 +351,19 @@ mod tests {
         let p = profile(text, "1HGCR2F3XFA000000");
         assert!(p["source"].as_str().unwrap().starts_with("ELM capture"));
         assert_eq!(p["ecus"]["0E"]["silent"], json!(["22F187"]));
+    }
+
+    #[test]
+    fn corrupt_or_interleaved_replies_cannot_form_a_sample() {
+        let mut r = Reassembly::default();
+        for bad in [&[0x22, 7, 8, 9][..], &[0x21, 7], &[0x03, 1, 2], &[0x10]] {
+            r.feed(&[0x10, 9, 1, 2, 3, 4, 5, 6]);
+            assert_eq!(r.feed(bad), None);
+            assert_eq!(r.feed(&[0x21, 7, 8, 9]), None);
+        }
+        r.feed(&[0x10, 118, 1, 2, 3, 4, 5, 6]);
+        for n in 1..16 { assert!(r.feed(&[0x20 | n; 8]).is_none()); }
+        assert_eq!(r.feed(&[0x20; 8]).unwrap().len(), 118);
     }
 
     #[test]

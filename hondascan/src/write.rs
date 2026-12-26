@@ -472,26 +472,35 @@ pub fn decode(req: &[u8]) -> Result<(u8, u16, &[u8]), WriteRefused> {
     Ok((req[1], u16::from_be_bytes([req[2], req[3]]), &req[4..]))
 }
 
-/// What a client may send as 0x31: exactly the start and stop requests of the whitelisted writes, nothing else.
+/// The exact RoutineControl requests for one runner, or the ordinary write list by default.
 #[derive(Debug, Clone)]
 pub struct WritePolicy {
     writes: Vec<Write>,
+    exact: &'static [&'static [u8]],
 }
 
 impl Default for WritePolicy {
     fn default() -> Self {
-        WritePolicy { writes: WRITES.to_vec() }
+        WritePolicy { writes: WRITES.to_vec(), exact: &[] }
     }
 }
 
 impl WritePolicy {
     /// The policy for exactly one whitelisted write: the runner arms the client with it alone.
     pub fn single(write: Write) -> WritePolicy {
-        WritePolicy { writes: vec![write] }
+        WritePolicy { writes: vec![write], exact: &[] }
+    }
+
+    /// Multiple distinct starts and monitors on the same RID. Keep this separate from the general write list.
+    pub(crate) fn idas_camera() -> WritePolicy {
+        WritePolicy { writes: Vec::new(), exact: crate::idascam::REQUESTS }
     }
 
     pub fn check(&self, req: &[u8]) -> Result<(), WriteRefused> {
         let (control, rid, data) = decode(req)?;
+        if self.exact.contains(&req) {
+            return Ok(());
+        }
         if self.writes.iter().any(|w| req == w.start || w.stop == Some(req) || w.monitor == Some(req)) {
             return Ok(());
         }

@@ -32,7 +32,7 @@ struct Vehicle { sessions: Vec<SessionRow>, codes: Vec<CodeHist>, trends: BTreeM
 struct VehicleRow { vin: String }
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
-struct SessionDetail { summary_md: String, folder: String }
+struct SessionDetail { summary_md: String, folder: String, can_compare: bool }
 
 /// How a session ended, in words: the backend's reasons are its own (`disconnected` is the Disconnect button, `backend stopped`
 /// the app closing, `report` a health report read); anything else is shown as it came.
@@ -145,6 +145,8 @@ pub struct History {
     pub vin: Option<String>,
     data: Option<Vehicle>,
     open: Option<(u32, SessionDetail)>,
+    comparing: Option<u32>,
+    compared: Option<(u32, crate::backend::Reply)>,
     pub error: Option<String>,
     pub maint: Option<crate::api::Maintenance>,
     pub audit: Option<Vec<Value>>,
@@ -227,6 +229,21 @@ impl History {
         vec![Self::maintenance_call(&v), Self::audit_call(&v)]
     }
 
+    pub fn begin_comparison(&mut self) -> Option<(u32, String)> {
+        let (id, det) = self.open.as_ref()?;
+        if self.comparing.is_some() || !det.can_compare || det.folder.is_empty() { return None; }
+        self.comparing = Some(*id);
+        self.compared = None;
+        Some((*id, det.folder.clone()))
+    }
+
+    pub fn finish_comparison(&mut self, id: u32, result: crate::backend::Reply) {
+        if self.comparing == Some(id) {
+            self.comparing = None;
+            self.compared = Some((id, result));
+        }
+    }
+
     pub fn on_session(&mut self, id: u32, r: crate::backend::Reply) {
         match r.and_then(|v| crate::api::parse::<SessionDetail>(v).map_err(|e| e.to_string())) {
             Ok(d) => { self.open = Some((id, d)); self.error = None; }
@@ -282,6 +299,9 @@ impl History {
         }));
         let open = self.open.as_ref().map(|(id, det)| json!({
             "id": id, "title": format!("Session {id}"), "folder": det.folder,
+            "canCompare": det.can_compare, "busy": self.comparing.is_some(), "running": self.comparing == Some(*id),
+            "comparison": self.compared.as_ref().filter(|(sid, _)| sid == id).and_then(|(_, r)| r.as_ref().ok()),
+            "compareError": self.compared.as_ref().filter(|(sid, _)| sid == id).and_then(|(_, r)| r.as_ref().err()),
             "summary": if det.summary_md.is_empty() { "Summary not written yet." } else { det.summary_md.as_str() } }));
         let codes = self.data.as_ref().filter(|d| !d.codes.is_empty()).map(|d| json!({
             "headers": ["Code", "System", "Description", "First seen", "Last seen", "Sessions", "Last"],
@@ -462,12 +482,31 @@ mod tests {
     fn summary_not_written_yet_says_so() {
         let mut h = History { vins: Some(vec!["VIN1".into()]), ..Default::default() }; // past the loading early return, the card is drawn
         assert!(h.history_json()["open"].is_null(), "no open card while nothing is open");
-        h.open = Some((7, SessionDetail { summary_md: String::new(), folder: "/sessions/7".into() }));
+        h.open = Some((7, SessionDetail { can_compare: false, summary_md: String::new(), folder: "/sessions/7".into() }));
         assert_eq!(h.history_json()["open"]["summary"], "Summary not written yet.", "the egui's placeholder, verbatim");
-        h.open = Some((8, SessionDetail { summary_md: "Wrote the summary.".into(), folder: "/sessions/8".into() }));
+        h.open = Some((8, SessionDetail { can_compare: false, summary_md: "Wrote the summary.".into(), folder: "/sessions/8".into() }));
         let j = h.history_json();
         assert_eq!(j["open"]["title"], "Session 8");
         assert_eq!(j["open"]["summary"], "Wrote the summary.", "the written summary itself otherwise");
+    }
+
+    #[test]
+    fn comparison_stays_with_its_session_and_allows_only_one_worker() {
+        let mut h = History { vins: Some(vec!["V".into()]), ..Default::default() };
+        let session = || Ok(json!({"folder": "recording", "can_compare": true}));
+        h.on_session(7, session());
+        assert_eq!(h.begin_comparison(), Some((7, "recording".into())));
+        h.on_session(9, session());
+        assert!(h.begin_comparison().is_none());
+        h.finish_comparison(7, Ok(json!({"samples": 123})));
+        assert!(h.history_json()["open"]["comparison"].is_null());
+        h.on_session(7, session());
+        assert_eq!(h.history_json()["open"]["comparison"]["samples"], 123);
+        h.begin_comparison().unwrap();
+        h.finish_comparison(7, Err("Incomplete recording".into()));
+        assert_eq!(h.history_json()["open"]["compareError"], "Incomplete recording");
+        h.on_session(3, Ok(json!({"folder": "empty"})));
+        assert!(h.begin_comparison().is_none());
     }
 
     #[test]
@@ -508,7 +547,7 @@ mod tests {
             "path": "reports/a.html" })).unwrap());
         h.export = Some(crate::api::parse(json!({ "backup_path": "backups/a.tar.gz", "json_path": "exports/a.json",
             "sessions": 3, "vehicles": 1, "bytes": 123 })).unwrap());
-        h.open = Some((7, SessionDetail { summary_md: "## Written for agents".into(), folder: "/sessions/7".into() }));
+        h.open = Some((7, SessionDetail { can_compare: false, summary_md: "## Written for agents".into(), folder: "/sessions/7".into() }));
         let j = h.history_json();
         assert_eq!(j["loading"], false);
         assert!(j["empty"].is_null());
@@ -613,4 +652,47 @@ mod tests {
         let hb = audit_row(&json!({ "event": "handback", "ok": true, "trigger": "" }));
         assert_eq!(hb[3].0, "handed back");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn comparison_chart_preserves_pairs_across_selection_and_zoom() {
+    crate::qmltest::run("comparison", r#"
+pragma Singleton
+import QtQuick
+QtObject { property string theme: "night"; property bool reduceMotion: true }
+"#, r#"
+import QtQuick
+import QtTest
+import com.hondascan.app
+Item {
+    width: 960; height: 620
+    DriveComparison {
+        id: c; width: parent.width
+        report: ({seconds: 600, notes: ["Test drive"], plots: [
+            {name: "Engine speed", count: 3, unit: "rpm", digits: 0, peak: 1, worst: 2, mae: 30, lo: 0, hi: 2000,
+             points: [[0,800,800,false,0,800,0.2],[300,2000,2010,false,40,2000,0.8],[600,900,800,true,0,900,0.2]]},
+            {name: "Cam angle", count: 2, unit: "°", digits: 1, peak: 0, worst: 1, mae: 2, lo: 0, hi: 4,
+             points: [[0,4,3,false,0,800,0.2],[600,0,3,false,0,900,0.2]]}
+        ]})
+    }
+    TestCase {
+        name: "Comparison"; when: windowShown
+        function test_chart() {
+            compare(c.point[1], 2000)
+            c.jump(c.series.worst)
+            compare(c.point[2], 800)
+            c.zoomed = true
+            compare(c.startTime, 480)
+            c.selected = 1
+            compare(c.cursor, 0)
+            compare(c.startTime, 0)
+            compare(c.point[1], 4)
+            c.zoomed = false
+            c.seek(1000)
+            compare(c.point[0], 600)
+        }
+    }
+}
+"#);
 }

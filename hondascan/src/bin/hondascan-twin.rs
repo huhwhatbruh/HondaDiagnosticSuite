@@ -14,6 +14,7 @@
 //!   {"op":"values","did":"2610"}            -> raw overlay writes the twin answers for that DID
 //!   {"op":"replay","profile":"accord2015_gd101_j2534_drive_home"}
 //!                                            -> follow a recorded drive instead of the route
+//!   {"op":"fidelity","frames":"frames.log"} -> score a local recording directly (also works with replay)
 //!   {"op":"fidelity"}                        -> replay that drive through a fresh plant and score the
 //!                                               plant's channels against the recording (per-channel MAE)
 //!   {"op":"reset"}                          -> back to the initial stopped, engine-running twin
@@ -35,6 +36,19 @@ fn number(v: &Value, key: &str, default: Option<f64>) -> Result<f64, String> {
 
 fn bool_of(v: &Value, key: &str) -> Result<bool, String> {
     v.get(key).and_then(Value::as_bool).ok_or_else(|| format!("{key} must be true or false"))
+}
+
+fn recording(v: &Value) -> Result<ReplayTrace, String> {
+    if let Some(frames) = v.get("frames") {
+        if v.get("profile").is_some() { return Err("choose frames or profile".into()); }
+        let path = frames.as_str().ok_or("frames must be a file path")?;
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        return ReplayTrace::from_frames(std::io::BufReader::new(file));
+    }
+    match v.get("profile") {
+        Some(p) => ReplayTrace::load(p.as_str().ok_or("profile must be a string")?),
+        None => ReplayTrace::load("accord2015_gd101_j2534_drive_home"),
+    }
 }
 
 fn answer(v: &Value, st: &mut TwinState) -> Result<(Value, bool), String> {
@@ -104,14 +118,12 @@ fn answer(v: &Value, st: &mut TwinState) -> Result<(Value, bool), String> {
             Ok((json!({"ok": true, "did": format!("{did:04X}"), "values": vals}), false))
         }
         "replay" => {
-            let profile = v.get("profile").and_then(Value::as_str).unwrap_or("accord2015_gd101_j2534_drive_home");
-            let trace = ReplayTrace::load(profile)?;
+            let trace = recording(v)?;
             st.set_replay(trace);
             Ok((json!({"ok": true, "replaying": true, "state": st.summary_json()}), false))
         }
         "fidelity" => {
-            let profile = v.get("profile").and_then(Value::as_str).unwrap_or("accord2015_gd101_j2534_drive_home");
-            let trace = ReplayTrace::load(profile)?;
+            let trace = recording(v)?;
             Ok((json!({"ok": true, "report": replay_fidelity(&trace)}), false))
         }
         "reset" => {

@@ -96,6 +96,19 @@ impl qobject::AppModel {
         self.history_calls(calls);
     }
 
+    pub fn compare_drive(mut self: Pin<&mut Self>) {
+        let Some((id, folder)) = self.as_mut().rust_mut().history_state.begin_comparison() else { return };
+        self.as_mut().publish_history();
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = crate::backend::compare_drive(&folder);
+            let _ = qt.queue(move |mut m| {
+                m.as_mut().rust_mut().history_state.finish_comparison(id, result);
+                m.publish_history();
+            });
+        });
+    }
+
     pub fn history_session(self: Pin<&mut Self>, id: i32) { self.history_calls(vec![History::session_call(id as u32)]); }
 
     pub fn reference(&self, query: &QString) -> QString {

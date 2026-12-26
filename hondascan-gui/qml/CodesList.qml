@@ -28,14 +28,18 @@ Panel {
         return parts.join(" · ")
     }
     readonly property bool reading: AppModel.scanning || ecus.some(e => (state[e.key] || {}).loading === true)
-    readonly property var unreadNames: { const h = JSON.parse(AppModel.health); return h.unread ? h.unread : [] }
+    readonly property var health: JSON.parse(AppModel.health)
+    readonly property var unreadNames: health.unread || []
+    readonly property var unavailable: health.unavailable || []
 
     title: "Trouble codes"
     note: ecus.length + (ecus.length === 1 ? " system" : " systems")
     action: [ Button { text: "Read codes"; enabled: root.ecus.length > 0; onClicked: root.readRequested() } ]
 
-    readonly property color tone: reading ? Theme.mutedFg : confirmed > 0 ? Theme.fault : (rows.length > 0 || unreadNames.length > 0) ? Theme.warn : Theme.ok
+    readonly property color tone: reading ? Theme.mutedFg : confirmed > 0 ? Theme.fault : (rows.length > 0 || unreadNames.length > 0 || unavailable.length > 0 || ecus.length === 0) ? Theme.warn : Theme.ok
     readonly property string headline: reading ? "Reading…"
+        : rows.length === 0 && unavailable.length > 0 ? "Partial scan"
+        : ecus.length === 0 ? "No systems found"
         : rows.length === 0 && unreadNames.length === 0 ? "All clear"
         : rows.length === 0 ? unreadNames.length + " not read"
         : rows.length + " code" + (rows.length > 1 ? "s" : "")
@@ -70,17 +74,25 @@ Panel {
             }
         }
         Text {
+            visible: root.unavailable.length > 0
+            x: Theme.inset; width: parent.width - 2 * Theme.inset; topPadding: 12
+            wrapMode: Text.WordWrap
+            text: "Fault status unavailable for " + root.unavailable.join(", ") + "."
+            color: Theme.warn
+            font { family: Theme.sans; pixelSize: Theme.t12 }
+        }
+        Text {
             visible: root.unreadNames.length > 0 && !root.reading
             x: Theme.inset; width: parent.width - 2 * Theme.inset; topPadding: 12
             wrapMode: Text.WordWrap
-            text: "Codes not read yet: " + root.unreadNames.join(", ") + ". Nothing is read until you choose the systems."
+            text: "Codes still unread for " + root.unreadNames.join(", ") + "."
             color: Theme.mutedFg
             font { family: Theme.sans; pixelSize: Theme.t12 }
         }
         Text {
-            visible: root.rows.length === 0 && root.unreadNames.length === 0 && !root.reading
+            visible: root.ecus.length > 0 && root.rows.length === 0 && root.unreadNames.length === 0 && root.unavailable.length === 0 && !root.reading
             x: Theme.inset; topPadding: 12
-            text: "No trouble codes in any system."
+            text: "No codes in the systems read."
             color: Theme.mutedFg
             font { family: Theme.sans; pixelSize: Theme.t12 }
         }

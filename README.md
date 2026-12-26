@@ -16,7 +16,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 > Coverage depends on the car, its diagnostic protocols and the adapter.
 > [See verified results](#verified-vehicles) · [Submit a vehicle report](../../issues/new?template=vehicle_report.md)
 
-[Download v0.12.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.12.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.13.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.13.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
@@ -44,13 +44,13 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ## Download
 
-**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.12.0)** — every archive has a `.sha256` file beside it.
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.13.0)** — every archive has a `.sha256` file beside it.
 
 | Platform | Archive | Notes |
 |---|---|---|
-| Linux x86_64 | [`hondascan-0.12.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.12.0/hondascan-0.12.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
-| Windows 64-bit | [`hondascan-0.12.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.12.0/hondascan-0.12.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
-| Windows 32-bit | [`hondascan-0.12.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.12.0/hondascan-0.12.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| Linux x86_64 | [`hondascan-0.13.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.0/hondascan-0.13.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.13.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.0/hondascan-0.13.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.13.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.13.0/hondascan-0.13.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
 | macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the 0.8.2 release (the last macOS archive) | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
@@ -60,7 +60,7 @@ the udev rule and, for the GD101's J2534 mode, install a C compiler once — bot
 ### Quick start
 
 ```
-tar xzf hondascan-0.12.0-linux-x86_64.tar.gz && cd hondascan-0.12.0-linux-x86_64
+tar xzf hondascan-0.13.0-linux-x86_64.tar.gz && cd hondascan-0.13.0-linux-x86_64
 ./hondascan -a sim scan                    # no car: the built-in simulated one
 ./hondascan -a socketcan:can0 scan         # on the car: find the control units
 ./hondascan -a socketcan:can0 dtc          # trouble codes, every system
@@ -78,7 +78,7 @@ An unlisted model may work with the same diagnostic protocols.
 
 | Vehicle | Adapter | What works | Status |
 |---|---|---|---|
-| 2015 Honda Accord 2.4 L (K24W1), CVT | GODIAG GD101, J2534 | Engine/CVT, SRS, instrument cluster, codes, freeze frame, readiness, live data and recorded drives. ABS and EPS did not answer the initial scans | **Verified** |
+| 2015 Honda Accord 2.4 L (K24W1), CVT | GODIAG GD101, J2534 mode | Scan (engine/CVT, SRS, meter), trouble codes, freeze frame, emissions readiness, live data and recorded drives. The initial scans received no direct ABS or EPS replies; the new identification reads still need confirmation on this car | **Verified** |
 
 ### Partial scans and community reports
 
@@ -86,12 +86,23 @@ An unlisted model may work with the same diagnostic protocols.
 
 | Vehicle | Adapter | What works | Status |
 |---|---|---|---|
-| 2014 Honda Odyssey 3.5 L V6 | GODIAG GD101, J2534 | Engine, transmission, ACM, airbags, camera; ABS/VSA, power steering and meter did not answer | Partial |
-| 2015 Fit (JDM) · 2018 CR-V · 2018 Fit/Jazz · 2020 Accord Hybrid · 2021 Civic | ELM327 (macOS/Linux/Windows), XHorse M-VCI (macOS/Linux), GODIAG GD101 | Reported systems include engine, ABS, power steering, airbags, meter and gateway. Coverage varies by car. ABS/VSA did not answer on the 2015 Fit | Reported |
-| 2019 Civic Sport Plus 1.5 | ELM327 (Bluetooth) | Some data read; an ELM327 reply fix landed after that report and has not been re-tested | Partial |
+| 2014 Honda Odyssey 3.5 L V6, automatic | GODIAG GD101, J2534 mode | Engine, transmission, ACM, airbags and camera; trouble codes, live data and two recorded drives (version 0.8.1). ABS/VSA, power steering and the meter did not answer | **Partial** |
+| 2019 Honda Civic Sport Plus 1.5 L, manual (EU) | ELM327 (Bluetooth) | Some data read (version 0.3.1), not all. An ELM327 multi-frame reply fix landed in 0.4.0 and has not been re-tested on this car | **Partial** |
+| 2018 Honda CR-V | ELM327 | Engine, CVT, ABS, power steering, airbags, instrument cluster and one unidentified control unit answered; trouble codes and data read with under 1% of reads failing (version 0.8.1, Linux) | Reported |
+| 2017 Honda CR-V Touring (RW2, US) 1.5 L turbo, CVT | OBDLink EX (ELM327 v1.4b, FTDI), macOS | 10 control units including PGM-FI, CVT, E-DPS (AWD), ABS, power steering, airbags, meter, gateway and IDAS; 7,597 good reads, 38 rejected groups, none unanswered (source build `ca33524`, macOS 27.3). One confirmed IDAS code `B2A60-99` persisted after a user-run clear, and IDAS history groups `A860`/`A861` refused with NRC `0x22` ([issue #29](https://github.com/huhwhatbruh/HondaDiagnosticSuite/issues/29)) | Reported |
+| 2018 Honda Fit/Jazz (UK) 1.3 L i-VTEC | XHorse M-VCI clone | Engine, ABS, power steering, airbags, instrument cluster and camera; trouble codes and live data (version 0.8.1, macOS, [issue #15](https://github.com/huhwhatbruh/HondaDiagnosticSuite/issues/15)). Recorded drives not tried. The adapter had to be plugged in before the app started; fixed in 0.8.2 | Reported |
+| 2015 Honda Fit (JDM) 1.3 L (L13B), CVT | XHorse M-VCI clone (`mvci:`) | CVT/EVPS/PGM-FI, power steering, airbags, instrument cluster and BBC; no stored trouble codes; 470 live values, self-tests and a 38-minute drive (version 0.10.0, [issue #21](https://github.com/huhwhatbruh/HondaDiagnosticSuite/issues/21)). ABS/VSA did not answer; two 0.11.0 drives on [issue #27](https://github.com/huhwhatbruh/HondaDiagnosticSuite/issues/27) again had no stored codes and no ABS/VSA or TPMS frames | Reported |
+| 2020 Honda Accord Hybrid | ELM327 | 15 entries including PGM-FI, transmission (EAT), ABS, power steering, airbags, instrument cluster, IDAS, AVAS and gateway; trouble codes and live data over four sessions (5,649 reads ok, 15 failed; some systems returned NRC `0x11`; version 0.8.3, Windows) | Reported |
+| 2003 Honda Element AWD 2.4 L 4AT | VAG KKL (FTDI) with the source `pat-session` probe | Read-only PAT (A/T DIAG-H) probe: IDs, B5/B6 data, INFO72, selector sweep, thermal/ATF and HC23–HC39 probes; some readings are still unverified or pending independent checks ([issue #20](https://github.com/huhwhatbruh/HondaDiagnosticSuite/issues/20)). Source probe only, not in the desktop app | Reported |
+| 2013 Honda Civic (FK, EU) 1.4 L petrol, 6-speed manual | Vgate iCar Pro Bluetooth 3.0 (ELM327) | PGM-FI (`R3R-G010`) and EVPS: scan, no stored trouble codes, 724 live values and a 95-minute / 46.5 km drive (version 0.11.1, Windows 11, [issue #25](https://github.com/huhwhatbruh/HondaDiagnosticSuite/issues/25)). ABS/VSA, EPS, SRS and METER did not answer the scan or wake-up | Reported |
+| 2021 Honda Civic | ELM327 / GODIAG GD101, J2534 mode | PGM-FI, CVT, ABS, power steering, airbags, instrument cluster, IDAS and gateway answered across four sessions (34,040 reads ok, 61 failed; version 0.8.3, Linux). An earlier 0.5.0 ELM327 run hit `BUFFER FULL` on the engine, transmission and ABS | Reported |
 
 See the [Verified Vehicles wiki](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles)
 for individual scan results, known limits and how to add a report.
+
+Reports from versions before 0.13.0 counted control-unit refusals and trailing timeouts as "failed" reads. Starting in
+0.13.0, session summaries separate successful reads, refusals by the control unit, unanswered reads while the car is on,
+and trailing timeouts when the car switches off.
 
 ## Adapters
 
@@ -127,7 +138,8 @@ only run against fakes/captures, never on a car. Details: [Adapters](https://git
   re-reads the system right after a clear to tell you whether it came back. Details:
   [Safety](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Safety).
 - **Private by default.** Nothing leaves your computer unless you choose to send a short, controlled report when something goes
-  wrong; what it holds and what it never holds is in
+  wrong. Simulated and replay sessions are excluded; only completed adapter sessions contribute vehicle data. What a report
+  holds and what it never holds is in
   [Privacy](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Privacy).
 - **Open source.** GPL-3.0-or-later, with the vehicle database included, so a clean clone builds and runs.
 
@@ -137,7 +149,7 @@ only run against fakes/captures, never on a car. Details: [Adapters](https://git
 |---|---|
 | **Works on a real car** | Scan of engine/CVT, SRS and instrument cluster; trouble codes, live data, freeze frame, emissions readiness, recorded drives, health report, JSON export, `.tar.gz` backup; clearing trouble codes. Confirmed on a 2015 Accord with the GD101 in J2534 mode; ELM327 and M-VCI reports on other cars |
 | **Simulator only** | SocketCAN, slcan, K-line (ISO 14230), the four actuator tests and fourteen writing functions, the phone gateway |
-| **Not covered** | The recorded scans of the verified Accord received no direct ABS or power steering replies. 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71/INFO72 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
+| **Not covered** | The initial scans on the confirmed Accord received no direct ABS or power steering replies. The new direct reads still need confirmation on that car. 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71/INFO72 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
 
 ## How it got here
 
@@ -165,12 +177,31 @@ From the simulated car:
 
 ## Build from source
 
-With `rustup` (it installs the version pinned in `rust-toolchain.toml`):
+Run these commands from the repository root with `rustup` installed. It selects the version pinned in `rust-toolchain.toml`.
+To scan the simulated car without an adapter, run
 
 ```
-cd hondascan && cargo run --release --bin hondascan -- -a sim scan   # scanner, against the simulated car
-cd hondascan-gui && cargo run --release                              # desktop app: Qt 6.6+ and qmake6 (release uses Qt 6.8.3)
+cargo run --manifest-path hondascan/Cargo.toml --release --bin hondascan -- -a sim scan
 ```
+
+The desktop app needs Qt 6.6+ and `qmake6` (the release uses Qt 6.8.3). Build its RPC backend in the same
+output directory so the app can find it on startup.
+
+```
+cargo build --manifest-path hondascan/Cargo.toml --release --target-dir target --bin hondascan-rpc
+cargo run --manifest-path hondascan-gui/Cargo.toml --release --target-dir target
+```
+
+To check a recorded 2015 Accord 2.4 CVT drive, open **History**, select a completed drive and choose
+**Compare with simulator**. Use **Recorded peak** or **Largest error** to inspect matching readings.
+Choose **High load · driver inputs** to compare RPM using speed, throttle and shift state. Gaps
+between pulls stay blank. The summary includes the mean, 95th percentile and worst absolute error.
+The main engine-speed chart can also use the recorded pulley ratio or ECU throttle command.
+Wheel-speed readings relayed by the powertrain are counted separately
+from direct ABS and EPS replies. A missing reply alone cannot establish a hardware fault.
+
+To run the standalone review and simulator tools, build them from source with
+`cargo build --manifest-path hondascan/Cargo.toml --release --bin drive-series --bin hondascan-twin`.
 
 To record your own car, run any command with `--log capture.log`; `profile-from-capture` turns the capture into a shareable
 simulator profile and replaces your VIN: [Contributing a vehicle](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Contributing-a-Vehicle).

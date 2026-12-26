@@ -158,6 +158,8 @@ pub fn build(svc: &mut Service, vin: Option<&str>) -> Result<Value, ServiceError
         "verdict": verdict,
         "summary": summary,
         "totals": car["totals"].clone(),
+        "missing": car["missing"].clone(),
+        "coverage_note": car["coverage_note"].clone(),
         "systems": systems,
         "comparison": comparison,
         "markers": markers,
@@ -246,7 +248,7 @@ pub fn compare(car: &Value, baseline: Option<&Value>) -> Value {
 
 /// The binding verdict rule: `unknown` when the VIN was not read or a system's trouble codes were not read; `attention`
 /// for a confirmed or pending code, a self-test not run, a new code (stored-only history does not count) or a readiness
-/// change; `healthy` otherwise.
+/// change. Without a known fault, limited coverage makes the verdict unknown.
 pub fn verdict(car: &Value, vin: &str, comparison: &Value) -> &'static str {
     let car_vin = car["vin"].as_str().unwrap_or("");
     let known = |v: &str| !v.trim().is_empty() && !v.eq_ignore_ascii_case("UNKNOWN");
@@ -260,6 +262,8 @@ pub fn verdict(car: &Value, vin: &str, comparison: &Value) -> &'static str {
     let changed = comparison["readiness_changes"].as_array().is_some_and(|a| !a.is_empty());
     if count("faults") > 0 || count("pending") > 0 || count("incomplete") > 0 || new_attention || changed {
         "attention"
+    } else if car["coverage_note"].is_string() || car["missing"].as_array().is_some_and(|m| !m.is_empty()) {
+        "unknown"
     } else {
         "healthy"
     }
@@ -280,6 +284,12 @@ fn plural(n: u64, one: &str, many: &str) -> String {
 pub fn summary(car: &Value, comparison: &Value, verdict: &str) -> String {
     let totals = &car["totals"];
     let count = |k: &str| totals[k].as_u64().unwrap_or(0);
+    let missing = car["missing"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str()).collect::<Vec<_>>();
+    let mut coverage = if missing.is_empty() { String::new() } else { format!(" Fault status unavailable for {}.", missing.join(", ")) };
+    if let Some(note) = car["coverage_note"].as_str() {
+        coverage.push(' ');
+        coverage.push_str(note);
+    }
     if verdict == "unknown" {
         let unread: Vec<String> = car["systems"]
             .as_array()
@@ -291,11 +301,15 @@ pub fn summary(car: &Value, comparison: &Value, verdict: &str) -> String {
             .collect();
         if !unread.is_empty() {
             return format!(
-                "The car's health is unknown: {} did not answer the trouble-code read.",
+                "The car's health is unknown: {} did not answer the trouble-code read.{coverage}",
                 unread.join(", ")
             );
         }
-        return "The car's health is unknown: the VIN was never read, so this report cannot identify the car.".into();
+        let vin = car["vin"].as_str().unwrap_or("").trim();
+        if vin.is_empty() || vin.eq_ignore_ascii_case("UNKNOWN") {
+            return format!("The car's health is unknown: the VIN was never read, so this report cannot identify the car.{coverage}");
+        }
+        return format!("The car's health is unknown.{coverage}");
     }
     if verdict == "attention" {
         let mut parts: Vec<String> = vec![];
@@ -324,9 +338,9 @@ pub fn summary(car: &Value, comparison: &Value, verdict: &str) -> String {
             parts.push(format!("{changed} readiness {}", plural(changed, "change", "changes")));
         }
         if parts.is_empty() {
-            return "This report needs attention.".into();
+            return format!("This report needs attention.{coverage}");
         }
-        return format!("{}.", parts.join(", "));
+        return format!("{}.{coverage}", parts.join(", "));
     }
     if comparison["baseline"].is_null() {
         return "No confirmed or pending trouble codes and no self-test left to run; no reference snapshot to compare against.".into();

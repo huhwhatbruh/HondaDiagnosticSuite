@@ -131,6 +131,24 @@ pub fn modem_manager_warning(_dev: &str) -> Option<String> {
     None
 }
 
+// Enum USB retains unplugged devices. If SERIALCOMM is absent or unreadable,
+// use only COM aliases still mapped by Windows. Never probe or open a port.
+#[cfg(any(windows, test))]
+fn mapped_usb_ports<'a>(ports: impl Iterator<Item = &'a String>, mapped: impl Fn(&str) -> bool) -> Vec<String> {
+    ports.filter(|p| {
+        p.strip_prefix("COM").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) && mapped(p)
+    }).cloned().collect()
+}
+
+#[cfg(windows)]
+fn com_alias_mapped(port: &str) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
+    let name: Vec<u16> = port.encode_utf16().chain([0]).collect();
+    let mut target = [0u16; 1024];
+    // SAFETY: name is NUL-terminated and target holds the specified number of WCHARs.
+    unsafe { QueryDosDeviceW(name.as_ptr(), target.as_mut_ptr(), target.len() as u32) != 0 }
+}
+
 /// [(device, vid, pid, product)] for the serial ports present. HKLM\HARDWARE\DEVICEMAP\SERIALCOMM lists the COM ports that
 /// exist now; HKLM\SYSTEM\CurrentControlSet\Enum\USB\VID_xxxx&PID_xxxx[&MI_xx]\<instance>\Device Parameters\PortName says which
 /// USB device owns each (the key stays after the device is unplugged, which is why SERIALCOMM is checked first). A port with
@@ -143,7 +161,6 @@ pub fn serial_ports() -> Vec<(String, String, String, String)> {
         .open_subkey(r"HARDWARE\DEVICEMAP\SERIALCOMM")
         .map(|k| k.enum_values().filter_map(Result::ok).filter_map(|(name, _)| k.get_value::<String, _>(&name).ok()).collect())
         .unwrap_or_default();
-    present.sort_by_key(|p| (p.len(), p.clone())); // COM2 before COM10
     let mut usb: std::collections::HashMap<String, (String, String, String)> = Default::default();
     if let Ok(root) = lm.open_subkey(r"SYSTEM\CurrentControlSet\Enum\USB") {
         for id in root.enum_keys().filter_map(Result::ok) {
@@ -158,12 +175,23 @@ pub fn serial_ports() -> Vec<(String, String, String, String)> {
             }
         }
     }
+    if present.is_empty() {
+        present = mapped_usb_ports(usb.keys(), com_alias_mapped);
+    }
+    present.sort_by_key(|p| (p.len(), p.clone())); // COM2 before COM10
     present.into_iter().map(|port| { let (v, p, n) = usb.remove(&port).unwrap_or_default(); (port, v, p, n) }).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::ports_from_ioreg;
+
+    #[test]
+    fn windows_usb_fallback_excludes_unmapped_and_invalid_port_names() {
+        let ports = ["COM7", "COM10", "COM", "COM5:", "LPT1", "COM4x"].map(String::from);
+        let mapped = super::mapped_usb_ports(ports.iter(), |p| p != "COM7");
+        assert_eq!(mapped, ["COM10"]);
+    }
 
     #[test]
     fn a_callout_device_inherits_the_usb_ids_and_the_dialin_node_is_ignored() {
