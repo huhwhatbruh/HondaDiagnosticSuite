@@ -16,13 +16,19 @@ pub fn simulated(adapter: &str) -> bool {
     adapter == "sim" || adapter.starts_with("sim:")
 }
 
-/// The core systems that did not answer. Empty when no engine computer answered either: then there is nothing to say
+/// A bare TesterPresent reply may create an unknown row at the right
+/// address. For ABS and EPS a usable identification group is also required.
+pub(crate) fn identified(ecus: &[(u32, &str)], addr: u32) -> bool {
+    ecus.iter().any(|&(a, kind)| a == addr && (!matches!(a, 0x28 | 0x30) || !matches!(kind, "" | "?")))
+}
+
+/// The core systems unavailable to this scan. Empty when no engine computer answered either: then there is nothing to say
 /// beyond "nothing answered", which the scan already reports.
 pub fn missing_core(ecus: &[(u32, &str)]) -> Vec<(u32, &'static str)> {
     if !ecus.iter().any(|(_, t)| ENGINE.contains(t)) {
         return vec![];
     }
-    CORE.iter().filter(|(a, _)| !ecus.iter().any(|(x, _)| x == a)).cloned().collect()
+    CORE.iter().filter(|(a, _)| !identified(ecus, *a)).cloned().collect()
 }
 
 /// `[{address, name}]` for the scan reply and the summary.
@@ -57,8 +63,15 @@ pub fn evaluate(adapter: &str, vin: &str, expected_vin: Option<&str>, ecus: &[(u
     let engine = ecus.iter().any(|(_, t)| ENGINE.contains(t));
     out.push(Check { name: "engine computer", ok: engine, detail: if engine { "answered".into() } else { "no PGM-FI answered: ignition ON? engine running?".into() } });
     for (a, n) in CORE {
-        let ok = ecus.iter().any(|(x, _)| *x == a);
-        out.push(Check { name: n, ok, detail: if ok { format!("0x{a:02X} answered") } else { format!("0x{a:02X} did not answer: no {n} data will be recorded") } });
+        let ok = identified(ecus, a);
+        let detail = if ok {
+            format!("0x{a:02X} answered")
+        } else if ecus.iter().any(|(x, _)| *x == a) {
+            format!("0x{a:02X} answered but remains unidentified. No {n} data will be recorded.")
+        } else {
+            format!("0x{a:02X} did not answer: no {n} data will be recorded")
+        };
+        out.push(Check { name: n, ok, detail });
     }
     if let Some(w) = wakeup {
         let who: Vec<String> = w.iter().map(|a| format!("{a:02X}")).collect();
@@ -96,6 +109,15 @@ mod tests {
         let got = [(0x0E, "PGM-FI"), (0x0E, "CVT"), (0x53, "SRS"), (0x60, "METER")];
         assert_eq!(missing_core(&got), vec![(0x28, "ABS/VSA"), (0x30, "EPS")]);
         assert!(missing_core(&FULL).is_empty());
+    }
+
+    #[test]
+    fn chassis_ping_is_distinct_from_a_recognized_controller() {
+        let rows = [(0x10, "PGM-FI"), (0x28, "?"), (0x30, "?"), (0x53, "SRS"), (0x60, "METER")];
+        assert_eq!(missing_core(&rows), vec![(0x28, "ABS/VSA"), (0x30, "EPS")]);
+        let checks = evaluate("elm", "1HGCR2F30FA000001", None, &rows, Some(&[0x28, 0x30]));
+        assert!(!passed(&checks));
+        assert_eq!(checks.iter().filter(|c| !c.ok && c.detail.contains("unidentified")).count(), 2);
     }
 
     #[test]

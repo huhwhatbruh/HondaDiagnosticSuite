@@ -28,7 +28,7 @@ pub fn drive_json(status: Option<&Status>) -> Value {
         "note": format!("Recording {} · saved per VIN", clock(t.duration_s)),
         "message": "",
         "stats": [
-            stat("Distance", fmt(t.distance_km * MI), "mi", "integral of vehicle speed over time"),
+            stat("Distance", fmt(t.distance_km * MI), "mi", "Integrated speed, adjusted over reliable whole-kilometre odometer intervals when available"),
             stat(engine_label, clock(engine_s), "", engine_hint),
             stat("Fuel used", fuel.map_or_else(dash, |l| format!("{:.2}", l / GAL)), unit_if(fuel.is_some(), "gal"),
                  "the engine's own fuel counter, else estimated from airflow"),

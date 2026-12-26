@@ -49,6 +49,7 @@ fn main() {
                 QmlFile::from("qml/RunningBars.qml"),
                 QmlFile::from("qml/Table.qml"),
                 QmlFile::from("qml/HistoryView.qml"),
+                QmlFile::from("qml/DriveComparison.qml"),
                 QmlFile::from("qml/GlanceCard.qml"),
                 QmlFile::from("qml/MapsCard.qml"),
                 QmlFile::from("qml/ReferenceTab.qml"),

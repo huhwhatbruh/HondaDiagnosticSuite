@@ -3,6 +3,7 @@
 //! Each has a thin binary in src/bin/.
 pub mod abs_probe;
 pub mod diagh_session;
+mod comparison;
 pub mod drive_series;
 pub mod elm_addressing;
 pub mod pat_session;

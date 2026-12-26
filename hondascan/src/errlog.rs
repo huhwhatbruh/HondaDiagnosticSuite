@@ -23,7 +23,7 @@ pub fn read(root: &Path) -> Vec<Value> {
 /// Keep one error. `adapter` is the adapter's kind (`elm`, `gd101-j2534`), never its port. Best effort: a store that cannot be
 /// written loses the entry, never the request.
 pub fn record(root: &Path, method: &str, adapter: &str, kind: &str, message: &str) {
-    if kind == "TypeError" || crate::preflight::simulated(adapter) {
+    if kind == "TypeError" || crate::preflight::simulated(adapter) || adapter == "replay" || adapter.starts_with("replay:") {
         return;
     }
     let mut all = read(root);

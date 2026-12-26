@@ -110,6 +110,7 @@ struct SigStat {
     unit: String,
     stat: Stat,
     last: Val,
+    observed_at: Option<f64>,
 }
 
 pub struct Recorder {
@@ -125,6 +126,9 @@ pub struct Recorder {
     scan_s: f64,
     /// Who answered the scan's all-ECU wakeup (None: none was sent); shown in the summary only when set.
     pub wakeup: Option<Vec<u32>>,
+    pub chassis_checks: Vec<Value>,
+    /// Explicit address filter on a partial scan. Unrequested systems are untested.
+    pub(crate) scan_addresses: Option<Vec<u32>>,
     /// Length-prefixed JDM chassis number from F190 when no 17-char VIN was returned; read-only metadata, shown only when set.
     pub chassis: Option<String>,
     pub trip: Trip,
@@ -140,11 +144,12 @@ pub struct Recorder {
     pub gone: Vec<Value>,
     pub cleared: Vec<Value>,
     pub reads_ok: u64,
-    pub reads_failed: u64,
+    pub reads_failed: u64,              // reads that got no answer while the car was on
+    pub reads_refused: u64,             // reads the ECU declined with a negative response
     rejected: Vec<(String, String)>,    // "system DID" -> error: the ECU answered with a negative response
     unanswered: Vec<(String, u64)>,     // "system DID" -> reads that got no answer (timeout, transport error)
     silence: BTreeMap<(u32, String), u64>, // (address, key) -> unanswered reads since that ECU last answered
-    car_off_timeouts: u64,              // unanswered reads excused from `unanswered` when the session ended `car off`
+    pub car_off_timeouts: u64,          // unanswered reads excused from `unanswered` when the session ended `car off`
     latency: Vec<(String, Stat)>,       // system -> Stat, in ms
     t_flush: Instant,
     t_summary: Instant,
@@ -179,10 +184,10 @@ impl Recorder {
         let prior = store.prior_maps(vin, sid, 30);
         let maps = limits.map_or_else(|| Maps::new(&prior), |(warm, min_cell)| Maps::with_limits(&prior, warm, min_cell));
         let r = Recorder {
-            store, capture, vin: vin.into(), adapter: adapter.into(), ecus, t0, journal, sid, prev_codes, scan_s, wakeup: None, chassis: None,
+            store, capture, vin: vin.into(), adapter: adapter.into(), ecus, t0, journal, sid, prev_codes, scan_s, wakeup: None, chassis_checks: vec![], scan_addresses: None, chassis: None,
             trip: Trip::new(), maps, condition: Condition::new(), alerts: Alerts::new(), stats: vec![], last_sample: HashMap::new(),
             codes: vec![], selftests: SelfTests::default(), first_read: HashSet::new(), appeared: vec![], gone: vec![], cleared: vec![],
-            reads_ok: 0, reads_failed: 0, rejected: vec![], unanswered: vec![], silence: BTreeMap::new(), car_off_timeouts: 0, latency: vec![],
+            reads_ok: 0, reads_failed: 0, reads_refused: 0, rejected: vec![], unanswered: vec![], silence: BTreeMap::new(), car_off_timeouts: 0, latency: vec![],
             t_flush: Instant::now(), t_summary: Instant::now(), identified: HashSet::new(), woken: HashSet::new(),
         };
         r.journal.event("session_start", json!({"vin": vin, "adapter": adapter, "scan_s": scan_s, "ecus": r.ecus.iter().map(EcuInfo::to_json).collect::<Vec<_>>()}));
@@ -203,7 +208,7 @@ impl Recorder {
             let idx = match self.stats.iter().position(|(k, _)| *k == key) {
                 Some(p) => p,
                 None => {
-                    self.stats.push((key, SigStat { symbol: d.symbol.clone(), unit: d.unit.clone(), stat: Stat::default(), last: Val::Null }));
+                    self.stats.push((key, SigStat { symbol: d.symbol.clone(), unit: d.unit.clone(), stat: Stat::default(), last: Val::Null, observed_at: None }));
                     self.stats.len() - 1
                 }
             };
@@ -212,6 +217,9 @@ impl Recorder {
             }
             let st = &mut self.stats[idx].1;
             st.last = v.clone();
+            // A phone can fetch the same cached reading several times. Use the
+            // group observation clock for timing, never the HTTP poll clock.
+            st.observed_at = LIVE.contains(&kind).then_some(t);
             if let Some(n) = v.num() {
                 st.stat.add(n);
             }
@@ -246,7 +254,11 @@ impl Recorder {
     /// A read that failed. `refused`: the ECU said no (negative response); otherwise it did not answer, which on a car that is
     /// on points at a timeout (P2) too short for it.
     pub fn failed(&mut self, ecu: &EcuInfo, did: i64, err: &str, refused: bool) {
-        self.reads_failed += 1;
+        if refused {
+            self.reads_refused += 1;
+        } else {
+            self.reads_failed += 1;
+        }
         let key = format!("{} {:04X}", ecu.name(), did);
         let first = !self.rejected.iter().any(|(k, _)| *k == key) && !self.unanswered.iter().any(|(k, _)| *k == key);
         if refused {
@@ -295,6 +307,7 @@ impl Recorder {
             .iter()
             .map(|((system, did, _), st)| {
                 json!({"system": system, "did": did, "symbol": st.symbol, "unit": st.unit, "value": val_json(&st.last),
+                       "observed_at": st.observed_at,
                        "lo": (st.stat.n > 0).then_some(st.stat.lo), "hi": (st.stat.n > 0).then_some(st.stat.hi)})
             })
             .collect()
@@ -446,7 +459,8 @@ impl Recorder {
             "ended": if reason.is_some() { json!(now()) } else { Value::Null }, "end_reason": reason,
             "duration_s": round_to(now() - self.t0, 1), "scan_s": self.scan_s,
             "ecus": self.ecus.iter().map(EcuInfo::to_json).collect::<Vec<_>>(),
-            "reads": {"ok": self.reads_ok, "failed": self.reads_failed}, "rejected": rejected, "unanswered": unanswered,
+            "reads": {"ok": self.reads_ok, "failed": self.reads_failed, "refused": self.reads_refused, "car_off": self.car_off_timeouts},
+            "rejected": rejected, "unanswered": unanswered,
             "latency_ms": lat, "trip": trip, "maps": self.maps.out(),
             // Rust-only (no Python original to port from): the factory-calibration checks in maps.rs, kept out
             // of "maps" and "notes" above so those two stay byte-for-byte comparable with the frozen fixtures.
@@ -462,11 +476,11 @@ impl Recorder {
         if let Some(w) = &self.wakeup {
             out["wakeup"] = json!(w); // only when sent, so the frozen summaries of earlier sessions stay comparable
         }
+        if !self.chassis_checks.is_empty() {
+            out["chassis_checks"] = json!(self.chassis_checks);
+        }
         if let Some(c) = &self.chassis {
             out["chassis"] = json!(c); // only when read, so existing summaries stay unchanged
-        }
-        if self.car_off_timeouts > 0 {
-            out["car_off_timeouts"] = json!(self.car_off_timeouts);
         }
         let missing = self.missing_core();
         if !missing.is_empty() {
@@ -478,6 +492,15 @@ impl Recorder {
     /// The systems every CAN Honda has (preflight.rs) that did not answer the scan.
     pub fn missing_core(&self) -> Vec<(u32, &'static str)> {
         let got: Vec<(u32, &str)> = self.ecus.iter().map(|e| (e.address, e.system_type.as_str())).collect();
+        if let Some(addresses) = &self.scan_addresses {
+            // An explicitly targeted check can have a recorded refusal or
+            // timeout even when the engine was outside the requested set.
+            return crate::preflight::CORE.into_iter().filter(|(a, _)| {
+                addresses.contains(a) && !crate::preflight::identified(&got, *a)
+                    && (got.iter().any(|(_, t)| crate::honda::ENGINE.contains(t))
+                        || self.chassis_checks.iter().any(|check| check["address"] == *a))
+            }).collect();
+        }
         crate::preflight::missing_core(&got)
     }
 
@@ -551,6 +574,7 @@ impl Recorder {
                     let excused = n.min(self.unanswered[p].1);
                     self.unanswered[p].1 -= excused;
                     self.car_off_timeouts += excused;
+                    self.reads_failed = self.reads_failed.saturating_sub(excused);
                     if self.unanswered[p].1 == 0 {
                         self.unanswered.remove(p);
                     }
@@ -654,6 +678,9 @@ fn group_line(label: &str, cells: &[CellNote]) -> String {
     let rpm = cover(cells.iter().map(|c| c.rpm), 0);
     let load = cover(cells.iter().map(|c| c.load), 1);
     let word = if k == 1 { "cell" } else { "cells" };
+    if label == "knock retard" && own == 0 && cells.iter().all(|c| c.load.0 >= crate::alerts::KNOCK_LOAD) {
+        return format!("Knock retard under load exceeded the {:.1}° reference in {k} {word} across {rpm} rpm, {load} g/rev. Highest mean: {}. Each cell had fewer than {MIN_SESSIONS} qualifying earlier sessions. This timing adjustment alone does not confirm combustion knock.", crate::maps::KNOCK_FLAG, worst.head);
+    }
     format!("{label} flagged in {k} {word} across {rpm} rpm, {load} g/rev; worst: {} {tag}", worst.head)
 }
 

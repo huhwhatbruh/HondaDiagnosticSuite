@@ -3,16 +3,63 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
-## [Unreleased]
+## [0.13.0]
+
+> **Christmas release.** Thank you to everyone who tested builds, sent vehicle reports and helped improve Honda Diagnostic Suite this year. Merry Christmas and happy holidays!
 
 ### Added
-- **Digital twin fitted plant and drive replay.** `sim:accord2015-twin` plant constants are fitted to recorded 2015 Accord
-  drives (warm idle 721 rpm, rpm/airflow/manifold-pressure/ignition surfaces, 84.5 °C thermostat plateau) and its DID
-  encodings match recorded frames (`PBAENAN` manifold pressure, `IGENAN` ignition bytes 50-51, CVT speed-sensor scale).
-  `hondascan-twin` adds `replay` and `fidelity` operations to follow a recorded drive profile and report per-channel
-  mean-absolute-error against it.
+- **Recorded drive review.** Select a completed drive in History and choose **Compare with simulator**
+  to inspect a 2015 Accord 2.4 CVT replay. The charts show paired readings, a two-minute zoom, the
+  recorded peak and the largest model error. The comparison runs separately from live scanning.
+  In source builds, `drive-series FRAMES.LOG --save-review` saves an optional review next to the original summary.
+- **Accord digital twin.** The replay and fidelity commands now accept raw drive logs. Recorded CVT
+  shift-map and pedal inputs improve the engine-speed, airflow, cam angle and ignition estimates.
+  The warm-up model uses the recorded outside temperature when available.
+- **High-load CVT replay.** History separates the engine-speed estimate based on road speed,
+  throttle history and shift state from reconstructions using a recorded throttle command or
+  pulley ratio. Replay models gradual climbs, kickdowns and throttle release, and aligns pulley
+  readings within a single shift map. The high-load chart shows errors using driver inputs alone.
+  Manual drives use the simulated transmission.
+- **Verified Vehicles.** The README and wiki distinguish checked functions from partial scans
+  and community reports. Unlisted models can also work with a compatible adapter and protocol.
 
 ### Fixed
+- **Health reports.** A scan of selected systems, or a scan that could not identify the engine
+  computer, can no longer give the whole car a healthy verdict. Saved reference snapshots retain
+  the same coverage warning. A detected fault still calls for attention.
+- **Drive data.** Unavailable wheel speeds are excluded from the agreement percentage and outlier
+  count. The filter for high lambda readings at idle now keeps readings above 1,000 rpm visible.
+- **Chassis discovery.** CAN ELM327 and raw CAN adapters now check for missing EPS and ABS data
+  after identifying controllers that answered the Honda wake request. Even in a single-system scan,
+  another controller’s wake reply can establish that the bus is active. A silent direct read gets
+  one retry if a fresh wake finds a responder. A refusal or interrupted transfer ends the check.
+  A delayed reply to a different request can no longer confirm a presence check. An ABS or EPS
+  controller that answers the ping but returns no identification data remains unavailable in
+  preflight and scan results. A late ping cannot trigger a duplicate read after a refusal.
+  Partial scans flag only systems you selected. The scan screen and session summary distinguish a
+  refusal from silence and an incomplete transfer. Drive comparisons show wheel speeds reported
+  through the powertrain separately from direct ABS and EPS replies.
+  The overview keeps unavailable systems visible after the scan notice closes. Health reports
+  and saved reference snapshots retain those gaps even when every responding system is clear.
+- **Windows adapter discovery.** Driver lookup keeps the selected 32-bit or 64-bit registry view
+  and prefers the DLL that matches the scanner process. If the serial port list is empty, the scanner
+  checks USB COM names against live Windows mappings.
+- **Opt-in reports.** Scans, ECU identities and trouble codes now come from completed adapter sessions.
+  Simulated and replayed sessions stay out of reports even when they share a VIN with a real scan.
+- **Vehicle coverage.** Corrected the 2020 Accord Hybrid entry and removed two unverified ELM327
+  entries. Direct ABS and EPS communication on the 2015 Accord remains unconfirmed.
+- **Simulated idle.** The stationary Accord demo now supplies warm idle readings. Its five scripted
+  trouble codes remain visible without extra charging and fuel-trim warnings from empty fields.
+- **Mileage.** Long, uninterrupted drives can use whole-kilometre odometer intervals to correct the
+  speed integral. The Accord simulator reports whole miles on the cluster and kilometres at the PCM.
+- **Recording accuracy.** Capture replay discards broken frame sequences. When the injector signal is
+  available, the airflow fuel estimate uses pulse width from the same engine reply to identify fuel cut.
+- **Drive peaks.** Performance includes readings recorded before you opened the screen. New drive summaries
+  in History show estimated peak horsepower and torque. Reset clears the display and keeps the saved drive intact.
+- **ABS and EPS probe (issue #27).** Step 4 restores the default session, wakes each target and retries silent
+  reads up to twice. It reports attempts separately and captures the full multi-frame exchange.
+- **macOS K-line (issue #28).** Serial ports now request 10400 baud through IOSSIOSPEED. Slow initialization remains
+  limited to Linux and Windows.
 - **IDAS identity and help pages on 2017 CR-V (issue #29).** `read_ecu_info` now finds ECU ID signals named `ECU-IDn` as well as
   `ECUIDn`, so IDAS's `ECU-ID5` on DID `A800` byte 4 populates `ecu_id`. Signal help now also uses HDS's own screen link for
   a symbol (`signals.csv` -> `help_screens.csv`, resolved into the new `signal_help_links` table by `build-db`) when the symbol
@@ -23,11 +70,19 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   sections) is printed below its description with the page key and repeated title/code headings removed, wrapped to 100 columns.
   Pages that only repeat the code and description are left out. `--mask` accepts hex (`0xFF`) and decimal (`255`) spellings of
   the status mask byte (0..=0xFF), as it already did on main.
+- **Session refusals, drive summaries and wheel-speed outliers.** Groups refused with `NRC 0x33` (`securityAccessDenied`, e.g.
+  `CANFI 2682`) are now cached for the session alongside `NRC 0x31` instead of being retried every 10 minutes. Key-off engine
+  spin-down (`< 550 rpm`, stationary, zero injector pulse or fuel cut) is excluded from minimum running RPM and running battery
+  voltage. Saturated wideband lift-off fuel-cut readings (`LAMBDA >= 1.35`) no longer skew idle map cells into false lean
+  warnings. Full-rate drive reviews now list moving single-wheel speed outliers (`>= 4 km/h` from the median of the other three
+  wheels in `2322`). The Accord digital twin uses the two-parameter NTC Beta divider curve for `TA`, keeps `TA` synced during
+  key-off cool-down, and updates `LTFT_MEAN` to the 14-drive pooled mean (`1.0054`).
 - **macOS clippy build (issue #29).** `hondascan-gui/src/bundled.rs` imports `std::path::Path` only where it is used
   (Linux or tests), so `cargo clippy --all-targets -- -D warnings` is clean on macOS.
 - **Performance power estimate and simulated car drive/temperature.** Power now, Peak power and Peak torque only count
   readings while the car is moving (`VSP` above 0 km/h) and engine airflow is above 4.0 g/s, so parked idle (~4 g/s) and
-  fuel-cut coasting show `—` instead of 5 hp and no longer set a 5 hp peak. Power now returns to `—` at idle/coast after a pull
+  low-airflow coasting show `—`. Once injector pulse width has reported a positive value, a zero or missing pulse
+  also suppresses the estimate. Speed, engine speed and airflow must come from the same response. Power now clears at idle
   while the peaks keep the pull until Reset. `sim:drive` now starts at the launch from 0 km/h (10 s into the 140 s cycle) and
   reports CVT fluid temperature on `0x2301`/`0x2311` warming from ambient instead of `-40 °F`; default `sim` reports ambient
   CVT fluid temperature too. (The cycle segments and simulated drive golden values are unchanged.)
@@ -110,9 +165,11 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   reads are due; fast adapters keep the idle-slot behavior.
 - **The drive summary no longer calls ERUNTM engine-spinning time.** It is labeled `PCM Eng Run Time (ERUNTM)`,
   because on the 2015 Fit it kept counting through a 119-second idle-stop engine-off interval.
-- **Car-off read timeouts are explained in the session summary.** When a session ends with `car off` and trailing
-  unanswered reads are removed from `unanswered`, `summary.json` now records `car_off_timeouts` (omitted when zero)
-  and `summary.md` appends `(N at car off)` to the failed-read count, keeping `reads.failed` as the total.
+- **Read outcomes are counted separately.** Session summaries now report `reads.ok`, `reads.failed` (reads that got
+  no answer while the car was on), `reads.refused` (control-unit negative responses such as unsupported or
+  security-protected groups) and `reads.car_off` (trailing timeouts excused when a session ended `car off`).
+  `summary.md` and the desktop status use the same split, so normal refusals and power-off tails are no longer
+  counted as failed reads. Older summaries with one failed total still display.
 - **JDM chassis numbers in `F190` are recorded as separate read-only metadata.** When no 17-character ISO 3779 VIN
   is returned, a valid length-prefixed, zero-padded JDM chassis number (such as `GK3-1234567`) is saved as `chassis`
   in `summary.json` and shown in the `summary.md` header while `vin` stays `UNKNOWN`. The strict 17-character VIN

@@ -280,24 +280,50 @@ fn wrong_bitness_hint(e: &libloading::Error) -> &'static str {
     if cfg!(windows) && e.to_string().contains("193") { " (a 32-bit J2534 DLL loads only into the 32-bit hondascan, a 64-bit one only into the 64-bit)" } else { "" }
 }
 
-/// [(name, library path)] of the J2534 devices installed on this machine (Windows registry, 04.04 API, both the 64-bit and the
-/// 32-bit view). Always empty off Windows, where `j2534:` takes the library path.
-#[cfg(windows)]
-pub fn registered_libraries() -> Vec<(String, String)> {
-    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+// A registered name may have two DLLs. Both name lookup and gd101_library
+// take the first match, so prefer the backend's own registry view.
+#[cfg(any(windows, test))]
+fn libraries_by_view(native64: bool, mut read: impl FnMut(bool) -> Vec<(String, String)>) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
-    for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
-        let Ok(root) = winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(r"SOFTWARE\PassThruSupport.04.04", KEY_READ | view) else { continue };
-        for vendor in root.enum_keys().filter_map(Result::ok) {
-            let Ok(k) = root.open_subkey(&vendor) else { continue };
-            let Ok(lib) = k.get_value::<String, _>("FunctionLibrary") else { continue };
-            let name = k.get_value::<String, _>("Name").unwrap_or(vendor);
-            if !out.iter().any(|(_, l)| l.eq_ignore_ascii_case(&lib)) {
+    for view64 in [native64, !native64] {
+        for (name, lib) in read(view64) {
+            if !lib.trim().is_empty() && !out.iter().any(|(_, l)| l.eq_ignore_ascii_case(&lib)) {
                 out.push((name, lib));
             }
         }
     }
     out
+}
+
+#[test]
+fn windows_j2534_prefers_native_view_and_keeps_other_only_devices() {
+    let read = |view64| vec![
+        ("GODIAG".into(), if view64 { "PT64.dll" } else { "PT32.dll" }.into()),
+        ("shared".into(), if view64 { "Other.dll" } else { "OTHER.DLL" }.into()),
+        ("empty".into(), String::new()),
+    ];
+    let x86 = libraries_by_view(false, read);
+    assert_eq!(x86.iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["PT32.dll", "OTHER.DLL", "PT64.dll"]);
+    assert_eq!(libraries_by_view(true, read)[0].1, "PT64.dll");
+    let only32 = libraries_by_view(true, |view64| if view64 { vec![] } else { read(false) });
+    assert_eq!(only32[0].1, "PT32.dll");
+}
+
+/// [(name, library path)] of the J2534 devices installed on this machine (Windows registry, 04.04 API, both views).
+#[cfg(windows)]
+pub fn registered_libraries() -> Vec<(String, String)> {
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+    libraries_by_view(cfg!(target_pointer_width = "64"), |view64| {
+        // Use the same WOW64 view for every open, including the vendor subkey.
+        let flags = KEY_READ | if view64 { KEY_WOW64_64KEY } else { KEY_WOW64_32KEY };
+        let Ok(root) = winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(r"SOFTWARE\PassThruSupport.04.04", flags) else { return vec![] };
+        root.enum_keys().filter_map(Result::ok).filter_map(|vendor| {
+            let k = root.open_subkey_with_flags(&vendor, flags).ok()?;
+            let lib = k.get_value::<String, _>("FunctionLibrary").ok()?;
+            let name = k.get_value::<String, _>("Name").unwrap_or(vendor);
+            Some((name, lib))
+        }).collect()
+    })
 }
 
 #[cfg(not(windows))]

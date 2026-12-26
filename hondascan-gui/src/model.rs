@@ -241,6 +241,10 @@ pub mod qobject {
         #[cxx_name = "historySession"]
         fn history_session(self: Pin<&mut Self>, id: i32);
 
+        #[qinvokable]
+        #[cxx_name = "compareDrive"]
+        fn compare_drive(self: Pin<&mut Self>);
+
         /// The open system's data reference (reference::reference_json) for a search: a long table, so it is asked for, not pushed.
         #[qinvokable]
         fn reference(self: &Self, query: &QString) -> QString;
@@ -357,6 +361,7 @@ pub struct AppModelRust {
     backend: Option<Arc<Backend>>,
     settings: Option<crate::settings::Store>,
     ecu_list: Vec<Ecu>,
+    missing_systems: Vec<String>,
     dtc_state: HashMap<String, DtcState>,
     read_codes: ReadCodes,
     history_state: History,
@@ -389,7 +394,7 @@ impl Default for AppModelRust {
             link: 0, scanning: false, vin: QString::default(), adapter: QString::default(), adapters: QString::from("[]"),
             last_adapter: QString::default(), ecus: QString::from("[]"), dtcs: QString::from("{}"), health: QString::from("{}"),
             engine: QString::from("{}"), glances: QString::from("[]"), glances_live: QString::from("[]"), status: QString::from("{}"), system: QString::from("{}"), system_live: QString::from("{}"), drive: QString::from("{}"), maps: QString::from("{}"), history: QString::from("{}"), selftests: QString::from("null"), selfcheck: QString::from("{}"), car_wires: QString::from("[]"), car_body: QString::from("{}"), maintenance: QString::from("{}"), condition: QString::from("{}"), freeze_info: QString::from("{}"), act: QString::from("null"), actuator: QString::from("{}"), writes: QString::from("{}"), write_running: QString::default(), read_checked: QString::from("{}"), kline: q(&crate::kline::Kline::default().view()), kline_state: Default::default(), perf: q(&crate::perf::Perf::default().view()), perf_state: Default::default(), perf_on: false, version: QString::default(), backend_error: QString::default(), share_ask: false, share_can: false, share_on: false, share_text: QString::default(), theme: QString::default(), reduce_motion: false,
-            backend: None, settings: None, ecu_list: Vec::new(), dtc_state: HashMap::new(), read_codes: ReadCodes::default(), history_state: History::default(), map_sel: "IG".into(), status_data: None, self_check: None, self_check_err: None, backend_version: String::new(), settings_writable: false, maintenance_data: None, maintenance_err: None, last_report: None, act_tests: Vec::new(), act_status: None, write_fns: Vec::new(), catalogs: HashMap::new(), catalog_errors: HashMap::new(),
+            backend: None, settings: None, ecu_list: Vec::new(), missing_systems: Vec::new(), dtc_state: HashMap::new(), read_codes: ReadCodes::default(), history_state: History::default(), map_sel: "IG".into(), status_data: None, self_check: None, self_check_err: None, backend_version: String::new(), settings_writable: false, maintenance_data: None, maintenance_err: None, last_report: None, act_tests: Vec::new(), act_status: None, write_fns: Vec::new(), catalogs: HashMap::new(), catalog_errors: HashMap::new(),
             glance_polls: DEFS.iter().map(|_| None).collect(), sysview: None, watching: None, status_at: Instant::now(), status_busy: false,
         }
     }
@@ -451,6 +456,7 @@ impl qobject::AppModel {
             let mut health = serde_json::to_value(health_summary(&r.ecu_list, &r.dtc_state)).unwrap_or_default();
             // the systems whose codes are not known (not read, not being read, or the read failed): never shown as "no codes"
             health["unread"] = unread(&r.ecu_list, &r.dtc_state).iter().map(|e| json!(info(&e.system_type, &e.display).name)).collect();
+            health["unavailable"] = json!(r.missing_systems);
             (dtcs_json(&r.dtc_state), health)
         };
         self.as_mut().set_dtcs(q(&dtcs));
@@ -463,6 +469,7 @@ impl qobject::AppModel {
         {
             let mut r = self.as_mut().rust_mut();
             r.ecu_list.clear();
+            r.missing_systems.clear();
             r.dtc_state.clear();
             r.glance_polls = DEFS.iter().map(|_| None).collect();
             r.sysview = None;
@@ -675,6 +682,7 @@ impl qobject::AppModel {
         {
             let mut rm = self.as_mut().rust_mut();
             rm.ecu_list = s.ecus;
+            rm.missing_systems = s.missing.into_iter().map(|m| m.name).collect();
             let keys: Vec<String> = rm.ecu_list.iter().map(Ecu::key).collect();
             rm.dtc_state.retain(|k, _| keys.contains(k)); // a rescan that no longer finds a system drops its codes
             rm.glance_polls = DEFS.iter().map(|_| None).collect();
@@ -739,6 +747,10 @@ impl qobject::AppModel {
                 let was = self.rust().act_status.as_ref().is_some_and(|x| x.active);
                 if a.active || was { self.as_mut().rust_mut().act_status = Some(a); self.as_mut().publish_ops(); }
             }
+            if let Some(s) = &status {
+                self.as_mut().rust_mut().perf_state.recorded(s);
+                if self.rust().perf_on { self.as_mut().publish_perf(); }
+            }
             self.as_mut().set_status(q(&v));
             self.as_mut().set_drive(q(&drive_json(status.as_ref())));
             let sel = self.rust().map_sel.clone();
@@ -778,6 +790,7 @@ impl qobject::AppModel {
             let mut rm = self.as_mut().rust_mut();
             rm.dtc_state.clear();
             rm.ecu_list = s.ecus;
+            rm.missing_systems = s.missing.into_iter().map(|m| m.name).collect();
             let ecus = rm.ecu_list.clone();
             rm.read_codes.sync(&ecus);
             rm.glance_polls = DEFS.iter().map(|_| None).collect();

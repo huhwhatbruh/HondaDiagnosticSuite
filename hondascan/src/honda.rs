@@ -5,6 +5,7 @@ use crate::memory::{MemoryPolicy, FORMATS};
 use crate::transport::Adapter;
 use crate::transport::can::CaptureLog;
 use crate::uds::{nrc_name, DtcRecord, UdsClient, UdsError, TESTER_PRESENT};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -30,6 +31,32 @@ pub fn rx_id(addr: u32) -> u32 {
 
 /// What each DID probe returned (None: no positive reply), shared by the rules of one address.
 pub type Probes = HashMap<u16, Option<Vec<u8>>>;
+
+// The two physical identification groups in discovery order.
+const CHASSIS_GROUPS: [(u32, u16); 2] = [(0x30, 0x4800), (0x28, 0x4000)];
+
+/// A positive service echo alone has no identification data. Both the normal
+/// rule probe and the fallback must use the same test and failure categories.
+fn chassis_data(check: &mut Value, result: Result<Vec<u8>, UdsError>) -> std::io::Result<Option<Vec<u8>>> {
+    let status = match result {
+        Ok(bytes) if !bytes.is_empty() => {
+            check["status"] = json!("data");
+            check["bytes"] = json!(bytes.len());
+            return Ok(Some(bytes));
+        }
+        Ok(_) => "empty",
+        Err(UdsError::Negative { nrc, .. }) => {
+            check["nrc"] = json!(nrc);
+            "negative"
+        }
+        Err(UdsError::NoResponse(_)) => "no_response",
+        Err(UdsError::Transport(_)) => "transport_error",
+        Err(UdsError::Io(e)) => return Err(e),
+        _ => "error",
+    };
+    check["status"] = json!(status);
+    Ok(None)
+}
 
 #[derive(Debug, Clone)]
 pub struct Ecu {
@@ -159,8 +186,10 @@ pub struct HondaCan {
     allow_clear: bool,
     clients: HashMap<u32, UdsClient>,
     pub functional: bool, // requests go out on OBD_FUNCTIONAL_ID, the reply filter picks the ECU
-    /// Addresses that answered the all-ECU wakeup of the last `present`; None when none was sent (ELM, K-line).
+    /// Addresses that answered the last all-ECU wakeup. None when no wakeup was sent.
     pub last_wakeup: Option<Vec<u32>>,
+    /// Physical fallback outcomes and failed identification reads from the latest discovery.
+    pub last_chassis_checks: Vec<Value>,
     /// The session's frame log, when one is attached. A write refuses to run without it.
     pub capture: Option<Arc<CaptureLog>>,
 }
@@ -182,7 +211,7 @@ fn io_of_ref(e: &UdsError) -> Result<(), std::io::Error> {
 
 impl HondaCan {
     pub fn new(adapter: Arc<dyn Adapter>, db: Arc<Database>, allow_clear: bool) -> HondaCan {
-        HondaCan { adapter, db, allow_clear, clients: HashMap::new(), functional: false, last_wakeup: None, capture: None }
+        HondaCan { adapter, db, allow_clear, clients: HashMap::new(), functional: false, last_wakeup: None, last_chassis_checks: vec![], capture: None }
     }
 
     /// A note in the frame log (write start/stop, refusals); no-op without a log.
@@ -301,26 +330,49 @@ impl HondaCan {
     }
 
     /// The addresses that answer TesterPresent (3E 00), each on its own id; if none does, the ones that answer it on
-    /// OBD_FUNCTIONAL_ID, and from then on every request goes there (see `use_functional`). On raw CAN the all-ECU wakeup
+    /// OBD_FUNCTIONAL_ID, and from then on every request goes there (see `use_functional`). On CAN the all-ECU wakeup
     /// (`wakeup`: HDS's discovery sends it first, `test.dll` FUN_10001432, README "Not confirmed yet") goes out before the
     /// per-address requests; its answers are not counted (only a physical answer makes a system usable) but kept in `last_wakeup` for the session summary.
     pub fn present(&mut self, addresses: &[u32], timeout: f64) -> Result<Vec<u32>, std::io::Error> {
-        let mut addresses = addresses.to_vec();
-        addresses.sort();
+        self.scan_presence(addresses, timeout, false).map(|(found, _)| found)
+    }
+
+    /// Only discovery may postpone a part of the physical sweep. All other callers
+    /// (including ignition monitoring) need a complete presence list immediately.
+    fn scan_presence(&mut self, addresses: &[u32], timeout: f64, discovery: bool) -> std::io::Result<(Vec<u32>, Vec<u32>)> {
+        let mut requested = addresses.to_vec();
+        requested.sort_unstable();
         self.last_wakeup = None;
+        let mut pending = requested.clone();
         if self.adapter.has_probe() && self.adapter.has_broadcast() {
-            self.last_wakeup = Some(self.wakeup(timeout)?.into_keys().collect());
+            let wake: Vec<_> = self.wakeup(timeout)?.into_keys().collect();
+            self.last_wakeup = Some(wake.clone());
+            // VEHICLE.umf sub_ad99 identifies the wake responders before checking
+            // missing chassis modules. Retain physical confirmation of each responder.
+            if discovery && self.adapter.supports_chassis_reads()
+                && [0x30, 0x28].iter().any(|a| requested.contains(a) && !wake.contains(a))
+            {
+                let first: Vec<_> = requested.iter().copied().filter(|a| wake.contains(a)).collect();
+                if !first.is_empty() {
+                    let confirmed = self.present_physical(&first, timeout)?;
+                    pending.retain(|a| !wake.contains(a));
+                    if !confirmed.is_empty() {
+                        self.use_functional(false);
+                        return Ok((confirmed, pending));
+                    }
+                }
+            }
         }
-        let mut found = self.present_physical(&addresses, timeout)?;
+        let mut found = self.present_physical(&pending, timeout)?;
         if found.is_empty() && self.adapter.has_broadcast() {
-            found = self.answer_functional(OBD_FUNCTIONAL_ID, &addresses, timeout.max(0.3))?.into_keys().collect();
+            found = self.answer_functional(OBD_FUNCTIONAL_ID, &requested, timeout.max(0.3))?.into_keys().collect();
             if !found.is_empty() {
                 self.use_functional(true);
             }
         } else if !found.is_empty() {
             self.use_functional(false);
         }
-        Ok(found)
+        Ok((found, vec![]))
     }
 
     /// The addresses that answer 3E 00 on 0x18DA<tgt>F1. Adapters with `probe` send every request first and collect the
@@ -374,20 +426,37 @@ impl HondaCan {
         let rules = self.db.can_rules();
         let all: Vec<u32> = rules.keys().map(|a| *a as u32).collect();
         let mut found = vec![];
-        for addr in self.present(addresses.unwrap_or(&all), crate::uds::P2)? {
+        let requested = addresses.unwrap_or(&all);
+        self.last_chassis_checks.clear();
+        let (present, mut pending) = self.scan_presence(requested, crate::uds::P2, true)?;
+        let mut identify = |hc: &mut Self, addr: u32, mut cache: Probes| -> std::io::Result<()> {
             if let Some(p) = progress {
                 p(addr);
             }
-            let mut cache: Probes = HashMap::new();
             let mut fatal: Option<std::io::Error> = None;
+            let mut unavailable = None;
             let rows = rules.get(&(addr as i64)).cloned().unwrap_or_default();
             let mut hits = vec![];
             {
-                let c = self.client(addr);
+                let c = hc.client(addr);
                 let mut probe = |did: u16| -> Option<Vec<u8>> {
                     cache.entry(did).or_insert_with(|| {
-                        
-                        match c.read_did(did) {
+                        let result = c.read_did(did);
+                        if CHASSIS_GROUPS.contains(&(addr, did)) {
+                            let mut check = json!({"address":addr, "did":did, "ping_reply":true});
+                            return match chassis_data(&mut check, result) {
+                                Ok(Some(bytes)) => Some(bytes),
+                                Ok(None) => {
+                                    unavailable = Some(check);
+                                    None
+                                }
+                                Err(e) => {
+                                    fatal = Some(e);
+                                    None
+                                }
+                            };
+                        }
+                        match result {
                             Ok(d) => Some(d),
                             Err(UdsError::Io(e)) => {
                                 fatal = Some(e);
@@ -407,14 +476,80 @@ impl HondaCan {
             if let Some(e) = fatal {
                 return Err(e);
             }
+            if let Some(check) = unavailable {
+                hc.last_chassis_checks.push(check);
+            }
             for (stype, rule_text, hint) in &hits {
-                let system = self.db.vcan_system_for_type(stype, hint).unwrap_or_default();
+                let system = hc.db.vcan_system_for_type(stype, hint).unwrap_or_default();
                 found.push(Ecu { address: addr, system_type: stype.clone(), system, rule: rule_text.clone(), probes: cache.clone() });
             }
             if hits.is_empty() {
                 found.push(Ecu { address: addr, system_type: "?".into(), system: String::new(), rule: "answered, no HDS rule matched".into(), probes: cache });
             }
+            Ok(())
+        };
+        for &addr in &present {
+            identify(self, addr, HashMap::new())?;
         }
+        // A controller can ignore TesterPresent yet serve its data group. On a
+        // working physical CAN path try the requested data group without
+        // switching sessions. Never promote silence or a negative response.
+        // In an EPS-only or ABS-only scan the PCM's wake reply is outside
+        // the requested set. It still shows an active bus. Never issue the
+        // fallback through a cached functional link from a previous scan.
+        let wake_only = present.is_empty() && self.last_wakeup.as_ref().is_some_and(|w| !w.is_empty())
+            && requested.iter().any(|a| matches!(a, 0x28 | 0x30));
+        // A reply to the Honda wake proves the custom header worked even
+        // on ELM. An adapter answering only on its default OBD header has
+        // no such evidence and must stay in functional mode.
+        if self.adapter.supports_chassis_reads() && (wake_only || (!present.is_empty() && !self.functional)) {
+            self.use_functional(false);
+            // VEHICLE.umf sub_ad99 / sub_a2c0: EPS before ABS. Do not add
+            // the unrelated TPMS and AVAS reads of a full factory scan.
+            for (addr, did) in CHASSIS_GROUPS {
+                if requested.contains(&addr) && !present.contains(&addr) {
+                    let [hi, lo] = did.to_be_bytes();
+                    let mut check = json!({"address": addr, "did": did});
+                    let read = [0x22, hi, lo];
+                    let mut result = self.client(addr).request(&read, Some(0.25), Some(0));
+                    // A wake can expire during identification. In the Fit capture
+                    // EPS needed a fresh functional TesterPresent. Give silence
+                    // one more chance on either CAN path. Never retry a refusal
+                    // or broken transfer. Keep the initial wake list separately.
+                    if matches!(result, Err(UdsError::NoResponse(_))) && self.adapter.has_broadcast() {
+                        let wake = self.wakeup(crate::uds::P2)?;
+                        check["retry_wake_reply"] = json!(wake.contains_key(&addr));
+                        if !wake.is_empty() {
+                            check["attempts"] = json!(2);
+                            result = self.client(addr).request(&read, Some(0.4), Some(0));
+                        }
+                    }
+                    // UdsClient has already matched the service and both DID bytes.
+                    if let Some(data) = chassis_data(&mut check, result.map(|r| r[3..].to_vec()))? {
+                        identify(self, addr, HashMap::from([(did, Some(data))]))?;
+                        pending.retain(|a| *a != addr);
+                    }
+                    self.last_chassis_checks.push(check);
+                }
+            }
+        }
+        // A module silent to functional requests may still answer physical
+        // TesterPresent. Sweep only the targets not already confirmed or pinged.
+        if !pending.is_empty() {
+            for addr in self.present_physical(&pending, crate::uds::P2)? {
+                // A late physical ping proves presence. Do not repeat a refused,
+                // empty, interrupted or already retried read during the rule sweep.
+                let mut cache = HashMap::new();
+                if let Some(check) = self.last_chassis_checks.iter_mut().find(|c| c["address"] == addr) {
+                    check["ping_reply"] = json!(true);
+                    if let Some(did) = check["did"].as_u64() {
+                        cache.insert(did as u16, None);
+                    }
+                }
+                identify(self, addr, cache)?;
+            }
+        }
+        found.sort_by_key(|ecu| ecu.address);
         Ok(found)
     }
 

@@ -10,7 +10,8 @@
 //! The report is built from an allow-list, not by scrubbing the history: per car the model part of the VIN (make, descriptor,
 //! model year, plant; never the check digit or the serial), which control units answered with their ids and part numbers,
 //! the trouble codes seen, and per session only how the adapter and the car behaved (which adapter type, how long the scan
-//! took, reads that worked, were refused or went unanswered), and the errors the app's requests returned (errlog.rs: request,
+//! took, reads that worked, were refused by the control unit, got no answer while the car was on, or timed out as the car
+//! switched off), and the errors the app's requests returned (errlog.rs: request,
 //! adapter type, error kind and message, how many times; port names removed). Not in it: the VIN, timestamps, driving data (speed, fuel,
 //! maps, drive statistics), notes, the write audit trail, recordings, paths, the Honda database. Sessions on a simulated car
 //! are left out entirely. Every string is still scrubbed of VIN-shaped words, the data directory and the home directory, as a
@@ -154,10 +155,6 @@ fn draw_id() -> String {
     sha256_hex(&h.finish().to_le_bytes())[..32].to_string()
 }
 
-fn simulated(adapter: &str) -> bool {
-    crate::preflight::simulated(adapter)
-}
-
 fn is_com_port(s: &str) -> bool {
     let bytes = s.as_bytes();
     bytes.len() > 3 && bytes[..3].eq_ignore_ascii_case(b"COM") && bytes[3..].iter().all(u8::is_ascii_digit)
@@ -231,7 +228,7 @@ fn session_entry(s: &Value) -> Value {
 /// The control units of the car as the newest real session found them, with their ids and part numbers (never the serial
 /// numbers the identification services also return).
 fn ecus_of(store: &Store, vin: &str, newest: &Value) -> Vec<Value> {
-    let ids = store.identities(vin);
+    let ids = store.report_identities(vin);
     newest["summary"]["ecus"]
         .as_array()
         .map(|a| a.as_slice())
@@ -258,11 +255,10 @@ pub fn bundle(store: &Store, root: &Path, install_id: &str) -> Option<Value> {
     let vins: Vec<String> = store.vehicles().iter().filter_map(|v| v["vin"].as_str().map(String::from)).collect();
     let mut cars = vec![];
     for vin in &vins {
-        let sessions: Vec<Value> =
-            store.sessions(vin, MAX_SESSIONS * 3).into_iter().filter(|s| !s["ended"].is_null() && !simulated(s["adapter"].as_str().unwrap_or(""))).take(MAX_SESSIONS as usize).collect();
+        let sessions = store.report_sessions(vin, MAX_SESSIONS);
         let Some(newest) = sessions.first() else { continue };
         let codes: Vec<Value> = store
-            .dtc_history(vin)
+            .report_dtc_history(vin)
             .into_iter()
             .map(|c| json!({"system": c["system"], "code": c["code"], "failure_type": c["failure_type"], "kind": c["kind"], "description": c["description"], "sessions": c["sessions"]}))
             .collect();

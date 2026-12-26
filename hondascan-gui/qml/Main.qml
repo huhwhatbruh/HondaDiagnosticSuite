@@ -27,7 +27,10 @@ Window {
     FontLoader { source: "qrc:/assets/fonts/NotoSansMono-Medium.ttf" }
     FontLoader { source: "qrc:/assets/fonts/BarlowSemiCondensed-SemiBold.ttf" }
 
-    Component.onCompleted: AppModel.start()
+    Component.onCompleted: {
+        AppModel.start()
+        if (AppModel.openHint().split("/")[0] === "history") win.view = "history"
+    }
     Timer { id: keyOn; interval: 2500; onTriggered: Theme.ignition = false }
     Connections {
         target: AppModel
@@ -105,7 +108,12 @@ Window {
                     onOpen: key => win.view = key
                     onReadRequested: readDialog.open()
                 }
-                HistoryView { id: history; visible: win.view === "history"; width: parent.width }
+                HistoryView {
+                    id: history; visible: win.view === "history"; width: parent.width
+                    onRevealSession: top => {
+                        if (visible) page.contentY = Math.max(0, Math.min(top, page.contentHeight - page.height))
+                    }
+                }
                 PerfView { id: perf; visible: win.view === "perf"; width: parent.width }
                 SystemView {
                     id: system

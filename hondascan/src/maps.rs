@@ -163,6 +163,12 @@ impl Maps {
             if FUEL.contains(&sym) && (self.fc || self.ect.is_none_or(|e| e < self.warm)) {
                 continue;
             }
+            // Lagged lift-off fuel-cut readings saturate Honda's wideband (1.35..2.0 lambda,
+            // >19.8:1 AFR) on the slower 0x2611 group and skew idle cells into false lean alerts.
+            // Limit the heuristic to idle bins. Keep high lambda under load visible.
+            if sym == "LAMBDA" && ne <= 1000.0 && v >= 1.35 {
+                continue;
+            }
             let cells = &mut self.cells.iter_mut().find(|(s, _)| *s == sym).unwrap().1;
             match cells.iter_mut().find(|(c, _)| *c == cell) {
                 Some((_, c)) => {
@@ -309,5 +315,31 @@ impl Maps {
             ));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::named_from_json;
+
+    #[test]
+    fn a_high_lambda_reading_under_load_stays_in_the_map() {
+        let mut maps = Maps::with_limits(&[], 70.0, 1.0);
+        maps.feed(0.0, &named_from_json(&json!({"NE": 3200, "GAIR": 60, "ECT": 82, "FC": "OFF", "TOUT": 4.0})));
+        maps.feed(0.2, &named_from_json(&json!({"LAMBDA": 1.4})));
+        assert_eq!(maps.out()["signals"]["LAMBDA"]["cells"][0][3], 1.4);
+    }
+
+    #[test]
+    fn saturated_lambda_fuel_cut_spikes_do_not_skew_idle_cells() {
+        let mut maps = Maps::with_limits(&[], 70.0, 1.0);
+        maps.feed(0.0, &named_from_json(&json!({"NE": 720, "GAIR": 5.0, "ECT": 82, "FC": "OFF", "LAMBDA": 1.01})));
+        maps.feed(0.3, &named_from_json(&json!({"NE": 797, "GAIR": 6.5, "ECT": 82, "FC": "OFF", "LAMBDA": 1.374})));
+        maps.feed(0.6, &named_from_json(&json!({"NE": 823, "GAIR": 6.8, "ECT": 82, "FC": "OFF", "LAMBDA": 1.999})));
+        let cells = maps.out()["signals"]["LAMBDA"]["cells"].as_array().unwrap().clone();
+        assert_eq!(cells.len(), 1);
+        assert_eq!(cells[0][2], 1);
+        assert_eq!(cells[0][3], 1.01);
     }
 }

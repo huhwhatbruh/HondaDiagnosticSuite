@@ -121,7 +121,25 @@ pub fn read_car(svc: &mut Service) -> Result<Value, ServiceError> {
     if incomplete_count > 0 {
         problems.push(format!("{incomplete_count} self-test{} not run", if incomplete_count == 1 { "" } else { "s" }));
     }
-    let healthy = unanswered.is_empty() && faults == 0 && pending == 0 && incomplete_count == 0;
+    // Keep partial references useful for the systems read, but never mark them fully healthy.
+    let missing = svc.rec.as_ref().map(|r| r.missing_core()).unwrap_or_default();
+    if !missing.is_empty() {
+        problems.push(format!("fault status unavailable for {}", missing.iter().map(|(_, name)| *name).collect::<Vec<_>>().join(", ")));
+    }
+    // Scan results list only requested addresses. A whole-car verdict also
+    // needs an unrestricted scan and an identified engine computer, even
+    // when a different controller supplied a valid VIN.
+    let coverage_note = if svc.rec.as_ref().is_some_and(|r| r.scan_addresses.is_some()) {
+        Some("Only selected systems were scanned. Run a full scan to check the car.")
+    } else if !ecus.iter().any(|e| crate::honda::ENGINE.contains(&e.system_type.as_str())) {
+        Some("The scan did not identify the engine computer.")
+    } else {
+        None
+    };
+    if let Some(note) = coverage_note {
+        problems.push(note.to_string());
+    }
+    let healthy = problems.is_empty();
 
     Ok(json!({
         "schema": 1,
@@ -129,6 +147,8 @@ pub fn read_car(svc: &mut Service) -> Result<Value, ServiceError> {
         "session": session,
         "adapter": adapter,
         "systems": systems,
+        "missing": crate::preflight::missing_json(&missing),
+        "coverage_note": coverage_note,
         "totals": {"systems": systems.len(), "faults": faults, "pending": pending, "stored": stored, "incomplete": incomplete_count},
         "healthy": healthy,
         "snapshot_ok": snapshot_ok,
@@ -199,6 +219,8 @@ pub fn freeze(svc: &mut Service, vin: &str, label: Option<&str>) -> Result<Value
         "adapter": snapshot["adapter"].clone(),
         "healthy": healthy,
         "systems": snapshot["systems"].clone(),
+        "missing": snapshot["missing"].clone(),
+        "coverage_note": snapshot["coverage_note"].clone(),
         "totals": snapshot["totals"].clone(),
     });
     let sha = audit::sha256_hex(dumps(&payload, Json::Compact).as_bytes());

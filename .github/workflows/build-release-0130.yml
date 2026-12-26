@@ -1,0 +1,66 @@
+name: Build v0.13.0 Release Archives
+on:
+  push:
+    branches: [release-build-0.13.0]
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            dockerfile: .release-build/release-linux.Dockerfile
+            script: .release-build/release-container.sh
+            target_env: ""
+            artifact: hondascan-0.13.0-linux-x86_64
+            glob: "hondascan-gui/dist/hondascan-0.13.0-linux-x86_64.tar.gz*"
+          - name: windows-x86_64
+            dockerfile: .release-build/release-cross.Dockerfile
+            script: .release-build/release-cross.sh
+            target_env: "-e PACKAGE_TARGET=x86_64-pc-windows-gnu"
+            artifact: hondascan-0.13.0-windows-x86_64
+            glob: "hondascan-gui/dist/hondascan-0.13.0-windows-x86_64.zip*"
+          - name: windows-i686
+            dockerfile: .release-build/release-cross.Dockerfile
+            script: .release-build/release-cross.sh
+            target_env: "-e PACKAGE_TARGET=i686-pc-windows-gnu"
+            artifact: hondascan-0.13.0-windows-i686
+            glob: "hondascan-gui/dist/hondascan-0.13.0-windows-i686.zip*"
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: |
+          docker build \
+            --build-arg RUST_VERSION=1.99.1 \
+            --build-arg QT_VERSION=6.8.3 \
+            -t release-img:${{ matrix.name }} \
+            -f ${{ matrix.dockerfile }} .
+      - name: Build release archive
+        env:
+          HONDASCAN_SHARE_ENDPOINT: ${{ secrets.HONDASCAN_SHARE_ENDPOINT }}
+        run: |
+          test -n "$HONDASCAN_SHARE_ENDPOINT" || { echo "Missing release collector setting" >&2; exit 1; }
+          docker run --rm \
+            -e HONDASCAN_SHARE_ENDPOINT \
+            -e HOST_UID=$(id -u) \
+            -e HOST_GID=$(id -g) \
+            ${{ matrix.target_env }} \
+            -v "$PWD:/src" \
+            release-img:${{ matrix.name }} \
+            sh /src/${{ matrix.script }}
+          ls -lh hondascan-gui/dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.glob }}
+          if-no-files-found: error
