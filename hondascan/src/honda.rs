@@ -16,7 +16,7 @@ pub type DtcReadout = (u8, Vec<(DtcRecord, Option<DtcInfo>)>);
 pub const ENGINE: [&str; 2] = ["PGM-FI", "DIESEL"];
 
 pub const FUNCTIONAL_ID: u32 = 0x18DBEFF1;
-/// ISO 15765-4 functional id; the only one the GD101 session of 2026-10-11 got answers on.
+/// ISO 15765-4 functional id.
 pub const OBD_FUNCTIONAL_ID: u32 = 0x18DB33F1;
 /// The ignition module's x variable (engine speed) in the A550 image; any RAM word would do.
 pub const PROBE_ADDRESS: u64 = 0xFFF9_098E;
@@ -259,7 +259,7 @@ impl HondaCan {
             };
         }
         if let Err(UdsError::Negative { nrc: 0x33, .. }) = &r {
-            // the 2015 Accord's PCM accepted the 01/02 key yet kept this read locked (2026-10-20):
+            // Some PCMs accept the 01/02 key yet keep 0x23 locked:
             // the memory gate is the second pair's, 27 03/27 04.
             r = match c.security_access_2() {
                 Ok(()) => c.read_memory(address, length, fmt),
@@ -402,7 +402,7 @@ impl HondaCan {
     }
 
     /// Address requests to 0x18DA<tgt>F1, or to OBD_FUNCTIONAL_ID (`functional`). The 2015 Accord on the GD101
-    /// (2026-10-11) ignored every 0x18DA<tgt>F1 request yet answered 3E 00, 22 F1 90 and OBD-II on 0x18DB33F1. Replies are
+    /// answered 3E 00, 22 F1 90 and OBD-II on 0x18DB33F1 rather than 0x18DA<tgt>F1. Replies are
     /// still told apart by their id. Cause of the physical silence: unconfirmed (`hondascan wakeup` compares the ways).
     pub fn use_functional(&mut self, functional: bool) {
         if functional != self.functional {

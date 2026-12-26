@@ -1,6 +1,6 @@
 //! Live data for Honda CAN systems: turn the bytes of the DIDs a system serves into named values.
 //! Port of hondascan/livedata.py, which documents the part/mask layout and the converter equations (HDS Converter.dll's,
-//! checked against the DLL by hds-xref/tools/convverify.py).
+//! checked against the DLL by convverify.py).
 use crate::big::Big;
 use crate::kwp::KwpError;
 use crate::uds::{DidReader, UdsError};

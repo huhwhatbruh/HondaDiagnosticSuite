@@ -1,21 +1,17 @@
-//! Stateful digital twin of a 2015 Accord 2.4 CVT (K24W1, A550 PCM), offline only.
+//! Stateful digital twin of a CAN Honda 2.4 CVT (A550-family PCM), offline only.
 //!
 //! The twin combines two things the older profiles kept apart:
-//! - the **measured car**: PCM at `0x0E` serving CANFI + CANCVT, SRS at `0x53`, meter at `0x60`, the identities,
-//!   freeze-frame/readiness groups, DIDs answered or refused, and the recorded DTC records from
-//!   `profiles/accord2015_gd101_j2534_drive_home.json.gz` when present (VIN in the profile is already the masked
-//!   placeholder); and
-//! - a **stateful plant** (`TwinState`): ignition, idle/cruise/acceleration/braking route or a replay of a recorded
-//!   drive, K24W1 rpm/airflow/fuel, CVT speeds, thermal warm-up, battery, trims, ignition/knock/VTC, odometer/trip/
+//! - the **reference vehicle**: PCM at `0x0E` serving CANFI + CANCVT, SRS at `0x53`, meter at `0x60`, the identities,
+//!   freeze-frame/readiness groups, DIDs answered or refused, and DTC records loaded from a local profile when present
+//!   (VIN is the masked placeholder); and
+//! - a **stateful plant** (`TwinState`): ignition, idle/cruise/acceleration/braking route or a replay of a local
+//!   capture, rpm/airflow/fuel, CVT speeds, thermal warm-up, battery, trims, ignition/knock/VTC, odometer/trip/
 //!   engine-run counters. `TwinState::step` integrates it; the values written into the live DIDs are deterministic
 //!   from it.
 //!
 //! **Where the numbers come from.** The layout/scaling of every byte comes from `hondascan.db`
-//! (`can_signal_parts`/`converters`) cross-checked against the recorded frames; the identities/refusal map/DTC
-//! records come from the recorded drive. Since 2026-12-23 the *plant constants* are fitted to the two recorded
-//! drives of this car (`accord2015_gd101_j2534`, 6,958 clock samples and
-//! `accord2015_gd101_j2534_drive_home`, 4,805; 11,763 pooled) by `hds-xref/analysis/twin-fit-2026-12-23/fit.py`;
-//! RPM, non-cut airflow and retard were subsequently refitted on seven earlier drives.
+//! (`can_signal_parts`/`converters`). The plant constants are fitted to pooled reference captures;
+//! RPM, non-cut airflow and retard were subsequently refitted on additional captures.
 //! `ReplayTrace` replays a recorded drive through the plant and
 //! `replay_fidelity` scores the plant against the recording channel by channel — the README carries those
 //! measured MAEs. The remaining unmodelled physics (cold-start idle bump, knock probability beyond load, VTC
@@ -37,28 +33,26 @@ pub const ECU_ADDRESS: u32 = 0x0E;
 pub const DEFAULT_VIN: &str = "1HGCR2F3XFA000000";
 /// Profile name in `sim.rs` and `sim:PROFILE` CLI syntax.
 pub const TWIN_PROFILE: &str = "accord2015-twin";
-const RECORDED_PROFILE: &str = "accord2015_gd101_j2534_drive_home";
+const RECORDED_PROFILE: &str = "accord2015_gd101_j2534_replay";
 
-/// Drive-home 7022 bytes 6..8 are whole miles (CAN_METER 7010 FNC_DISTUNIT).
+/// Default reference capture `7022` bytes 6..8 are whole miles (CAN_METER 7010 FNC_DISTUNIT).
 pub const ODO_METER_START_MI: f64 = 172_308.0;
 pub const ODO_METER_START_KM: f64 = ODO_METER_START_MI * crate::trip::KM_PER_MI;
-/// VSP integral / DSTODO over aligned whole-km transitions. Across eight drives
-/// the ratio was 0.9706..0.9764. This is specific to this simulated Accord.
+/// VSP integral / DSTODO over aligned whole-km transitions. Across reference captures
+/// the ratio was 0.9706..0.9764.
 const VSP_PER_ODO: f64 = 0.9745;
 /// The independently reported 2660 PCM counter starts at 277,417 km.
 pub const ODO_PCM_START_KM: f64 = 277_417.0;
-/// Nominal fuel tank used for the level gauge (cc, 60 L; the recordings cannot separate tank size from gauge lag).
+/// Nominal fuel tank used for the level gauge (cc, 60 L; captures cannot separate tank size from gauge lag).
 pub const FUEL_TANK_CC: f64 = 60_000.0;
-/// Fuel level at the start of the drive-home recording (`2613` `FLI` byte 11 = 235 -> 92.2 %, `FLEVELF` 922).
+/// Starting fuel level in the reference profile (`2613` `FLI` byte 11 = 235 -> 92.2 %, `FLEVELF` 922).
 pub const FUEL_PCT_START: f64 = 92.2;
-/// `ERUNTM` at the start of the drive-home recording: the PCM had just restarted (measured: `2660` bytes 46-47
-/// count 4 s at the first read and track wall time from there).
+/// Starting `ERUNTM` in the reference profile (`2660` bytes 46-47).
 pub const ENGINE_RUN_START_S: f64 = 4.0;
-/// Remaining oil life at the start of the recording (`2660` bytes 32-33 = 559 -> 55.9 %).
+/// Starting oil life in the reference profile (`2660` bytes 32-33 = 559 -> 55.9 %).
 pub const OIL_LIFE_PCT: f64 = 55.9;
 
-/// Fitted plant constants (pooled 11,763 clock samples of the two recorded drives;
-/// `hds-xref/analysis/twin-fit-2026-12-23/fit.py`, 2026-12-23).
+/// Fitted plant constants (from pooled reference capture samples).
 pub mod fit {
     /// Warm idle (`NE` at VSP<1, pedal<2 %, ECT>=70): 721.3 rpm, sd 10-18.
     pub const IDLE_RPM: f64 = 721.0;
@@ -201,8 +195,7 @@ pub mod fit {
     pub const MAP_A: f64 = 11.10;
     /// Ignition (`IGENAN`, deg BTDC) fallback plane `14.27 + 7.72*rpmk - 0.265*MAP - 0.068*IAT`
     /// (pooled MAE 5.65 deg, n=10,114 warm non-cut samples; the measured retard is already inside it, so
-    /// the plant does not subtract its knock model again). The exact ROM chain supersedes this when a
-    /// flashed block is attached (hondaflash).
+    /// the plant does not subtract its knock model again). An attached ROM model supersedes this when configured.
     pub const IG_B: f64 = 14.267;
     pub const IG_RPMK: f64 = 7.716;
     pub const IG_MAP: f64 = -0.265; // per kPa of manifold pressure

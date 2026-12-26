@@ -20,7 +20,7 @@ use std::sync::Arc;
 pub fn watch(system_type: &str) -> &'static [(i64, f64)] {
     match system_type {
         // PGM-FI 0x2664 carries the brake switch BKSW; CVT 0x2322 the four wheel speeds (VLVABSFL..RR), both live on the 2015
-        // Accord, whose ABS does not answer on the DLC (session 2026-10-12_091210).
+        // vehicle whose ABS does not answer on the DLC.
         "PGM-FI" => &[(0x2610, 0.5), (0x2612, 0.5), (0x2660, 1.0), (0x2664, 0.5), (0x2611, 2.0), (0x2662, 2.0), (0x2694, 2.0), (0x2613, 30.0), (0x2663, 10.0), (0x266C, 30.0)],
         "DIESEL" => &[(0x2610, 0.5), (0x2612, 0.5)],
         "CVT" => &[(0x2301, 1.0), (0x2322, 0.5)], // shaft speeds, CVTF temperature; ratio, pressure, wheel speeds

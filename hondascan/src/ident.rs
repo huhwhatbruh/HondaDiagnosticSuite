@@ -1,5 +1,5 @@
 //! ECU identity: the ISO 14229-1 identification DIDs (ReadDataByIdentifier, read-only), and Honda's own ways in
-//! (read_ecu_info). Port of hondascan/ident.py. On the 2015 Accord every F18x DID is refused by every module (2026-10-12),
+//! (read_ecu_info). Port of hondascan/ident.py. On some CAN vehicles every F18x DID is refused by every module,
 //! except the VIN F190 on the engine computer; the ECU ID (0x2600) and the meter's part number (F110) answer.
 use crate::db::Database;
 use crate::honda::HondaCan;

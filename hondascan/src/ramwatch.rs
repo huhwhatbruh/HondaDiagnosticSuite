@@ -1,6 +1,6 @@
 //! Named RAM words to read from the PCM, and the block reads that fetch them. Port of hondascan/ramwatch.py.
 //!
-//! STATUS: never run on a car, and since 2026-10-20 known to be impossible on it: the `0x23` lock flag 0xFFF944ED is
+//! STATUS: blocked on PCMs where the `0x23` lock flag 0xFFF944ED is
 //! written only by the diagnostic task's ROM-table initializer (`ROM[0x45812] != 0`, and that byte is 0x01 on this
 //! calibration), so no key, routine or session change ever opens the gate (README.md, "Spark inputs" bullet "The `0x23`
 //! memory gate is a permanent calibration bit"). The addresses still come from the SH-2A code of the
@@ -60,15 +60,15 @@ pub const IGNITION: [Word; 41] = [
     w("vtc_abs_src", 0xFFF90B08, 2, true, "copied into the blend word (code 0xF9606); DID 0x2662 bytes 32-33, VTCABSAENAN"),
     // The three words named in README.md "Spark inputs" ("Not done") as settling what IGENAN is made
     // of, once read alongside engine_speed, pbaenan and igenan above. None of the three is in a DID under its own
-    // address (but 0xFFF912B6's value is the served RELTHW, 0x2612 bytes 12-13, since 2026-10-20), and since 2026-10-20
+    // address (0xFFF912B6's value is the served RELTHW, 0x2612 bytes 12-13), and
     // a car ramwatch run is known to be impossible (README.md, "The `0x23` memory gate"), so these stay unread.
     // Added (as words) 2026-10-16.
-    w("relthw_for_limit", 0xFFF912B6, 2, true, "x of the row-clamp limit table at 0x56D3C (0,1000,2000,4000 -> 1200,4200,6500,7500, logical 0x10F45A); identified 2026-10-20 as the RELTHW throttle value, a one-step history of 0xFFF912B4, which 0x10A776 copies from [0xFFF90906] -- the same value DID 0x2612 bytes 12-13 serves (README \"Spark inputs\", \"The clamp x is the throttle\")"),
+    w("relthw_for_limit", 0xFFF912B6, 2, true, "x of the row-clamp limit table at 0x56D3C (0,1000,2000,4000 -> 1200,4200,6500,7500, logical 0x10F45A); RELTHW throttle value, a one-step history of 0xFFF912B4, which 0x10A776 copies from [0xFFF90906] -- the same value DID 0x2612 bytes 12-13 serves"),
     gbr(0x9E, "igenan_term", "gbr[0x9E] = clips.w(gbr[0x9F] + gbr[2] + gbr[1]) (0x11F6A0-0x11F6B4; gbr[2] = 0 at 0x11F660): feeds the reported IGENAN alongside gbr[0x38]"),
     gbr(0x9F, "second_map", "gbr[0x9F]: the second spark-map family's lookup result (x = engine_speed, y = row_clamped, or blended by `blend`; descriptors 0x46700/0x46764/0x467C8 direct, 0x4682C/0x46838/0x46844 blended)"),
     // The mode flags of gbr[0x9A] (README.md "Spark inputs", "gbr[0x9A] is mode-switched"; static read of 0x122CE8-0x122E20,
     // added 2026-10-19): the function picks one of six lookups for gbr[0x9A] by these, and none is in any DID, so the capture of
-    // the 2026-10-12 drive cannot say which branch ran. Never readable on a car either (2026-10-20: README
+    // captured DID data alone cannot say which branch ran. Blocked by the `0x23` lock flag (README
     // "The `0x23` memory gate"), so the branch has to be inferred per sample by testing the ROM maps against IGENAN.
     gbr(0x9A, "term_9a", "gbr[0x9A]: the mode-switched lookup result (stores at 0x122D16, 0x122DA2, 0x122DD4, 0x122DDE, 0x122DFA, 0x122E0A)"),
     gbr(0x9B, "lookup_9b", "gbr[0x9B]: the lookup result in the 0x54DB4 / 0x54DC8 branches (stored at 0x122D8E, 0x122DC0), then compared with gbr[0x9C]"),

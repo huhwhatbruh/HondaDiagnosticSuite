@@ -1,6 +1,6 @@
 //! The Overview's car, seen straight down, nose to the right, in a 1000 x 440 frame (the first web app's CarBody coordinates):
 //! the hologram model's wires as SVG path data, the body outline, and where every found system's button stands. QML draws what
-//! this makes. The wires are `assets/car/car_wire.pack`, baked from the owner's model (`package/src/bin/bakecar.rs` documents the format): line segments in metres, Y up, nose along +Z, the driver's left at +X,
+//! this makes. The wires are `assets/car/car_wire.pack`, baked from the bundled 3D model (`package/src/bin/bakecar.rs` documents the format): line segments in metres, Y up, nose along +Z, the driver's left at +X,
 //! in four groups (interior, tyres and wheels, body, lamps), each with its brightness.
 use crate::api::Ecu;
 use crate::systems::{info, zone};

@@ -2,10 +2,10 @@
 //! Port of hondascan/actuator.py.
 //!
 //! STATUS: written against HDS's decompiled code and a strict fake ECU; never sent to a real car. Authorization and
-//! conditions: CLAUDE.md "Bi-directional (actuator) tests": only tests HDS itself defines, whitelisted per system and test,
+//! conditions: only tests HDS itself defines, whitelisted per system and test,
 //! `confirm: true` on every request, a time limit, control handed back at the end, on any error and on disconnect, only with
 //! the car stationary and the conditions HDS checks, and a fake at least as strict as the ECU. Wire form
-//! (hds-xref/tools/actuators.py): `2F <id hi> <id lo> <option> [<value hi> <value lo>]`; option 3 = shortTermAdjustment with a
+//! (actuators.py): `2F <id hi> <id lo> <option> [<value hi> <value lo>]`; option 3 = shortTermAdjustment with a
 //! 16-bit value, option 0 = returnControlToECU. Tests that change stored data are not actuator tests and are not listed.
 use crate::hexfmt::hex;
 use crate::livedata::{Raw, Reading};

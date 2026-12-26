@@ -92,8 +92,8 @@ pub fn friendly(def: &SignalDef) -> Named {
     }
 }
 
-// Shift map (SFTMAPST): Honda gives no table, so these are what the word was while driving the 2015 Accord
-// (2026-10-12, 1421 reads): the commonest values and what the car was doing. Anything else is said not to be known.
+// Shift map (SFTMAPST): Honda gives no table, so these are empirical values observed on a test vehicle.
+// Anything else is said not to be known.
 const SHIFT_MAP: &[(u32, &str)] = &[
     (0x3000, "Stopped, idling"), (0x7000, "Low speed, foot off the pedal"), (0x2000, "Foot off the pedal"), (0x2900, "Accelerating"),
     (0x7800, "Accelerating"), (0x2010, "Coasting"), (0x2940, "Hard acceleration"), (0x7850, "Hard acceleration"),

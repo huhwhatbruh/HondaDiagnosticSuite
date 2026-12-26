@@ -1,6 +1,6 @@
 //! Honda DIAG-H trouble codes from READOUT bytes. HDS's interface decodes these codes from tables the PC sends it: each code is
 //! one bit of one module address ("bit mapped", vhonda_properties.htm `DTC_PERMANENT`; README, "K-line systems"). The table is
-//! `tblDtcPidXref` joined with the PID table (`hds-xref/tools/diagh_dtc_map.py`), loaded into `diagh_dtc_map` by build-db.
+//! `tblDtcPidXref` joined with the PID table (`diagh_dtc_map.py`), loaded into `diagh_dtc_map` by build-db.
 //!
 //! This module only applies that table to bytes already read: `bytes` maps a module address to the byte read there. How a DIAG-H reply
 //! carries those bytes is not known (no reply has been seen), so nothing here parses a reply. A set bit under a single-bit mask means

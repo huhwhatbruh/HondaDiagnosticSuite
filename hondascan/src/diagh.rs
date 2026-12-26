@@ -2,7 +2,7 @@
 //! hondascan/diagh.py.
 //!
 //! STATUS: never run on a car or a bus. The framing and the per-family messages are HDS's data
-//! (hds-xref/decoded/protocol_properties.csv, rows 1, 2, 3, 13, 14, 17 and 133; row 17 is the immobilizer unit at module
+//! (protocol_properties.csv, rows 1, 2, 3, 13, 14, 17 and 133; row 17 is the immobilizer unit at module
 //! 0xD8, kept for its own fixed frames in `immobi.rs` — `request()` refuses 0xD8 generically; row 133 is PAT, whose
 //! INFO71 requests/replies are in `pat.rs`). NOT known, and not guessed here: the bus-level initialisation, the baud rate,
 //! the meaning of the data bytes of a readout / inforead, and what an ECU answers. Serial K-line (`transport/diagh_serial.rs`)

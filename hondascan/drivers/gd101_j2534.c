@@ -1,7 +1,7 @@
 /* Native Linux J2534 (PassThru, v04.04) driver for the GODIAG GD101 (a rebadged VNCI Nano), raw CAN only.
  *
- * Protocol from GODIAG_PT32.dll v2.3 (RVAs in the project's research notes) and a byte trace of that DLL driving the
- * adapter on a 2015 Accord (2026-10-12). The adapter is a CDC ACM serial port; 2534 baud selects its J2534 mode.
+ * Protocol from GODIAG_PT32.dll v2.3 (RVAs in the project's research notes) and a USB trace of the adapter.
+ * The adapter is a CDC ACM serial port; 2534 baud selects its J2534 mode.
  * Frame: [n] [2n payload bytes] [crc], n = 16-bit words, or [0x7F] [len lo] [len hi] [payload] [crc] for odd or long
  * payloads; bit 7 of the first byte = XOR-encrypted; crc = CRC-8 poly 0x07 over everything before it. A reply
  * echoes the command's first byte with 0x40 set. This driver never encrypts: the adapter then answers with bit 7

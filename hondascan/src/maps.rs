@@ -135,7 +135,7 @@ impl Maps {
             return;
         }
         // VTCCMD (DID 0x2662 byte 29) and VTCANGL (DID 0x2612 byte 24) share converter 2514 (raw*0.5-20 deg,
-        // hds-xref/decoded/converters.csv), so comparing them needs no unit arithmetic and no ROM map: the
+        // decoded converters.csv), so comparing them needs no unit arithmetic and no ROM map: the
         // ECU already reports its own commanded intake angle directly, the same way EXVTCCMDEA does for the
         // exhaust side below. (This replaced a ROM-map regression fit, corr 0.858 against VTCANGL -- not
         // exact, and more than this check needs now that the ECU's own target is available directly.)
@@ -292,13 +292,8 @@ impl Maps {
         out
     }
 
-    /// The VTC checks, not the car's own history: each compares two live signals that share one converter (so
-    /// no unit arithmetic and no ROM map or fit is involved in either), the ECU's own commanded angle against
-    /// what it reports actually happened. An earlier version of the intake check used a ROM-map regression fit
-    /// (corr 0.858 against VTCANGL) before VTCCMD -- the ECU's own direct report of the same commanded angle --
-    /// was found; a factory-map-based knock-retard-limit check was also dropped before shipping (owner's
-    /// instruction, 2026-10-16, "no assumed data"): its unit and which of three family maps applies were both
-    /// unconfirmed. See README.md "RWD files" for what a car test would need to confirm that one.
+    /// Compare commanded and measured cam angles using the same converter for each pair.
+    /// The knock-retard limit is omitted because its units and applicable map are unconfirmed.
     /// Deliberately not folded into `notes()` above -- see `factory_summary()`.
     pub fn factory_notes(&self) -> Vec<String> {
         let mut out = vec![];

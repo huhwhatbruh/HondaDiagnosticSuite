@@ -1,4 +1,4 @@
-//! Display of values: imperial units only (the owner's choice, as in the web app), number formatting.
+//! Display of values: imperial units, number formatting.
 pub const MI: f64 = 0.621371;
 pub const GAL: f64 = 3.785411784;
 pub const PSI_PER_KPA: f64 = 0.145037738;

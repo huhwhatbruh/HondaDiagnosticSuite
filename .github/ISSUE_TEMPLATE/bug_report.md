@@ -12,9 +12,9 @@ What you ran, what you expected, and what happened instead. Paste the exact comm
 (remove the VIN first: it is 17 characters starting with 1, 2, 3, J, S or W).
 
 **Does it happen on the simulated car?**
-Run `hondascan -a sim scan`. If the bug shows there too, you need no car or adapter to reproduce it.
+Run `hondascan -a sim scan` and select the matching result.
 - [ ] Yes, on the simulator
-- [ ] No, only with my car or adapter
+- [ ] No, only with a vehicle or adapter
 
 **Version and how you got it**
 - Version (`hondascan --version`, or the release you downloaded):

@@ -68,7 +68,7 @@ fn headline(m: &Maps) -> Option<(i64, String, String, String)> {
         return Some((FOREGROUND, "0°".into(), "No knock so far.".into(),
             trim.map_or("No knock retard on any cylinder.".into(), |t| format!("Long-term fuel trim averages {t:.2}."))));
     }
-    // Cars that report only the single KNRTD, not a per-cylinder breakdown (the 2015 Accord refuses group 0x2694):
+    // Cars that report only the single KNRTD, not a per-cylinder breakdown (some PCMs refuse group 0x2694):
     // headline from it rather than falling through to fuel trim as if the car reported no knock at all. This only
     // describes the knock figure, it never warns on it (see KNOCK_MEAN); a long-term fuel trim that is itself out of
     // range still outranks a benign knock figure, the way it did before this branch existed, so when the trim is the
@@ -211,7 +211,7 @@ mod tests {
         assert!(headline(&knock(20, 0.4)).unwrap().2.contains("evenly"));
     }
 
-    /// A car that reports only the single KNRTD (no KNRTD1-4), like the 2015 Accord: the headline is the knock
+    /// A car that reports only the single KNRTD (no KNRTD1-4): the headline is the knock
     /// figure, not the fuel trim it used to fall back to. `trim` sets the long-term fuel trim mean.
     fn single_knrtd(mean: f64) -> Maps { single_knrtd_trim(mean, 1.04) }
     fn single_knrtd_trim(mean: f64, trim: f64) -> Maps {
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn single_knock_signal_leads_the_headline_not_fuel_trim() {
         // informational only, never a warning on its own (the live alerts warn, and the cells say where): tone stays calm.
-        let (c, big, head, _) = headline(&single_knrtd(0.72)).unwrap(); // session 115 mean
+        let (c, big, head, _) = headline(&single_knrtd(0.72)).unwrap(); // typical mean
         assert!(c == FOREGROUND && big == "0.7°" && head.contains("knock retard"), "{big} / {head}");
         let (c, big, head, _) = headline(&single_knrtd(3.0)).unwrap();
         assert!(c == FOREGROUND && big == "3.0°" && head.contains("pulling timing"), "{big} / {head}");
