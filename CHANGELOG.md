@@ -29,6 +29,11 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   the same coverage warning. A detected fault still calls for attention.
 - **Drive data.** Unavailable wheel speeds are excluded from the agreement percentage and outlier
   count. The filter for high lambda readings at idle now keeps readings above 1,000 rpm visible.
+- **Read outcomes are counted separately.** Session summaries now report `reads.ok`, `reads.failed` (reads that got
+  no answer while the car was on), `reads.refused` (control-unit negative responses such as unsupported or
+  security-protected groups) and `reads.car_off` (trailing timeouts excused when a session ended `car off`).
+  `summary.md`, the desktop status and shared car reports use the same split, so normal refusals and power-off
+  tails are no longer counted as failed reads. Older summaries with one failed total still display.
 - **Chassis discovery.** CAN ELM327 and raw CAN adapters now check for missing EPS and ABS data
   after identifying controllers that answered the Honda wake request. Even in a single-system scan,
   another controller’s wake reply can establish that the bus is active. A silent direct read gets
@@ -165,11 +170,9 @@ All notable changes to the release. Format after [Keep a Changelog](https://keep
   reads are due; fast adapters keep the idle-slot behavior.
 - **The drive summary no longer calls ERUNTM engine-spinning time.** It is labeled `PCM Eng Run Time (ERUNTM)`,
   because on the 2015 Fit it kept counting through a 119-second idle-stop engine-off interval.
-- **Read outcomes are counted separately.** Session summaries now report `reads.ok`, `reads.failed` (reads that got
-  no answer while the car was on), `reads.refused` (control-unit negative responses such as unsupported or
-  security-protected groups) and `reads.car_off` (trailing timeouts excused when a session ended `car off`).
-  `summary.md`, the desktop status and shared car reports use the same split, so normal refusals and power-off
-  tails are no longer counted as failed reads. Older summaries with one failed total still display.
+- **Car-off read timeouts are explained in the session summary.** When a session ends with `car off` and trailing
+  unanswered reads are removed from `unanswered`, `summary.json` now records `car_off_timeouts` (omitted when zero)
+  and `summary.md` appends `(N at car off)` to the failed-read count, keeping `reads.failed` as the total.
 - **JDM chassis numbers in `F190` are recorded as separate read-only metadata.** When no 17-character ISO 3779 VIN
   is returned, a valid length-prefixed, zero-padded JDM chassis number (such as `GK3-1234567`) is saved as `chassis`
   in `summary.json` and shown in the `summary.md` header while `vin` stays `UNKNOWN`. The strict 17-character VIN
