@@ -203,33 +203,8 @@ pub fn render_summary(s: &Value) -> String {
         p(format!("- all-ECU wakeup (3E 00 on 18DBEFF1) answered by: {}", if who.is_empty() { "nobody".to_string() } else { who.join(" ") }));
     }
     let checks = arr(get(s, "chassis_checks"));
-    for check in checks {
-        let addr = check["address"].as_u64().unwrap_or(0);
-        let did = check["did"].as_u64().unwrap_or(0);
-        // TPMS is optional. Report its read without adding it to preflight's required systems.
-        let name = match addr {
-            0x26 => "TPMS",
-            _ => match crate::preflight::CORE.iter().find(|(a, _)| u64::from(*a) == addr) {
-                Some((_, name)) => *name,
-                None => continue,
-            },
-        };
-        let outcome = match check["status"].as_str() {
-            Some("data") => format!("received {} data bytes", py(&check["bytes"])),
-            Some("negative") => format!("request refused (NRC 0x{:02X})", check["nrc"].as_u64().unwrap_or(0)),
-            Some("empty") => "reply had no data".into(),
-            Some("no_response") => "no matching reply".into(),
-            Some("transport_error") => "ISO-TP transfer failed".into(),
-            _ => "read failed".into(),
-        };
-        let detail = match (check["attempts"].as_u64(), check["retry_wake_reply"].as_bool()) {
-            (Some(2), Some(true)) => " (second attempt after a wake reply)",
-            (Some(2), _) => " (second attempt after a fresh wake, no wake reply from this module)",
-            (_, Some(false)) => " (no responders to the fresh wake, no retry)",
-            _ => "",
-        };
-        let ping = if check["ping_reply"] == true { " (ping answered)" } else { "" };
-        p(format!("- {name} (0x{addr:02X}) direct read 22 {did:04X} — {outcome}{detail}{ping}"));
+    for line in checks.iter().filter_map(chassis_line) {
+        p(format!("- {line}"));
     }
     if let Some(m) = s.get("missing").and_then(Value::as_array) {
         let who: Vec<String> = m.iter().map(|x| format!("{} (0x{:02X})", py(get(x, "name")), get(x, "address").as_i64().unwrap_or(0))).collect();
@@ -496,4 +471,34 @@ pub fn render_vehicle(vin: &str, sessions: &[Value], codes: &[Value], trends: &M
         }
     }
     l.join("\n") + "\n"
+}
+
+/// A physical data read, distinct from presence or an equipment determination.
+pub fn chassis_line(check: &Value) -> Option<String> {
+    let addr = check["address"].as_u64().unwrap_or(0);
+    let did = check["did"].as_u64().unwrap_or(0);
+    // TPMS is optional. Report its read without adding it to preflight's required systems.
+    let name = match addr {
+        0x26 => "TPMS",
+        _ => match crate::preflight::CORE.iter().find(|(a, _)| u64::from(*a) == addr) {
+            Some((_, name)) => *name,
+            None => return None,
+        },
+    };
+    let outcome = match check["status"].as_str() {
+        Some("data") => format!("received {} data bytes", py(&check["bytes"])),
+        Some("negative") => format!("request refused (NRC 0x{:02X})", check["nrc"].as_u64().unwrap_or(0)),
+        Some("empty") => "reply had no data".into(),
+        Some("no_response") => "no matching reply".into(),
+        Some("transport_error") => "ISO-TP transfer failed".into(),
+        _ => "read failed".into(),
+    };
+    let detail = match (check["attempts"].as_u64(), check["retry_wake_reply"].as_bool()) {
+        (Some(2), Some(true)) => " (second attempt after a wake reply)",
+        (Some(2), _) => " (second attempt after a fresh wake, no wake reply from this module)",
+        (_, Some(false)) => " (no responders to the fresh wake, no retry)",
+        _ => "",
+    };
+    let ping = if check["ping_reply"] == true { " (ping answered)" } else { "" };
+    Some(format!("{name} (0x{addr:02X}) direct read 22 {did:04X} — {outcome}{detail}{ping}"))
 }

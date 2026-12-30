@@ -363,6 +363,7 @@ impl Service {
             "missing": crate::preflight::missing_json(&rec.missing_core())});
         if !rec.chassis_checks.is_empty() {
             reply["chassis_checks"] = json!(rec.chassis_checks);
+            reply["chassis_details"] = json!(rec.chassis_checks.iter().filter_map(crate::journal::chassis_line).collect::<Vec<_>>());
         }
         self.rec = Some(rec);
         self.monitor.reset(&ecus, self.sched_now());

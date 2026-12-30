@@ -3,6 +3,24 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.15.0]
+
+### Added
+- Check supplied readings on the welcome screen or with `hondascan service-check`.
+  The offline checker compares service decisions, validates Element INFO71 frames
+  and distinguishes missing wake replies, pending responses and negative replies.
+  No vehicle requests are sent.
+
+- Read scoped engine, CVT, SRS and IDAS signals with `live SYSTEM --service`.
+  The desktop service filter includes operating conditions and reports unavailable readings.
+- Chassis check results remain in Health after a scan. The PAT probe groups
+  Element readings by cycle for offline review.
+
+### Fixed
+- The immobilizer CLI requires the simulator and omits command arguments from
+  capture headers. Recovery preserves unmarked records and requires confirmation,
+  a matching VIN and frame logging. An unconfirmed cancellation keeps recovery pending.
+
 ## [0.14.0]
 
 ### Added

@@ -192,6 +192,7 @@ pub struct ScanResult { pub ecus: Vec<Ecu>, pub seconds: f64, pub vin: String, p
     pub simulated: bool,
     /// Requested core systems unavailable to the scan.
     pub missing: Vec<MissingSystem>,
+    pub chassis_details: Vec<String>,
     pub chassis_checks: Vec<ChassisCheck> }
 
 #[derive(Serialize, Deserialize, Default, Debug)]

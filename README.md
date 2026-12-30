@@ -16,7 +16,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 > Coverage depends on the car, its diagnostic protocols and the adapter.
 > [See verified results](#verified-vehicles) · [Submit a vehicle report](../../issues/new?template=vehicle_report.md)
 
-[Download v0.14.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.14.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.15.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.15.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
@@ -43,12 +43,42 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 
 ### Reading learning and equipment signals
 
-In the unreleased source, choose **Explore offline service examples** on the welcome
+Choose **Explore offline service examples** on the welcome
 screen or run `hondascan service-demo`. Select a service and a sample to compare how
 HDS decisions depend on the readings. These examples use synthetic values and send
 no vehicle requests. They cannot establish that a reset, learn or alignment succeeded.
 
-In **Live data**, choose **Show service signals** in the unreleased desktop app or search by the HDS symbol. Pinned gauges continue to update unless paused. Available signals depend on the control unit and the groups it answers.
+The **Check supplied readings offline** field accepts the same input as
+`hondascan service-check`. Edit the sample in the selected group. Use only the requested
+values, without identifiers or full logs. Examples for the command line follow.
+
+```sh
+hondascan service-check reset declined P 0 0
+hondascan service-check throttle P 800 0
+hondascan service-check cvt 90 32 65 130 200 0
+hondascan service-check camera dynamic 540060AA
+hondascan service-check hood '?' 3 0
+hondascan service-check pat 05 05 71 10 75
+hondascan service-check wake 0E 30 53 60 D9
+hondascan service-check reply 18DAF1B0 A860 7F 22 22
+```
+
+The CVT sample uses coolant temperature in °C, two mode and elapsed-second pairs,
+then the feedback flag after restart. The camera check takes HDS internal words.
+Hood preparation uses decimal HDS values and `?` for a failed read. For the Element,
+paste one full INFO71 response, a single cycle with `|` between responses, or a B6
+frame followed by `/` and an E1 frame. The PAT probe prints an offline review input
+and includes it under `cycle_reviews` in JSON. Review entries use the replies already
+received. A missing or invalid frame cannot supply a reading from an earlier cycle.
+The wake list models HDS fallback order only. For a CAN reply supply the physical
+response ID, requested DID and reassembled UDS bytes. A negative response has no DID
+echo, so use the request from the same exchange. No check opens a vehicle connection.
+
+In **Live data**, choose **Show service signals** in the desktop app or search by the HDS symbol. Pinned gauges continue to update unless paused. The service summary counts available
+readings in open groups and indicates when updates are paused. The CLI equivalent
+is `hondascan -a sim live CANFI --service`. Substitute CANCVT or CANSRS, or use
+`hondascan -a sim:idas live IDAS --service`. Only matching groups from the default
+data list are requested. A missing reading never confirms a service operation. Available signals depend on the control unit and the groups it answers.
 
 | System | Signals | What they show |
 |---|---|---|
@@ -57,7 +87,7 @@ In **Live data**, choose **Show service signals** in the unreleased desktop app 
 | SRS | `SRSEQPVAR8` | A positive value directs HDS to SRS for pop-up hood diagnostics. A missing value leaves the controller unknown. |
 | IDAS | `CAM_AIM_METHOD`, `AIMSTATRADAR2` | The first controls whether HDS lists dynamic camera aiming. The second describes radar aiming. Neither confirms camera calibration. |
 
-In the unreleased source, `live SYSTEM --signal NAME` selects an exact HDS symbol. Repeat
+`live SYSTEM --signal NAME` selects an exact HDS symbol. Repeat
 `--signal` to show several values. The scanner checks every name before polling and reads
 each matching data group once per cycle. Use `--did` separately for an explicit group.
 For example, these commands use the simulator. A simulated ECU may refuse a group.
@@ -77,13 +107,13 @@ from issue #29. The aiming values are synthetic zeros. The profile cannot verify
 
 ## Download
 
-**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.14.0)** — every archive has a `.sha256` file beside it.
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.15.0)** — every archive has a `.sha256` file beside it.
 
 | Platform | Archive | Notes |
 |---|---|---|
-| Linux x86_64 | [`hondascan-0.14.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.14.0/hondascan-0.14.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
-| Windows 64-bit | [`hondascan-0.14.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.14.0/hondascan-0.14.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
-| Windows 32-bit | [`hondascan-0.14.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.14.0/hondascan-0.14.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| Linux x86_64 | [`hondascan-0.15.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.15.0/hondascan-0.15.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.15.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.15.0/hondascan-0.15.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.15.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.15.0/hondascan-0.15.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
 | macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the 0.8.2 release (the last macOS archive) | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
@@ -93,7 +123,7 @@ the udev rule and, for the GD101's J2534 mode, install a C compiler once — bot
 ### Quick start
 
 ```
-tar xzf hondascan-0.14.0-linux-x86_64.tar.gz && cd hondascan-0.14.0-linux-x86_64
+tar xzf hondascan-0.15.0-linux-x86_64.tar.gz && cd hondascan-0.15.0-linux-x86_64
 ./hondascan -a sim scan                    # no car: the built-in simulated one
 ./hondascan -a socketcan:can0 scan         # on the car: find the control units
 ./hondascan -a socketcan:can0 dtc          # trouble codes, every system
@@ -152,9 +182,17 @@ and trailing timeouts when the car switches off.
 Honda's own K-line (ISO 14230) and older DIAG-H links are in the source and simulator only; 113 of Honda's 182 systems use those
 older links. A read-only probe for PAT (A/T, DIAG-H row 133) decodes the EAT-P018 packets and the observed ATF temperature
 packet (PPID `0x21`) from captured frames (INFO71/INFO72 reads, a derived gear selector summary and 0x21 vehicle speed, and
-a Linux/Windows (not macOS) `--iso9141-init` 5-baud slow init option for VAG KKL cables), and
-`hondascan immobi` speaks DIAG-H to the immobilizer/key functions; both have
-only run against fakes/captures, never on a car. Details: [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
+a Linux/Windows (not macOS) `--iso9141-init` 5-baud slow init option for VAG KKL cables).
+See [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters).
+
+The `hondascan immobi` CLI is simulator-only. Use `hondascan immobi list` to see
+the simulated operations. Only use synthetic input. The capture header omits command
+arguments. An unmarked interrupted immobilizer record stays on hold. Simulator
+recovery requires a marked simulator record, matching VIN, confirmation and a frame log.
+
+The CLI scan and the desktop Health panel show recorded chassis checks when available.
+A ping response establishes presence only. A negative response, an incomplete transfer
+and a silent request have separate descriptions. TPMS remains optional.
 
 ### Optional probe timing
 
@@ -193,7 +231,7 @@ still get at most three attempts. The option affects only this probe. Keep frame
 |---|---|
 | **Works on a real car** | Scan of engine/CVT, SRS and instrument cluster; trouble codes, live data, freeze frame, emissions readiness, recorded drives, health report, JSON export, `.tar.gz` backup; clearing trouble codes. Confirmed on a 2015 Accord with the GD101 in J2534 mode; ELM327 and M-VCI reports on other cars |
 | **Simulator only** | SocketCAN, slcan, K-line (ISO 14230), the four actuator tests and twenty-two writing functions, the phone gateway |
-| **Not covered** | The initial scans on the confirmed Accord received no direct ABS or power steering replies. The new direct reads still need confirmation on that car. 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71/INFO72 probe, both fake-tested only. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; immobilizer/key functions are source-only and fake-tested (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
+| **Not covered** | The initial scans on the confirmed Accord received no direct ABS or power steering replies. The new direct reads still need confirmation on that car. 113 of 182 systems use K-line or Honda's older protocol; DIAG-H has a session probe and a read-only PAT (A/T) INFO71/INFO72 probe, with vehicle coverage listed in Verified Vehicles. This PCM refuses memory reads, so engine maps come from live data. Reflash is not built; the immobilizer CLI is simulator-only (the public source carries no seed/key calculation), and have never run on a car. Both Windows builds have run on a real Windows machine, one against a car; macOS reports exist; Linux is the best-tested |
 
 ## How it got here
 

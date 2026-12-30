@@ -68,6 +68,20 @@ Panel {
             }
         }
         Rectangle { width: parent.width; height: 1; color: Theme.border }
+        Repeater {
+            model: root.s.chassis || []
+            Text {
+                required property string modelData
+                objectName: "chassisDetail"
+                width: parent.width
+                text: modelData
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: Theme.mutedFg
+                font { family: Theme.sans; pixelSize: Theme.t14 }
+                bottomPadding: 6
+            }
+        }
         Flow {   // one tile per system, as many to a line as fit
             x: Theme.inset; width: parent.width - 2 * Theme.inset
             topPadding: 12; bottomPadding: 12

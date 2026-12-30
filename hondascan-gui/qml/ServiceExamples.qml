@@ -9,6 +9,29 @@ Column {
     property bool expanded: false
     readonly property var group: groups[groupIndex] || ({ cases: [] })
     readonly property var scenario: group.cases[caseIndex] || ({})
+    property int revision: 0
+    property string answer: ""
+    signal check(string readings, int revision)
+    function showResult(token, message) {
+        if (token === revision) answer = message
+    }
+    function submit() {
+        const line = readings.text.trim()
+        if (line.length === 0) return
+        if (line.length > 1024 || line.split(/\s/)[0] !== group.input.split(" ")[0]) {
+            answer = "Use the selected sample format and up to 1,024 characters."
+            return
+        }
+        ++revision
+        answer = "Checking readings…"
+        check(line, revision)
+    }
+    onGroupChanged: readings.text = group.input || ""
+    onExpandedChanged: if (!expanded) {
+        ++revision
+        answer = ""
+        readings.text = group.input || ""
+    }
     spacing: 8
 
     Button {
@@ -69,6 +92,46 @@ Column {
                 width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
                 text: root.scenario.result || ""
                 color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold }
+            }
+            Rectangle { width: parent.width; height: 1; color: Theme.edge }
+            Text {
+                width: parent.width; wrapMode: Text.WordWrap
+                text: "Check supplied readings offline"
+                color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14; weight: Font.DemiBold }
+            }
+            Text {
+                objectName: "readingsFormat"
+                width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                text: root.group.format || ""
+                color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 }
+            }
+            Field {
+                id: readings
+                objectName: "offlineReadings"
+                width: parent.width
+                Accessible.name: "Supplied readings"
+                // Overlong input must fail intact, never accept a truncated frame.
+                onTextChanged: { ++root.revision; root.answer = "" }
+                onAccepted: root.submit()
+            }
+            Flow {
+                width: parent.width; spacing: 6
+                Button {
+                    objectName: "checkReadings"
+                    text: "Check readings"
+                    enabled: readings.text.trim().length > 0
+                    onClicked: root.submit()
+                }
+                Button {
+                    text: "Restore sample"
+                    onClicked: readings.text = root.group.input || ""
+                }
+            }
+            Text {
+                objectName: "readingResult"
+                width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                visible: text.length > 0; text: root.answer
+                color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 }
             }
         }
     }

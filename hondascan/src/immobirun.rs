@@ -180,11 +180,12 @@ impl Log {
         }
     }
 
-    fn line(&mut self, direction: &str, bytes: &[u8]) {
+    fn line(&mut self, direction: &str, bytes: &[u8]) -> Result<(), String> {
         if let Some(f) = self.file.as_mut() {
-            let _ = writeln!(f, "DIAGH {direction} {}", hex(bytes));
-            let _ = f.flush();
+            writeln!(f, "DIAGH {direction} {}", hex(bytes)).and_then(|_| f.flush())
+                .map_err(|e| format!("immobilizer frame log failed: {e}"))?;
         }
+        Ok(())
     }
 }
 
@@ -213,14 +214,14 @@ fn d_err(e: DiagHError) -> String {
 }
 
 fn send<L: DiagHLink>(link: &mut L, log: &mut Log, message: &[u8]) -> Result<(), String> {
-    log.line("TX", message);
+    log.line("TX", message)?;
     link.send(message).map_err(d_err)
 }
 
 fn recv<L: DiagHLink>(link: &mut L, log: &mut Log, timeout: f64) -> Result<Option<Vec<u8>>, String> {
     let r = link.recv(timeout).map_err(d_err)?;
     if let Some(m) = r.as_ref() {
-        log.line("RX", m);
+        log.line("RX", m)?;
     }
     Ok(r)
 }
@@ -241,13 +242,15 @@ fn establish<L: DiagHLink>(link: &mut L, log: &mut Log) -> Result<(), String> {
     Ok(())
 }
 
-fn stop_comms<L: DiagHLink>(link: &mut L, log: &mut Log) {
+fn stop_comms<L: DiagHLink>(link: &mut L, log: &mut Log) -> Result<(), String> {
     if let Some(p) = diagh::profile(17) {
         if !p.stop.is_empty() {
-            let _ = send(link, log, p.stop);
-            let _ = recv(link, log, WAKE_REPLY_S);
+            send(link, log, p.stop)?;
+            recv(link, log, WAKE_REPLY_S)?;
+            return Ok(());
         }
     }
+    Err("missing immobilizer stop definition".into())
 }
 
 fn exchange<L: DiagHLink>(link: &mut L, log: &mut Log, cmd: Command) -> Result<(u8, Vec<u8>), String> {
@@ -499,19 +502,16 @@ fn write_body<L: DiagHLink>(
         "address": 0xD8,
         "old": ctx.old,
         "new": ctx.new,
-        "password_gate": "owner-supplied code required; HDS's local password check is not implemented in this build",
-        "note": if req.sim {
-            "offline simulator run; nothing was sent to a car"
-        } else {
-            "frames were sent on the selected DIAG-H link; never run on a car without the owner's explicit request"
-        },
+        "password_gate": "simulated input only, no password verification",
+        "note": "offline simulator run; nothing was sent to a car",
     }))
 }
 
-fn record_result(root: &Path, req: &Request, ctx: &Ctx, ok: bool, outcome: &str, error: Option<&str>) {
+fn record_result(root: &Path, req: &Request, ctx: &Ctx, ok: bool, outcome: &str, error: Option<&str>) -> Result<(), String> {
     let frame_log = req.frame_log.as_ref().map(|p| p.to_string_lossy().into_owned());
     let mut record = audit::record("result");
     record["action"] = json!("immobi_write");
+    record["simulated"] = json!(true);
     record["vin"] = json!(req.vin.trim().to_ascii_uppercase());
     record["system"] = json!("IMM3");
     record["address"] = json!(0xD8);
@@ -525,27 +525,29 @@ fn record_result(root: &Path, req: &Request, ctx: &Ctx, ok: bool, outcome: &str,
     record["new"] = ctx.new.clone().unwrap_or(Value::Null);
     record["password_gate"] = json!("owner-supplied code; local HDS check not implemented");
     record["errors"] = json!(error.into_iter().collect::<Vec<_>>());
-    if let Err(e) = audit::clear_pending(root) {
-        record["detail"] = json!(format!("the pending record could not be removed: {e}"));
-    }
-    if let Err(e) = audit::append(root, &record) {
-        let _ = writeln!(std::io::stderr(), "error: the immobilizer result could not be recorded in the audit: {e}");
-    }
+
+    audit::append(root, &record).map_err(|e| format!("the immobilizer result could not be recorded: {e}"))
 }
 
 /// Recover an immobilizer write left pending by a killed process: send HDS's Cancellation (`0x35`) once after the
 /// row-17 wake, then the row-17 stop, append an interrupted result + hand-back audit record, and remove the pending
 /// record when the Cancellation is answered. The caller must check the car's VIN against `pending["vin"]` first.
-pub fn recover_pending<L: DiagHLink>(root: &Path, link: &mut L) -> Result<Value, String> {
+pub fn recover_pending(root: &Path, link: &mut crate::immobisim::SharedSim, reported_vin: &str, confirmed: bool) -> Result<Value, String> {
     let pending = audit::read_pending(root).ok_or("no pending operation to recover")?;
     if pending.get("kind").and_then(Value::as_str) != Some("immobi") {
         return Err("the pending operation is not an immobilizer write".into());
     }
+    if !confirmed || pending["schema"] != audit::SCHEMA || pending["simulated"] != true || pending["system"] != "IMM3" || pending["address"] != 0xD8 {
+        return Err("only an explicitly confirmed simulated IMM3 record can be recovered here".into());
+    }
+    if reported_vin.trim().is_empty() || !pending["vin"].as_str().is_some_and(|vin| vin.trim().eq_ignore_ascii_case(reported_vin.trim())) {
+        return Err("VIN mismatch during simulator recovery".into());
+    }
     let frame_log = pending.get("frame_log").and_then(Value::as_str).map(PathBuf::from);
-    let mut log = Log::open(frame_log.as_deref(), false)?;
+    let mut log = Log::open(frame_log.as_deref(), true)?;
     establish(link, &mut log)?;
     let cancel = exchange(link, &mut log, Command::Cancel);
-    stop_comms(link, &mut log);
+    stop_comms(link, &mut log)?;
     let actions = json!([
         hex_spaced_upper(&Command::Cancel.frame().map_err(d_err)?),
         diagh::profile(17).map(|p| hex_spaced_upper(p.stop)).unwrap_or_default(),
@@ -561,6 +563,7 @@ pub fn recover_pending<L: DiagHLink>(root: &Path, link: &mut L) -> Result<Value,
         return Err(format!("Cancellation got no reply ({e}); row-17 stop sent, the pending record was kept"));
     }
     let mut result = audit::record("result");
+    result["simulated"] = json!(true);
     result["action"] = json!("immobi_write");
     for k in ["vin", "system", "address", "key", "name", "source", "frame_log", "old"] {
         result[k] = pending.get(k).cloned().unwrap_or(Value::Null);
@@ -573,9 +576,6 @@ pub fn recover_pending<L: DiagHLink>(root: &Path, link: &mut L) -> Result<Value,
     if let Err(e) = audit::append(root, &result) {
         return Err(format!("recovery sent Cancellation and stop but could not record the result: {e}"));
     }
-    if let Err(e) = audit::clear_pending(root) {
-        return Err(format!("the pending record could not be removed: {e}"));
-    }
     let mut hb = audit::record("handback");
     hb["trigger"] = json!("immobi_recover");
     hb["pending"] = pending.clone();
@@ -585,12 +585,13 @@ pub fn recover_pending<L: DiagHLink>(root: &Path, link: &mut L) -> Result<Value,
     if let Err(e) = audit::append(root, &hb) {
         return Err(format!("recovered, but the hand-back record could not be written: {e}"));
     }
+    audit::clear_pending(root).map_err(|e| format!("the pending record could not be removed: {e}"))?;
     Ok(json!({"recovered": true, "handed_back": true, "pending": pending}))
 }
 
 /// Run one immobilizer/key function. `read_vin` is called for writes and must return the PCM's `22 F1 90` VIN; it
 /// must not touch the DIAG-H line (the CLI passes a CAN closure). Read-only functions skip the VIN/audit gates.
-pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
+pub fn run<L: DiagHLink + 'static, P: Prompter, V: FnMut() -> Result<String, String>>(
     req: &Request,
     link: &mut L,
     prompter: &mut P,
@@ -602,11 +603,14 @@ pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
         let mut ctx = Ctx::default();
         let out = read_only_body(key, link, &mut log, prompter, &mut ctx);
         if ctx.opened {
-            stop_comms(link, &mut log);
+            stop_comms(link, &mut log)?;
         }
         return out;
     }
 
+    if !req.sim || !(link as &dyn std::any::Any).is::<crate::immobisim::SharedSim>() {
+        return Err("immobilizer writes require the offline simulator".into());
+    }
     if !req.confirm {
         return Err("an immobilizer write needs confirm: true".into());
     }
@@ -634,6 +638,7 @@ pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
     attempt["key"] = json!(key.id());
     attempt["name"] = json!(key.label());
     attempt["source"] = json!(key.hds_source());
+    attempt["simulated"] = json!(true);
     attempt["frame_log"] = json!(frame_log);
     attempt["old_value"] = Value::Null;
     if let Err(e) = audit::append(&root, &attempt) {
@@ -644,6 +649,7 @@ pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
         "at": crate::transport::can::now(),
         "pid": std::process::id(),
         "kind": "immobi",
+        "simulated": true,
         "vin": vin,
         "address": 0xD8,
         "system": "IMM3",
@@ -656,7 +662,7 @@ pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
     if let Err(e) = audit::write_pending(&root, &pending) {
         let message = format!("the pending record could not be written, so nothing was sent: {e}");
         let ctx = Ctx::default();
-        record_result(&root, req, &ctx, false, "refused", Some(&message));
+        record_result(&root, req, &ctx, false, "refused", Some(&message))?;
         return Err(message);
     }
 
@@ -667,15 +673,13 @@ pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
     };
     // On any failure after the learning mode was sent, try HDS's Cancellation command before the row-17 stop so a
     // half-finished key registration does not leave the unit waiting in learning mode.
-    if result.is_err() && ctx.mode_sent {
-        let _ = exchange(link, &mut log, Command::Cancel);
-    }
+    let cancellation_confirmed = result.is_ok() || !ctx.mode_sent || exchange(link, &mut log, Command::Cancel).is_ok();
     if ctx.opened {
-        stop_comms(link, &mut log);
+        stop_comms(link, &mut log)?;
     }
-    match result {
+    let result = match result {
         Ok(v) => {
-            record_result(&root, req, &ctx, true, "completed", None);
+            record_result(&root, req, &ctx, true, "completed", None)?;
             Ok(v)
         }
         Err(e) => {
@@ -684,8 +688,15 @@ pub fn run<L: DiagHLink, P: Prompter, V: FnMut() -> Result<String, String>>(
             } else {
                 e
             };
-            record_result(&root, req, &ctx, false, "failed", Some(&message));
+            record_result(&root, req, &ctx, false, "failed", Some(&message))?;
             Err(message)
         }
+    };
+    if !cancellation_confirmed {
+        return Err(format!("{}; cancellation unconfirmed, simulator recovery is pending", result.unwrap_err()));
     }
+    if let Err(e) = audit::clear_pending(&root) {
+        return Err(format!("the simulator pending record could not be removed: {e}"));
+    }
+    result
 }

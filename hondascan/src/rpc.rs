@@ -413,6 +413,11 @@ impl Session {
                 a.done()?;
                 s.marker_remove(id)?
             }
+            "service_check" => {
+                let line = a.string("readings", "")?;
+                a.done()?;
+                crate::service_check::response(&line)
+            }
             "service_examples" => {
                 a.done()?;
                 crate::service_demo::examples()

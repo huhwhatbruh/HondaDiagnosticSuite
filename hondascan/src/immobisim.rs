@@ -364,8 +364,8 @@ impl ImmobiSim {
 impl DiagHLink for ImmobiSim {
     fn send(&mut self, message: &[u8]) -> Result<(), DiagHError> {
         // A wrong module address or a frame not addressed to 0xD8 is ignored, but a bad DIAG-H frame is rejected.
-        if message.is_empty() {
-            return Err(DiagHError::Error("sim: empty frame".into()));
+        if message.len() < 3 {
+            return Err(DiagHError::Error("sim: incomplete frame".into()));
         }
         if message[0] == immobi::MODULE && message[1] as usize != message.len() {
             return Err(DiagHError::Error("sim: length byte does not match message".into()));
@@ -386,5 +386,24 @@ impl DiagHLink for ImmobiSim {
             return Ok(None);
         }
         Ok(self.tx.pop_front())
+    }
+}
+
+use std::{cell::RefCell, rc::Rc};
+
+/// Concrete in-memory transport shared with the simulated ignition prompts.
+/// No caller-supplied link or adapter can forward the simulated frames.
+pub struct SharedSim {
+    pub sim: Rc<RefCell<ImmobiSim>>,
+    pub sent: Rc<RefCell<Vec<Vec<u8>>>>,
+}
+
+impl DiagHLink for SharedSim {
+    fn send(&mut self, m: &[u8]) -> Result<(), DiagHError> {
+        self.sent.borrow_mut().push(m.to_vec());
+        self.sim.borrow_mut().send(m)
+    }
+    fn recv(&mut self, timeout: f64) -> Result<Option<Vec<u8>>, DiagHError> {
+        self.sim.borrow_mut().recv(timeout)
     }
 }

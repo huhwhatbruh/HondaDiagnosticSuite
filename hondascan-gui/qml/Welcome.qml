@@ -70,6 +70,12 @@ Item {
         SelfCheck { width: parent.width }
         ServiceExamples {
             width: parent.width
+            id: examples
+            onCheck: (readings, revision) => AppModel.checkReadings(readings, revision)
+            Connections {
+                target: AppModel
+                function onReadingsChecked(revision, message) { examples.showResult(revision, message) }
+            }
             groups: JSON.parse(AppModel.serviceExamples || "[]")
             visible: AppModel.link === 0 && groups.length > 0
         }

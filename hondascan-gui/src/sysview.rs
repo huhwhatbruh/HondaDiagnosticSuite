@@ -2,6 +2,8 @@
 //! searchable. Only open groups and pinned signals are read, so narrowing the view speeds up the update rate; one group starts
 //! open (see `default_open`), not all of them: over an ELM adapter every extra group costs a bus exchange per update.
 //! This is the state and decisions; QML only draws the JSON `to_json` makes.
+#[path = "../../hondascan/src/service_signals.rs"]
+mod service_signals;
 use crate::api::{Catalog, Ecu, SignalDef};
 use crate::format::{convert, display, state_off, state_on};
 use crate::live::Live;
@@ -114,11 +116,7 @@ impl SysView {
 
     // HDS can_signal_parts, scoped to the data groups used by each application.
     fn service_signal(&self, did: u32, symbol: &str) -> bool {
-        matches!((self.cat.system.as_str(), did, symbol),
-            ("CANFI", 0x2660, "IDLBLC") | ("CANFI", 0x2661, "IALSTAT") |
-            ("CANCVT", 0x2340, "PBFBSS" | "PCLNMODE" | "PCLNERR") |
-            ("CANSRS", 0x8000, "SRSEQPVAR8") |
-            ("IDAS", 0xA830, "CAM_AIM_METHOD") | ("IDAS", 0xA80A, "AIMSTATRADAR2"))
+        service_signals::selected(&self.cat.system, did, symbol)
     }
 
     fn matches(&self, did: u32, s: &SignalDef) -> bool {
@@ -222,7 +220,20 @@ impl SysView {
             sig.insert(format!("{d}:{i}"), self.signal(d, i, stopped));
         }
         let err: serde_json::Map<String, Value> = self.live.errors.iter().map(|(d, e)| (d.to_string(), json!(e))).collect();
-        json!({ "ms": self.live.ms, "err": err, "sig": sig })
+        let service = if self.query == "@service" {
+            let mut shown = 0;
+            let mut available = 0;
+            for (did, indices) in &groups {
+                if !open.contains(did) { continue; }
+                shown += indices.len();
+                available += indices.iter().filter(|&&i| self.live.value(*did, i).is_some_and(|v| !v.is_null())).count();
+            }
+            let status = if !self.running { "Paused".into() }
+                else if shown == 0 { "Open a group to see readings".into() }
+                else { format!("{available} of {shown} service readings available") };
+            format!("{status} · {}", service_signals::context(&self.cat.system))
+        } else { String::new() };
+        json!({ "ms": self.live.ms, "err": err, "sig": sig, "service": service })
     }
 
     fn has(&self, (did, i): Key) -> bool { self.cat.dids.iter().any(|g| g.did == did && i < g.signals.len()) }
@@ -407,6 +418,12 @@ fn service_filter_scopes_signals_and_preserves_pause_and_pins() {
     v.set_running(true);
     assert_eq!(v.polled(), [0x2340, 0x2350]);
     assert_eq!(v.layout_json()["service"], true);
+    v.live.answered_for_test(json!({"dids":[{"did":0x2340,"values":[32,"Incomplete",1]}]}));
+    assert!(v.live_json()["service"].as_str().unwrap().contains("2 of 2"));
+    v.live.answered_for_test(json!({"dids":[{"did":0x2340,"error":"refused","nrc":49}]}));
+    assert!(v.live_json()["service"].as_str().unwrap().contains("0 of 2"));
+    v.set_running(false);
+    assert!(v.live_json()["service"].as_str().unwrap().starts_with("Paused"));
     v.set_query("");
     assert_eq!(v.groups().len(), 2);
 }

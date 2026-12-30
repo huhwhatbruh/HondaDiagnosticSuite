@@ -70,6 +70,17 @@ Column {
         }
     }
 
+    Text {
+        objectName: "serviceSummary"
+        width: parent.width
+        visible: root.sv.query === "@service" && text.length > 0
+        text: root.lv.service || ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: Theme.mutedFg
+        font { family: Theme.sans; pixelSize: Theme.t14 }
+    }
+
     // search, open all / close all, pause
     Row {
         spacing: 8

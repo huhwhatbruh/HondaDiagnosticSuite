@@ -176,9 +176,12 @@ fn pending(root: &Path) -> (&'static str, String) {
     let kind = p["kind"].as_str().unwrap_or("operation");
     if kind == "immobi" {
         let name = p["name"].as_str().or(p["key"].as_str()).unwrap_or("?");
-        let vin = p["vin"].as_str().unwrap_or("");
-        let on = if vin.is_empty() { String::new() } else { format!(" on {vin}") };
-        return ("warn", format!("an immobilizer operation '{name}'{on} was left in flight; run `hondascan immobi recover --port ... --yes` to hand it back"));
+        let action = if p["simulated"] == true {
+            "Use hondascan immobi recover --port sim to review simulator recovery."
+        } else {
+            "Recovery is held. The simulator cannot clear an unverified record."
+        };
+        return ("warn", format!("Interrupted immobilizer operation '{name}'. {action}"));
     }
     let what = match kind {
         "write" => format!("write '{}' (key {})", p["name"].as_str().unwrap_or("?"), p["key"].as_str().unwrap_or("?")),
@@ -237,7 +240,9 @@ mod tests {
         crate::audit::write_pending(&dir, &json!({"schema": 1, "kind": "immobi", "vin": "V", "name": "Add key", "key": "immobi_add_key"})).unwrap();
         let (status, detail) = pending(&dir);
         assert_eq!(status, "warn");
-        assert!(detail.contains("Add key") && detail.contains("hondascan immobi recover --port ... --yes") && !detail.contains("next connection"), "{detail}");
+        assert!(detail.contains("Add key") && detail.contains("Recovery is held") && !detail.contains("next connection"), "{detail}");
+        crate::audit::write_pending(&dir, &json!({"schema": 1, "kind": "immobi", "simulated": true})).unwrap();
+        assert!(pending(&dir).1.contains("immobi recover --port sim"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

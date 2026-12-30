@@ -205,7 +205,9 @@ fn drive<L: DiagHLink, W: Write>(
     }
 
     let mut readings = Vec::new();
+    let mut cycle_reviews = Vec::new();
     for cycle in 0..cycles {
+        let first_reading = readings.len();
         if !as_json && cycles > 1 {
             let _ = writeln!(out, "cycle {} / {cycles}", cycle + 1);
         }
@@ -410,6 +412,20 @@ fn drive<L: DiagHLink, W: Write>(
             }
             readings.push(reading);
         }
+        // Summarize this cycle only. No extra requests, retries or cross-cycle joins.
+        let frames = readings[first_reading..].iter()
+            .filter(|r| r.service == "info71" && matches!(r.ppid, 0x00 | 0x21 | 0xb5 | 0xb6 | 0x12 | 0x62 | 0xe1))
+            .filter_map(|r| r.rx.as_deref()).collect::<Vec<_>>();
+        if !frames.is_empty() {
+            let input = format!("pat {}", frames.join(" | "));
+            if let Ok(summary) = crate::service_check::inspect(&input) {
+                if as_json {
+                    cycle_reviews.push(json!({"cycle": cycle, "summary": summary, "service_check": input}));
+                } else {
+                    let _ = writeln!(out, "Offline review input: {input}");
+                }
+            }
+        }
         if cycle + 1 < cycles && interval_ms > 0 {
             std::thread::sleep(Duration::from_millis(interval_ms));
             // Keep the module awake between polls. Only the HDS wake blob is re-sent when it goes unanswered:
@@ -495,6 +511,7 @@ fn drive<L: DiagHLink, W: Write>(
             "iso9141_init": slow_init_doc,
             "info72_requests": info72_doc,
             "readings": arr,
+            "cycle_reviews": cycle_reviews,
             "stop_tx": stop_tx,
         });
         if let Some(ref err) = stop_err {

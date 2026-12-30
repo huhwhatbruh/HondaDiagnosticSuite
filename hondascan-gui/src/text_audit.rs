@@ -474,8 +474,9 @@ Item {
     width: 360; height: 620
     ServiceExamples {
         id: panel; width: parent.width
-        groups: [{title:"CVT learning", cases:[{name:"Abort",result:"Stopped"},{name:"Stored",result:"Read back"}]},
-                 {title:"Camera aiming", cases:[{name:"Short reply",result:"Incomplete"}]}]
+        onCheck: (line, token) => showResult(token, "Checked " + line)
+        groups: [{title:"CVT learning", input:"cvt 90 32 10 130 200 ?", format:"Mode and elapsed seconds", cases:[{name:"Abort",result:"Stopped"},{name:"Stored",result:"Read back"}]},
+                 {title:"Camera aiming", input:"camera dynamic 540060AA", format:"HDS internal words", cases:[{name:"Short reply",result:"Incomplete"}]}]
     }
     TestCase {
         name: "ServiceExamples"; when: windowShown
@@ -483,13 +484,43 @@ Item {
             mouseClick(findChild(panel, "examplesToggle"))
             compare(panel.expanded, true)
             waitForRendering(panel)
+            const input = findChild(panel, "offlineReadings")
+            compare(input.text, "cvt 90 32 10 130 200 ?")
+            mouseClick(findChild(panel, "checkReadings"))
+            compare(panel.answer, "Checked " + input.text)
+            const old = panel.revision
+            input.text = "cvt 88"
+            panel.showResult(old, "Late")
+            compare(panel.answer, "")
             mouseClick(findChild(panel, "serviceCase1"))
             compare(findChild(panel, "exampleResult").text, "Read back")
             mouseClick(findChild(panel, "serviceGroup1"))
             compare(findChild(panel, "exampleResult").text, "Incomplete")
+            compare(input.text, "camera dynamic 540060AA")
+            compare(findChild(panel, "readingsFormat").text, "HDS internal words")
+            input.text = "hood 3"
+            mouseClick(findChild(panel, "checkReadings"))
+            verify(panel.answer.includes("selected sample format"))
+            verify(input.width <= panel.width)
+            verify(findChild(panel, "checkReadings").implicitWidth < input.width)
             verify(panel.implicitHeight < 620)
         }
     }
 }
 "#);
+}
+
+
+#[test]
+fn service_and_chassis_readings_wrap_and_distinguish_availability() {
+    for (file, name) in [("LivePanel.qml", "serviceSummary"), ("Health.qml", "chassisDetail")] {
+        let qml = source(QML, file);
+        let row = qml.split_once(&format!("objectName: \"{name}\"")).unwrap().1.split('}').next().unwrap();
+        for rule in ["width: parent.width", "wrapMode: Text.WordWrap", "textFormat: Text.PlainText", "pixelSize: Theme.t14"] {
+            assert!(row.contains(rule), "{file} {rule}");
+        }
+    }
+    let service = source(QML, "ServiceExamples.qml");
+    assert!(service.contains("Check supplied readings offline"));
+    assert!(service.contains("Restore sample"));
 }

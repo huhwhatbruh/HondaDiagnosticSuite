@@ -8,7 +8,7 @@ fn example(name: &str, sample: &str, result: &str) -> Value {
 
 // FICLEAR.sub_2000, ShiftCheck, sub_1ed4 and CheckParam. Require measured
 // park and stop conditions even where HDS can display a manual prompt.
-fn reset(accepted: bool, park: Option<bool>, rpm: u32, speed: u32) -> &'static str {
+pub(super) fn reset(accepted: bool, park: Option<bool>, rpm: u32, speed: u32) -> &'static str {
     if !accepted {
         "Stopped at the data loss warning."
     } else if park != Some(true) {
@@ -22,7 +22,7 @@ fn reset(accepted: bool, park: Option<bool>, rpm: u32, speed: u32) -> &'static s
 
 // PGM_FI_UTILS.EngNotRun, ShiftCheck and PGMFI_INSP.sub_5560e.
 // The failure screen can read speed again after the three ignition checks.
-fn throttle(speeds: &[u32], park: bool) -> &'static str {
+pub(super) fn throttle(speeds: &[u32], park: bool) -> &'static str {
     if !speeds.iter().take(4).any(|&rpm| rpm == 0) {
         "Engine stop was never confirmed within the retry limit."
     } else if !park {
@@ -33,7 +33,7 @@ fn throttle(speeds: &[u32], park: bool) -> &'static str {
 }
 
 // EAT_SOL_TST.CVT_SCFL.TestMode and sub_194f2. Elapsed seconds are relative to each stage.
-fn clutch(stages: &[(u8, u32)], after_restart: Option<bool>) -> &'static str {
+pub(super) fn clutch(stages: &[(u8, u32)], after_restart: Option<bool>) -> &'static str {
     let mut phase = 0;
     for &(mode, elapsed) in stages {
         let Some(&(target, limit)) = [(32, 65), (130, 200)].get(phase) else {
@@ -84,6 +84,13 @@ fn hood(first: Option<u8>, second: Option<u8>) -> &'static str {
     }
 }
 
+fn checked(name: &str, line: &str) -> Value {
+    match super::service_check::inspect(line) {
+        Ok(result) => example(name, line, &result),
+        Err(message) => example(name, line, message),
+    }
+}
+
 pub fn examples() -> Value {
     let mut prep = [0; 10];
     let mut finish = [0; 10];
@@ -92,28 +99,40 @@ pub fn examples() -> Value {
     prep[6] = 1;
     finish[6] = 127;
     json!([
-        {"title":"ECM/PCM reset","cases":[
+        {"title":"ECM/PCM reset","format":"reset · simulated warning accepted or declined, shift position, rpm, km/h","input":"reset declined P 0 0","cases":[
             example("Declined", "Data loss warning declined", reset(false, Some(true), 0, 0)),
             example("Missing signal", "Park or neutral signal unavailable", reset(true, None, 0, 0)),
             example("Engine running", "Park selected, 800 rpm", reset(true, Some(true), 800, 0)),
             example("Stopped", "Warning accepted, Park selected, zero engine and vehicle speed", reset(true, Some(true), 0, 0))]},
-        {"title":"Throttle position","cases":[
+        {"title":"Throttle position","format":"throttle · shift position and up to four rpm readings, ending at the first zero","input":"throttle P 800 0","cases":[
             example("Late stop", "800 rpm initially and after three ignition checks. The failure screen reads 0 rpm.", throttle(&[800,800,800,800,0], true)),
             example("In gear", "Engine stopped, drive selected", throttle(&[0], false)),
             example("Stopped", "800 rpm initially, then 0 rpm in Park", throttle(&[800,0], true))]},
-        {"title":"CVT learning","cases":[
+        {"title":"CVT learning","format":"cvt · TW in °C, mode and elapsed seconds for each stage, then PBFBSS after restart (0, 1 or ?)","input":"cvt 90 32 65 130 200 ?","cases":[
             example("Abort", "PCLNMODE 32 then 132", clutch(&[(32,10),(132,5)], None)),
             example("Late reply", "PCLNMODE 32 after 66 seconds", clutch(&[(32,66)], None)),
             example("Incomplete", "Modes 32 and 130, PBFBSS incomplete after restart", clutch(&[(32,65),(130,200)], Some(false))),
             example("Stored", "Modes 32 and 130, PBFBSS complete after restart", clutch(&[(32,65),(130,200)], Some(true)))]},
-        {"title":"Camera aiming","cases":[
+        {"title":"Camera aiming","format":"camera · static or dynamic, then up to 20 HDS internal DTC words in hex. Exclude raw UDS bytes.","input":"camera dynamic 540060AA","cases":[
             example("Static", "Chequerboard states 128 then 163", camera(false, &prep, &finish)),
             example("Dynamic", "Dynamic states 1 then 127", camera(true, &prep, &finish)),
             example("Short reply", "Only six status bytes available", camera(true, &prep, &finish[..6]))]},
-        {"title":"Pop-up hood","cases":[
+        {"title":"Pop-up hood","format":"hood · up to 16 decimal preparation values. Use ? for a failed read. This check is separate from the upload examples.","input":"hood ? 3 0","cases":[
             example("Read failed", "First status unavailable", hood(None, Some(1))),
             example("Both zero", "Both status readings returned zero", hood(Some(0), Some(0))),
-            example("Second active", "First status zero, second status nonzero", hood(Some(0), Some(1)))]}
+            example("Second active", "First status zero, second status nonzero", hood(Some(0), Some(1)))]},
+        {"title":"Element A/T","format":"pat · complete INFO71 reply, including length and checksum. Separate hex bytes with spaces. Paste a cycle with | between frames or compare B6 / E1.","input":"pat 05 05 71 10 75","cases":[
+            checked("Empty", "pat 05 05 71 10 75"),
+            checked("Bad sum", "pat 05 05 71 10 74"),
+            checked("Truncated", "pat 05 25 71 B5 00")]},
+        {"title":"Wake replies","format":"wake · up to 49 hex responder addresses, empty for no replies or failed for an unsuccessful collection","input":"wake 0E 30 53 60 D9","cases":[
+            checked("Fit pattern", "wake 0E 30 53 60 D9"),
+            checked("Empty", "wake empty"),
+            checked("Failed", "wake failed")]},
+        {"title":"CAN replies","format":"reply · expected response ID, requested DID and reassembled UDS bytes or silent. Use 18DAF1 with 30/4800, 26/6000, 28/4000 or B0/A860 or A861.","input":"reply 18DAF1B0 A860 7F 22 22","cases":[
+            checked("ABS", "reply 18DAF128 4000 silent"),
+            checked("TPMS", "reply 18DAF126 6000 silent"),
+            checked("IDAS", "reply 18DAF1B0 A860 7F 22 22")]}
     ])
 }
 

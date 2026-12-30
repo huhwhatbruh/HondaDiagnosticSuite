@@ -60,6 +60,8 @@ pub mod selftests;
 pub mod share;
 pub mod service;
 mod service_demo;
+mod service_check;
+mod service_signals;
 pub mod signalhelp;
 pub mod sim;
 pub mod simcapture;

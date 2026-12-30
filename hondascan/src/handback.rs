@@ -49,6 +49,13 @@ fn execute(hc: &mut HondaCan, pending: &Value, actions: &mut Vec<String>, errors
     let Some(kind) = pending.get("kind").and_then(Value::as_str) else {
         return Err("the pending record has no kind".into());
     };
+    if kind == "immobi" {
+        return Err(if pending["simulated"] == true {
+            "simulated immobilizer recovery requires hondascan immobi recover --port sim"
+        } else {
+            "immobilizer recovery held for an unverified record"
+        }.into());
+    }
     if kind != "write" && kind != "actuator" {
         return Err(format!("the pending record has an unknown kind {kind:?}"));
     }
