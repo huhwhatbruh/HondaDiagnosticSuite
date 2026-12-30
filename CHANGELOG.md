@@ -3,6 +3,17 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.17.0]
+
+### Added
+- Review saved service readings and numeric ranges in History or with
+  `service-history SESSION`. Decode ordered CAN response frames offline and
+  compare up to eight successive Element replies.
+- Show throttle sensor voltages and valve angle, CVT switch states, SRS hood
+  fault counters and IDAS identification and radar direction in service views.
+- Compare mapped Element B5/B6 field changes and inspect simulated CVT aborts,
+  camera status buffers and hood upload decisions offline.
+
 ## [0.16.0]
 
 ### Added

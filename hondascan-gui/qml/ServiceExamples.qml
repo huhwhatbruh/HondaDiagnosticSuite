@@ -26,11 +26,11 @@ Column {
         answer = "Checking readings…"
         check(line, revision)
     }
-    onGroupChanged: readings.text = group.input || ""
+    onGroupChanged: readings.text = group.cases[0]?.input || group.input || ""
     onExpandedChanged: if (!expanded) {
         ++revision
         answer = ""
-        readings.text = group.input || ""
+        readings.text = scenario.input || group.input || ""
     }
     spacing: 8
 
@@ -80,7 +80,7 @@ Column {
                         primary: root.caseIndex === index
                         onClicked: {
                             root.caseIndex = index
-                            if (modelData.input) readings.text = modelData.input
+                            readings.text = modelData.input || root.group.input || ""
                         }
                     }
                 }
@@ -130,8 +130,19 @@ Column {
                     onClicked: readings.text = root.scenario.input || root.group.input || ""
                 }
                 Button {
+                    objectName: "appendPat"
+                    text: "Add Element sample"
+                    visible: root.group.input?.startsWith("pat ") ?? false
+                    readonly property var samples: readings.text.trim().split(/\s*>\s*/)
+                    readonly property string copyText: " > " + samples[samples.length - 1].replace(/^pat\s+/, "")
+                    enabled: /^pat\s+05\s+[0-9a-f]{2}\s+71\s+(21|b5|b6)\s/i.test(readings.text.trim())
+                        && !readings.text.includes("|") && !readings.text.includes("/") && samples.length < 8
+                        && readings.text.length + copyText.length <= 1024
+                    onClicked: readings.text += copyText
+                }
+                Button {
                     objectName: "comparePacket"
-                    visible: !!root.scenario.input
+                    visible: !!root.scenario.input && root.scenario.input.startsWith("packet ")
                     text: "Compare two replies"
                     enabled: !readings.text.includes("/") && readings.text.trim().startsWith("packet ")
                     onClicked: {

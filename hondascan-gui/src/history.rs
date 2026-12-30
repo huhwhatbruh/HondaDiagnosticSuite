@@ -32,7 +32,7 @@ struct Vehicle { sessions: Vec<SessionRow>, codes: Vec<CodeHist>, trends: BTreeM
 struct VehicleRow { vin: String }
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
-struct SessionDetail { summary_md: String, folder: String, can_compare: bool }
+struct SessionDetail { service_readings: String, summary_md: String, folder: String, can_compare: bool }
 
 /// How a session ended, in words: the backend's reasons are its own (`disconnected` is the Disconnect button, `backend stopped`
 /// the app closing, `report` a health report read); anything else is shown as it came.
@@ -298,7 +298,7 @@ impl History {
             }).collect::<Vec<_>>()
         }));
         let open = self.open.as_ref().map(|(id, det)| json!({
-            "id": id, "title": format!("Session {id}"), "folder": det.folder,
+            "id": id, "title": format!("Session {id}"), "folder": det.folder, "serviceReadings": det.service_readings,
             "canCompare": det.can_compare, "busy": self.comparing.is_some(), "running": self.comparing == Some(*id),
             "comparison": self.compared.as_ref().filter(|(sid, _)| sid == id).and_then(|(_, r)| r.as_ref().ok()),
             "compareError": self.compared.as_ref().filter(|(sid, _)| sid == id).and_then(|(_, r)| r.as_ref().err()),
@@ -482,9 +482,9 @@ mod tests {
     fn summary_not_written_yet_says_so() {
         let mut h = History { vins: Some(vec!["VIN1".into()]), ..Default::default() }; // past the loading early return, the card is drawn
         assert!(h.history_json()["open"].is_null(), "no open card while nothing is open");
-        h.open = Some((7, SessionDetail { can_compare: false, summary_md: String::new(), folder: "/sessions/7".into() }));
+        h.open = Some((7, SessionDetail { service_readings: String::new(), can_compare: false, summary_md: String::new(), folder: "/sessions/7".into() }));
         assert_eq!(h.history_json()["open"]["summary"], "Summary not written yet.", "the egui's placeholder, verbatim");
-        h.open = Some((8, SessionDetail { can_compare: false, summary_md: "Wrote the summary.".into(), folder: "/sessions/8".into() }));
+        h.open = Some((8, SessionDetail { service_readings: String::new(), can_compare: false, summary_md: "Wrote the summary.".into(), folder: "/sessions/8".into() }));
         let j = h.history_json();
         assert_eq!(j["open"]["title"], "Session 8");
         assert_eq!(j["open"]["summary"], "Wrote the summary.", "the written summary itself otherwise");
@@ -547,7 +547,7 @@ mod tests {
             "path": "reports/a.html" })).unwrap());
         h.export = Some(crate::api::parse(json!({ "backup_path": "backups/a.tar.gz", "json_path": "exports/a.json",
             "sessions": 3, "vehicles": 1, "bytes": 123 })).unwrap());
-        h.open = Some((7, SessionDetail { can_compare: false, summary_md: "## Written for agents".into(), folder: "/sessions/7".into() }));
+        h.open = Some((7, SessionDetail { service_readings: String::new(), can_compare: false, summary_md: "## Written for agents".into(), folder: "/sessions/7".into() }));
         let j = h.history_json();
         assert_eq!(j["loading"], false);
         assert!(j["empty"].is_null());

@@ -243,6 +243,10 @@ impl Store {
         }
     }
 
+    pub(crate) fn service_readings(&self, sid: i64) -> rusqlite::Result<String> {
+        recorded_service(&self.con.lock().unwrap(), sid)
+    }
+
     // -- reads --------------------------------------------------------------------
     /// [{vin, first_seen, last_seen, sessions}], most recently seen first.
     pub fn vehicles(&self) -> Vec<Value> {
@@ -566,5 +570,59 @@ impl Store {
 
     pub fn close(&self) -> rusqlite::Result<()> {
         self.flush()
+    }
+}
+
+// Archived stats only. Never reopen a live session or consult a current ECU.
+pub(crate) fn service_history(sid: i64) -> rusqlite::Result<String> {
+    let db = Connection::open_with_flags(data_dir().join("history.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    recorded_service(&db, sid)
+}
+
+fn recorded_service(db: &Connection, sid: i64) -> rusqlite::Result<String> {
+    let mut query = db.prepare("SELECT system,did,symbol,unit,n,lo,hi,last FROM stats
+        WHERE session=? AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND ended IS NOT NULL)
+        ORDER BY system,did,idx")?;
+    let mut rows = query.query([sid, sid])?;
+    let mut lines = Vec::new();
+    while let Some(r) = rows.next()? {
+        let system: String = r.get(0)?;
+        let did: i64 = r.get(1)?;
+        let symbol: String = r.get(2)?;
+        if !(0..=65535).contains(&did) || !crate::service_signals::selected(&system, did as u32, &symbol) { continue; }
+        let unit: String = r.get(3)?;
+        let last: String = r.get(7)?;
+        let unit = match unit.as_str() { "" | "<no units>" | "-1" => String::new(), u => format!(" {u}") };
+        let last = if last == "None" || last.is_empty() { "unavailable".to_string() } else { format!("{last}{unit}") };
+        let range = match (r.get::<_,i64>(4)?, r.get::<_,Option<f64>>(5)?, r.get::<_,Option<f64>>(6)?) {
+            (n, Some(lo), Some(hi)) if n > 1 && lo < hi => format!(" · range {lo:.3} to {hi:.3}{unit}"),
+            _ => String::new(),
+        };
+        lines.push(format!("{system} {did:04X} {symbol} · last {last}{range}"));
+    }
+    Ok(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod service_history_tests {
+    use super::*;
+    #[test]
+    fn finished_service_readings_are_scoped_to_the_recorded_session_and_group() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        db.execute_batch("INSERT INTO sessions(id,ended) VALUES (1,10),(2,NULL),(3,12);
+            INSERT INTO stats VALUES
+            (1,'CANFI',9746,0,'TH-1','V',3,1,3,6,'2'),
+            (1,'CANCVT',9024,0,'PBFBSS','<no units>',0,NULL,NULL,0,'Incomplete'),
+            (1,'CANCVT',9025,0,'PBFBSS','',0,NULL,NULL,0,'Wrong group'),
+            (2,'IDAS',43008,0,'ECU-ID5','',1,48,48,48,'48'),
+            (3,'CANSRS',32776,0,'PUHNLWARN','TIMES',1,1,1,1,'1');").unwrap();
+        let text = recorded_service(&db,1).unwrap();
+        assert_eq!(text.lines().count(),2);
+        assert!(text.contains("TH-1 · last 2 V · range 1.000 to 3.000 V"));
+        assert!(text.contains("PBFBSS · last Incomplete"));
+        assert!(recorded_service(&db,2).unwrap().is_empty());
+        assert!(recorded_service(&db,3).unwrap().contains("PUHNLWARN"));
+        assert!(recorded_service(&db,4).unwrap().is_empty());
     }
 }

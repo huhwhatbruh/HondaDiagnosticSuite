@@ -105,7 +105,7 @@ pub fn session_detail(store: &Store, sid: i64) -> Result<Value, String> {
             md = format!("{text}\n\n## Original session summary\n\n{md}");
         }
     }
-    Ok(json!({"id": sid, "folder": dir, "summary_md": md, "can_compare": can_compare}))
+    Ok(json!({"id": sid, "folder": dir, "summary_md": md, "can_compare": can_compare, "service_readings": store.service_readings(sid).unwrap_or_default()}))
 }
 
 /// vehicle.md from every session (no limit), so the totals of older sessions are complete.

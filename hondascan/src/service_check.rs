@@ -100,6 +100,23 @@ fn element(words: &[&str]) -> ResultText {
         }
         return Ok(output.join("\n"));
     }
+    if words.iter().filter(|w| **w == ">").count() > 1 {
+        let frames: Vec<_> = words.split(|w| *w == ">").collect();
+        if frames.len() > 8 {
+            return Err("Use at most eight successive Element replies.");
+        }
+        let mut result = Vec::new();
+        for (index, pair) in frames.windows(2).enumerate() {
+            let parts = [pair[0], &[">"], pair[1]].concat();
+            result.push(format!(
+                "Samples {} → {}\n{}",
+                index + 1,
+                index + 2,
+                element(&parts)?
+            ));
+        }
+        return Ok(result.join("\n"));
+    }
     if let Some(i) = words.iter().position(|s| *s == ">") {
         let (before, after) = (&words[..i], &words[i + 1..]);
         let first = pat::parse_info71_reply(&bytes(before)?, None).map_err(|_| FORMAT)?;
@@ -111,11 +128,29 @@ fn element(words: &[&str]) -> ResultText {
         {
             return Err("Compare two complete readings of the same 21, B5 or B6 group.");
         }
-        return Ok(format!(
-            "Before · {}\nAfter · {}",
-            element(before)?,
-            element(after)?
-        ));
+        let mut report = format!("Before · {}\nAfter · {}", element(before)?, element(after)?);
+        // EAT-P018 row 12083 links only B5/B6 fields. Ignore unrelated bits.
+        if matches!(first.ppid, 0xb5 | 0xb6) {
+            let a = pat::decode_packet(first.ppid, &first.payload);
+            let b = pat::decode_packet(second.ppid, &second.payload);
+            let mut changed = 0;
+            for old in &a.fields {
+                let new = b.field(old.symbol).ok_or(FORMAT)?;
+                if old.raw != new.raw {
+                    report.push_str(&format!(
+                        "\n{} · {} → {}",
+                        old.symbol,
+                        old.display(),
+                        new.display()
+                    ));
+                    changed += 1;
+                }
+            }
+            if changed == 0 {
+                report.push_str("\nNo mapped field changed.");
+            }
+        }
+        return Ok(report);
     }
     // Compare paired observations without attributing an odometer to E1.
     if let Some(i) = words.iter().position(|s| *s == "/") {
@@ -242,6 +277,42 @@ pub(crate) fn inspect(line: &str) -> ResultText {
         ["reply", id, did, data @ ..] if !data.is_empty() => {
             return reply(&id.to_ascii_uppercase(), &did.to_ascii_uppercase(), data)
         }
+        // IDAS_app static and dynamic paths consume distinct 10-byte API buffers.
+        ["camera", "states", method, data @ ..]
+            if matches!(*method, "static" | "dynamic") && data.len() == 21 && data[10] == "/" =>
+        {
+            service_demo::camera(
+                *method == "dynamic",
+                &bytes(&data[..10])?,
+                &bytes(&data[11..])?,
+            )
+        }
+        // PUH_MAIN.Sect_670_01 reads offset 40 only after a valid zero at 32.
+        ["hood", "status", "?"] => service_demo::hood(None, None),
+        ["hood", "status", "0", second] => {
+            let b = if *second == "?" {
+                None
+            } else {
+                Some(number(second)?)
+            };
+            service_demo::hood(Some(0), b)
+        }
+        ["hood", "status", first] => {
+            let a = number(first)?;
+            if a == 0 {
+                return Err("Supply the second status or ? after zero.");
+            }
+            service_demo::hood(Some(a), None)
+        }
+        // EAT_SOL_TST.sub_19246 uses a fresh error read after mode 132.
+        ["cvt", "abort", "132", "?"] => "Learning stopped. The fresh error reading is unavailable.",
+        ["cvt", "abort", "132", code] => {
+            let code: u8 = number(code)?;
+            return Ok(format!(
+                "Learning stopped · PCLNERR {code} · {}",
+                crate::scfl::pclnerr_text(code)
+            ));
+        }
         ["camera", method, codes @ ..] => return camera(method, codes),
         ["reset", notice, shift, rpm, speed] if matches!(*notice, "accepted" | "declined") => {
             let park = match *shift {
@@ -310,6 +381,57 @@ pub(crate) fn inspect(line: &str) -> ResultText {
     Ok(result.into())
 }
 
+// One physical response in compact capture notation. Require a single source,
+// ordered ISO-TP fragments and exact completion before decoding any signal.
+fn service_payload(system: &str, words: &[&str]) -> Result<(Option<u32>, Vec<u8>), &'static str> {
+    if !words.iter().any(|w| w.contains('#')) {
+        return Ok((None, bytes(words)?));
+    }
+    const BAD: &str =
+        "Use one complete ordered response from the selected ECU. Omit requests and flow control.";
+    let mut rx = crate::probes::profile_from_capture::Reassembly::default();
+    let mut source = None;
+    for (i, word) in words.iter().enumerate() {
+        let (id, data) = word.split_once('#').ok_or(BAD)?;
+        if id.len() != 8
+            || data.is_empty()
+            || data.len() > 16
+            || data.len() % 2 != 0
+            || !id
+                .bytes()
+                .chain(data.bytes())
+                .all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(BAD);
+        }
+        let addr = u32::from_str_radix(id, 16).map_err(|_| BAD)?;
+        if !matches!(
+            (system, addr),
+            ("CANFI", 0x18daf10e | 0x18daf110)
+                | ("CANCVT", 0x18daf10e | 0x18daf11e)
+                | ("CANSRS", 0x18daf153)
+                | ("IDAS", 0x18daf1b0)
+        ) || *source.get_or_insert(addr) != addr
+        {
+            return Err(BAD);
+        }
+        let frame = (0..data.len())
+            .step_by(2)
+            .map(|j| u8::from_str_radix(&data[j..j + 2], 16).map_err(|_| BAD))
+            .collect::<Result<Vec<_>, _>>()?;
+        if (i == 0 && frame[0] >> 4 > 1) || (i > 0 && frame[0] >> 4 != 2) {
+            return Err(BAD);
+        }
+        if let Some(payload) = rx.feed(&frame) {
+            if i + 1 != words.len() {
+                return Err(BAD);
+            }
+            return Ok((source, payload));
+        }
+    }
+    Err(BAD)
+}
+
 // HDS can_packets.size excludes the positive response SID and DID.
 // Decode only service symbols, with the same converters as live monitoring.
 pub(crate) fn review(line: &str, live: &LiveData) -> ResultText {
@@ -326,7 +448,7 @@ pub(crate) fn review(line: &str, live: &LiveData) -> ResultText {
     }
     let data: Vec<_> = words.collect();
     let mut parts = data.split(|word| *word == "/");
-    let first = bytes(parts.next().ok_or(FORMAT)?)?;
+    let (source, first) = service_payload(system, parts.next().ok_or(FORMAT)?)?;
     let [0x62, hi, lo, payload @ ..] = first.as_slice() else {
         return Err(FORMAT);
     };
@@ -342,7 +464,16 @@ pub(crate) fn review(line: &str, live: &LiveData) -> ResultText {
     if payload.len() as i64 != size {
         return Err("Expected one complete HDS data group without padding.");
     }
-    let second = parts.next().map(bytes).transpose()?;
+    let second = match parts.next() {
+        None => None,
+        Some(words) => {
+            let (other, payload) = service_payload(system, words)?;
+            if source != other {
+                return Err("Compare replies from the same source and format.");
+            }
+            Some(payload)
+        }
+    };
     if parts.next().is_some()
         || second
             .as_ref()
@@ -443,6 +574,60 @@ mod tests {
     }
 
     #[test]
+    fn receive_only_capture_input_rejects_mixed_and_incomplete_exchanges() {
+        let a = "18DAF1B0#100B62A800000000";
+        let b = "18DAF1B0#210030000000";
+        let decode = |words: &[&str]| service_payload("IDAS", words);
+        assert_eq!(
+            decode(&[a, b]).unwrap().1,
+            [98, 168, 0, 0, 0, 0, 0, 48, 0, 0, 0]
+        );
+        assert_eq!(
+            decode(&["18DAF1B0#0662A83000010055"]).unwrap().1,
+            [98, 168, 48, 0, 1, 0]
+        );
+        for bad in [
+            vec![a],
+            vec![b],
+            vec![a, b, b],
+            vec![a, a, b],
+            vec![a, "18DAF1B0#220030000000"],
+            vec![a, "18DAF153#210030000000"],
+            vec!["18DAB0F1#0322A830"],
+            vec!["18DAF1B0#0662A83000"],
+        ] {
+            assert!(decode(&bad).is_err());
+        }
+    }
+
+    #[test]
+    fn offline_status_inputs_follow_the_selected_branch() {
+        assert!(inspect("hood status 0 3").unwrap().contains("selects"));
+        assert!(inspect("hood status 0 ?").unwrap().contains("unknown"));
+        assert!(inspect("hood status 0 0").unwrap().contains("skips"));
+        assert!(inspect("cvt abort 132 10")
+            .unwrap()
+            .contains("vehicle has moved"));
+        for invalid in [
+            "hood status 0",
+            "hood status 1 0",
+            "hood status ? 0",
+            "cvt abort 130 10",
+            "cvt abort 132 256",
+            "camera states dynamic 01 / 03",
+        ] {
+            assert!(inspect(invalid).is_err(), "{invalid}");
+        }
+        let data = "00 00 00 00 00 80 7F 00 00 00 / 00 00 00 00 00 A3 7F 00 00 00";
+        assert!(inspect(&format!("camera states static {data}"))
+            .unwrap()
+            .contains("expected state"));
+        assert!(inspect(&format!("camera states dynamic {data}"))
+            .unwrap()
+            .contains("Preparation"));
+    }
+
+    #[test]
     fn paired_pat_reads_compare_only_checked_data() {
         let frame = |ppid: u8, size: usize, i: usize, value: u8| {
             let mut data = vec![0; size + 2];
@@ -452,10 +637,26 @@ mod tests {
             crate::hexfmt::hex_spaced_upper(&crate::diagh::build(5, &data).unwrap())
         };
         let b6 = frame(0xb6, 32, 6, 10);
+        let b5 = frame(0xb5, 32, 1, 2);
+        let mut changed = vec![0x71, 0xb5];
+        changed.resize(34, 0);
+        changed[3] = 2;
+        changed[10] = 4;
+        let switch = crate::hexfmt::hex_spaced_upper(&crate::diagh::build(5, &changed).unwrap());
+        assert!(inspect(&format!("pat {b5} > {switch}"))
+            .unwrap()
+            .contains("OP3SW_B ·"));
+        assert!(inspect(&format!("pat {b6} > {b6}"))
+            .unwrap()
+            .contains("No mapped field changed"));
         let temp = frame(0x21, 10, 0, 50);
         assert!(inspect(&format!("pat {temp} > {temp}"))
             .unwrap()
             .contains("After · ATF"));
+        assert!(inspect(&format!("pat {temp} > {temp} > {temp}"))
+            .unwrap()
+            .contains("Samples 2 → 3"));
+        assert!(inspect(&format!("pat {temp} > {temp} > {b6}")).is_err());
         assert!(inspect(&format!("pat {temp} > {b6}")).is_err());
         assert!(inspect(&format!("pat {temp} > 05 05 71 21 00")).is_err());
         for (size, byte, expected) in [(10, 10, "match"), (10, 11, "differ"), (9, 10, "")] {

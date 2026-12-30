@@ -32,14 +32,14 @@ fn round3(x: f64) -> f64 {
 
 /// ISO-TP receive side for one direction of one address: feed frames, get complete payloads.
 #[derive(Default)]
-pub(super) struct Reassembly {
+pub(crate) struct Reassembly {
     want: usize,
     next: u8,
     buf: Vec<u8>,
 }
 
 impl Reassembly {
-    pub(super) fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
         let pci = *data.first()?;
         match pci >> 4 {
             0 => {

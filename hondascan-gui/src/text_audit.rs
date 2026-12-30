@@ -476,7 +476,7 @@ Item {
         id: panel; width: parent.width
         onCheck: (line, token) => showResult(token, "Checked " + line)
         groups: [{title:"CVT learning", input:"cvt 90 32 10 130 200 ?", format:"Mode and elapsed seconds", cases:[{name:"Abort",result:"Stopped"},{name:"Stored",result:"Read back"}]},
-                 {title:"Camera aiming", input:"camera dynamic 540060AA", format:"HDS internal words", cases:[{name:"Short reply",result:"Incomplete"}]},
+                 {title:"Camera aiming", input:"camera dynamic 540060AA", format:"HDS internal words", cases:[{name:"Short reply",result:"Incomplete"},{name:"States",input:"camera states static",result:"Buffers"}]},
                  {title:"Service packets", input:"packet IDAS 62 A8 30 00 00 00", cases:[{name:"IDAS A830",input:"packet IDAS 62 A8 30 00 00 00"}]}]
     }
     TestCase {
@@ -498,7 +498,11 @@ Item {
             mouseClick(findChild(panel, "serviceGroup1"))
             compare(findChild(panel, "exampleResult").text, "Incomplete")
             compare(input.text, "camera dynamic 540060AA")
+            verify(!findChild(panel, "comparePacket").visible)
             compare(findChild(panel, "readingsFormat").text, "HDS internal words")
+            mouseClick(findChild(panel, "serviceCase1"))
+            compare(input.text, "camera states static")
+            verify(!findChild(panel, "comparePacket").visible)
             input.text = "hood 3"
             mouseClick(findChild(panel, "checkReadings"))
             verify(panel.answer.includes("selected sample format"))
@@ -524,7 +528,7 @@ Item {
 
 #[test]
 fn service_and_chassis_readings_wrap_and_distinguish_availability() {
-    for (file, name) in [("LivePanel.qml", "serviceSummary"), ("LivePanel.qml", "serviceComparison"), ("Health.qml", "chassisDetail")] {
+    for (file, name) in [("HistoryView.qml", "recordedService"), ("LivePanel.qml", "serviceSummary"), ("LivePanel.qml", "serviceComparison"), ("Health.qml", "chassisDetail")] {
         let qml = source(QML, file);
         let row = qml.split_once(&format!("objectName: \"{name}\"")).unwrap().1.split('}').next().unwrap();
         for rule in ["width: parent.width", "wrapMode: Text.WordWrap", "textFormat: Text.PlainText", "pixelSize: Theme.t14"] {
@@ -534,6 +538,8 @@ fn service_and_chassis_readings_wrap_and_distinguish_availability() {
     let service = source(QML, "ServiceExamples.qml");
     assert!(service.contains("Check supplied readings offline"));
     assert!(service.contains("Restore sample"));
+    assert!(service.contains("Add Element sample"));
+    assert!(source(QML, "HistoryView.qml").contains("Recorded service readings"));
     for label in ["Set reference", "Clear reference", "Reference → current"] {
         assert!(source(QML, "LivePanel.qml").contains(label));
     }

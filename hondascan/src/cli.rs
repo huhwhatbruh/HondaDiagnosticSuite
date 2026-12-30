@@ -82,6 +82,7 @@ pub enum Cmd {
     SelfCheck,
     ServiceDemo,
     ServiceCheck(String),
+    ServiceHistory(i64),
     Export { out: Option<String> },
     Share { action: String, out: Option<String>, yes: bool },
     Report { out: Option<String> },
@@ -353,6 +354,12 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                 "service-demo" => Cmd::ServiceDemo,
                 _ => Cmd::Wakeup,
             }
+        }
+        "service-history" => {
+            let p = scan_args(rest, &none)?;
+            want_pos(&p, 1, &["session"])?;
+            no_extra(&p, 1)?;
+            Cmd::ServiceHistory(p.pos[0].parse::<i64>().ok().filter(|id| *id > 0).ok_or("expected a positive session number")?)
         }
         "service-check" => {
             let p = scan_args(rest, &none)?;
@@ -670,7 +677,7 @@ fn sleep_interruptible(s: f64) -> bool {
 }
 
 /// The `-h`/`--help` text: the usage line plus the module doc's command summary.
-const HELP: [&str; 32] = [
+const HELP: [&str; 33] = [
     "usage: hondascan [-h] [-a ADAPTER] [--db DB] [--log LOG] [--addresses ADDRESSES] cmd ...",
     "   hondascan -a socketcan:can0 scan              find ECUs (HDS address table + DID rules)",
     "   hondascan -a socketcan:can0 dtc [SYSTEM...]   read DTCs (all found systems by default)",
@@ -698,6 +705,7 @@ const HELP: [&str; 32] = [
     "                                                 --csv FILE, --force-profile; never run on a car)",
     "   hondascan -a socketcan:can0 report [--out F]  read the car and write the health report (HTML and JSON under reports/)",
     "   hondascan condition [--vin VIN] [--session N] [--json]  judge the newest recorded drive against the car's earlier drives (offline)",
+    "   hondascan service-history SESSION             show archived service readings from a finished session",
     "   hondascan service-check READINGS              interpret supplied readings offline (see service-demo for formats)",
     "   hondascan service-demo                        show offline service examples with simulated readings",
     "   hondascan selfcheck                           check this installation: database, data directory, audit trail, adapters (offline)",
@@ -963,6 +971,13 @@ pub fn main(argv: &[String], io: &mut Io) -> i32 {
             out!(io, "no USB serial adapters found");
         }
         return 0;
+    }
+    if let Cmd::ServiceHistory(id) = &a.cmd {
+        return match crate::store::service_history(*id) {
+            Ok(s) if !s.is_empty() => { out!(io, "Recorded service readings · source units\n{s}"); 0 }
+            Ok(_) => { let _ = writeln!(io.err, "No recorded service readings for this finished session."); 2 }
+            Err(_) => { let _ = writeln!(io.err, "Could not read the local history database."); 2 }
+        };
     }
     if let Cmd::ServiceCheck(line) = &a.cmd {
         let result = if line.split_ascii_whitespace().next() == Some("packet") {

@@ -59,7 +59,7 @@ pub(super) fn clutch(stages: &[(u8, u32)], after_restart: Option<bool>) -> &'sta
 
 // IDAS_app.sub_1bce / sub_1a91 and sub_2481 / dynamic_aim.$CODE.
 // These are HDS result buffers, not raw vehicle replies.
-fn camera(dynamic: bool, prep: &[u8], finish: &[u8]) -> &'static str {
+pub(super) fn camera(dynamic: bool, prep: &[u8], finish: &[u8]) -> &'static str {
     let (offset, ready, complete) = if dynamic { (6, 1, 3) } else { (5, 128, 163) };
     if prep.len() != 10 || finish.len() != 10 {
         return "Incomplete aiming status buffer.";
@@ -74,7 +74,7 @@ fn camera(dynamic: bool, prep: &[u8], finish: &[u8]) -> &'static str {
 }
 
 // Pop_Up_Hood.PUH_MAIN.Sect_670_01. A failed read ends the check.
-fn hood(first: Option<u8>, second: Option<u8>) -> &'static str {
+pub(super) fn hood(first: Option<u8>, second: Option<u8>) -> &'static str {
     match if first == Some(0) { second } else { first } {
         None => "Read failed. Hood status is unknown.",
         Some(0) => "Both status values are zero. HDS skips the data upload.",
@@ -91,6 +91,12 @@ fn checked(name: &str, line: &str) -> Value {
     }
 }
 
+fn editable(name: &str, line: &str) -> Value {
+    let mut case = checked(name, line);
+    case["input"] = json!(line);
+    case
+}
+
 pub fn examples() -> Value {
     let mut prep = [0; 10];
     let mut finish = [0; 10];
@@ -99,16 +105,19 @@ pub fn examples() -> Value {
     prep[6] = 1;
     finish[6] = 127;
     // Synthetic inputs use HDS can_packets sizes. Never reuse vehicle payloads.
-    let samples: Vec<Value> = [
+    let mut samples: Vec<Value> = [
         ("IDAS", "A8 30", 3), ("CANFI", "26 10", 54), ("CANFI", "26 60", 54), ("CANFI", "26 61", 54),
         ("CANCVT", "23 01", 36), ("CANCVT", "23 21", 36), ("CANCVT", "23 40", 36), ("CANSRS", "80 00", 64),
-        ("IDAS", "A8 0A", 10),
+        ("IDAS", "A8 0A", 10), ("IDAS", "A8 00", 8), ("IDAS", "A8 52", 11),
+        ("CANFI", "26 12", 54), ("CANSRS", "80 08", 32),
     ].into_iter().map(|(system, did, size)| {
         let input = format!("packet {system} 62 {did}{}", " 00".repeat(size));
         json!({"name":format!("{system} {}",did.replace(' ', "")), "input":input,
             "sample":"Synthetic zero bytes. Replace them with a complete reassembled reply.",
             "result":super::service_signals::context(system)})
     }).collect();
+    samples.push(json!({"name":"IDAS frames","input":"packet IDAS 18DAF1B0#100B62A800000000 18DAF1B0#210030000000",
+        "sample":"Synthetic A800 response in two ISO-TP frames.", "result":"ECU-ID5 is the fifth data byte. This example contains 48."}));
     json!([
         {"title":"ECM/PCM reset","format":"reset · simulated warning accepted or declined, shift position, rpm, km/h","input":"reset declined P 0 0","cases":[
             example("Declined", "Data loss warning declined", reset(false, Some(true), 0, 0)),
@@ -119,20 +128,25 @@ pub fn examples() -> Value {
             example("Late stop", "800 rpm initially and after three ignition checks. The failure screen reads 0 rpm.", throttle(&[800,800,800,800,0], true)),
             example("In gear", "Engine stopped, drive selected", throttle(&[0], false)),
             example("Stopped", "800 rpm initially, then 0 rpm in Park", throttle(&[800,0], true))]},
-        {"title":"CVT learning","format":"cvt · TW in °C, mode and elapsed seconds for each stage, then PBFBSS after restart (0, 1 or ?)","input":"cvt 90 32 65 130 200 ?","cases":[
+        {"title":"CVT learning","format":"cvt · TW in °C, mode and elapsed seconds for each stage, then PBFBSS after restart (0, 1 or ?). For an abort use cvt abort 132 and a fresh decimal error code or ?.","input":"cvt 90 32 65 130 200 ?","cases":[
+            editable("Abort reason", "cvt abort 132 10"),
             example("Abort", "PCLNMODE 32 then 132", clutch(&[(32,10),(132,5)], None)),
             example("Late reply", "PCLNMODE 32 after 66 seconds", clutch(&[(32,66)], None)),
             example("Incomplete", "Modes 32 and 130, PBFBSS incomplete after restart", clutch(&[(32,65),(130,200)], Some(false))),
             example("Stored", "Modes 32 and 130, PBFBSS complete after restart", clutch(&[(32,65),(130,200)], Some(true)))]},
-        {"title":"Camera aiming","format":"camera · static or dynamic, then up to 20 HDS internal DTC words in hex. Exclude raw UDS bytes.","input":"camera dynamic 540060AA","cases":[
+        {"title":"Camera aiming","format":"camera · static or dynamic, then up to 20 HDS internal DTC words in hex. For camera states, enter two ten-byte HDS status buffers separated by /. Exclude raw UDS bytes.","input":"camera dynamic 540060AA","cases":[
+            editable("Static buffers", "camera states static 00 00 00 00 00 80 7F 00 00 00 / 00 00 00 00 00 A3 7F 00 00 00"),
+            editable("Dynamic buffers", "camera states dynamic 00 00 00 00 00 7F 01 00 00 00 / 00 00 00 00 00 7F 03 00 00 00"),
             example("Static", "Chequerboard states 128 then 163", camera(false, &prep, &finish)),
             example("Dynamic", "Dynamic states 1 then 127", camera(true, &prep, &finish)),
             example("Short reply", "Only six status bytes available", camera(true, &prep, &finish[..6]))]},
-        {"title":"Pop-up hood","format":"hood · up to 16 decimal preparation values. Use ? for a failed read. This check is separate from the upload examples.","input":"hood ? 3 0","cases":[
+        {"title":"Pop-up hood","format":"hood · up to 16 decimal preparation values. Use ? for a failed read. For hood status, supply a second value only after a valid zero.","input":"hood ? 3 0","cases":[
+            editable("Upload decision", "hood status 0 1"),
             example("Read failed", "First status unavailable", hood(None, Some(1))),
             example("Both zero", "Both status readings returned zero", hood(Some(0), Some(0))),
             example("Second active", "First status zero, second status nonzero", hood(Some(0), Some(1)))]},
-        {"title":"Element A/T","format":"pat · complete INFO71 reply, including length and checksum. Separate hex bytes with spaces. Paste a cycle with | between frames or compare B6 / E1. Use > between two 21, B5 or B6 frames of the same group.","input":"pat 05 05 71 10 75","cases":[
+        {"title":"Element A/T","format":"pat · complete INFO71 reply, including length and checksum. Separate hex bytes with spaces. Paste a cycle with | between frames or compare B6 / E1. Use > between up to eight 21, B5 or B6 frames of the same group.","input":"pat 05 05 71 10 75","cases":[
+            editable("ATF sample", "pat 05 0F 71 21 14 13 14 14 14 14 00 00 A0 38 0B"),
             checked("Empty", "pat 05 05 71 10 75"),
             checked("Bad sum", "pat 05 05 71 10 74"),
             checked("Truncated", "pat 05 25 71 B5 00")]},
@@ -145,7 +159,7 @@ pub fn examples() -> Value {
             checked("ABS", "reply 18DAF128 4000 silent"),
             checked("TPMS", "reply 18DAF126 6000 silent"),
             checked("IDAS", "reply 18DAF1B0 A860 7F 22 22")]},
-        {"title":"Service packets","format":"packet · system and complete 62 reply in hex. Use / between two replies for the same group to compare readings.",
+        {"title":"Service packets","format":"packet · system and complete 62 reply in hex or ordered ID#DATA response frames. Use / between two replies for the same group to compare readings.",
          "input":"packet IDAS 62 A8 30 00 00 00 / 62 A8 30 00 01 00","cases":samples}
     ])
 }

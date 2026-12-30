@@ -16,7 +16,7 @@ a cheap USB adapter, natively on Linux, Windows and macOS: no Wine, no subscript
 > Coverage depends on the car, its diagnostic protocols and the adapter.
 > [See verified results](#verified-vehicles) · [Submit a vehicle report](../../issues/new?template=vehicle_report.md)
 
-[Download v0.16.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.16.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
+[Download v0.17.0](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.17.0) · [Getting started](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Getting-Started) · [Verified Vehicles](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Verified-Vehicles) · [Adapters](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/Adapters) · [FAQ](https://github.com/huhwhatbruh/HondaDiagnosticSuite/wiki/FAQ)
 
 ## What it does
 
@@ -74,7 +74,7 @@ are supplied by the operator. The values cannot verify a completed service proce
 
 For `reply`, separate pending responses and the final observation with `/` for one
 request. Only `7F 22 78` can precede another observation. For Element `pat` readings,
-use `'>'` between two complete replies of the same group (21, B5 or B6). Quote the
+use `'>'` between complete replies of the same group (21, B5 or B6). Quote the
 separator in a shell to prevent output redirection.
 
 The CVT sample uses coolant temperature in °C, two mode and elapsed-second pairs,
@@ -88,6 +88,24 @@ The wake list models HDS fallback order only. For a CAN reply supply the physica
 response ID, requested DID and reassembled UDS bytes. A negative response has no DID
 echo, so use the request from the same exchange. No check opens a vehicle connection.
 
+In **History**, open a finished session and choose **Recorded service readings**.
+The CLI command `hondascan service-history SESSION` takes the local session number.
+It opens history read-only and reports the last saved value and any numeric range
+in source units. Readings may come from different times and cannot establish whether
+a procedure completed. The control is hidden when there are no saved service readings.
+
+**Service packets** also accepts space-separated physical response frames in
+`ID#DATA` format. Include ISO-TP headers. Omit timestamps, requests and flow control.
+For example, this synthetic two-frame observation shows the IDAS identification byte.
+
+```sh
+hondascan service-check packet IDAS '18DAF1B0#100B62A800000000 18DAF1B0#210030000000'
+```
+
+Compare two replies from the same address with `/`. In **Element A/T**, use
+**Add Element sample** to duplicate the last frame and replace it with the next
+complete reply. Use up to eight replies from one group within the input length limit.
+
 In **Live data**, choose **Show service signals** in the desktop app or search by the HDS symbol. Pinned gauges continue to update unless paused. The service summary counts available
 readings in open groups and indicates when updates are paused. The CLI equivalent
 is `hondascan -a sim live CANFI --service`. Substitute CANCVT or CANSRS, or use
@@ -96,10 +114,25 @@ data list are requested. A missing reading never confirms a service operation. A
 
 | System | Signals | What they show |
 |---|---|---|
-| PGM-FI | `IALSTAT`, `IDLBLC` | Idle air learning and idle throttle position learning. Reading these values leaves the learned settings in place. |
-| CVT | `PBFBSS`, `PCLNMODE`, `PCLNERR` | Start clutch feedback status, current learning state and error code. The state alone cannot confirm that the result was saved. |
-| SRS | `SRSEQPVAR8` | A positive value directs HDS to SRS for pop-up hood diagnostics. A missing value leaves the controller unknown. |
-| IDAS | `CAM_AIM_METHOD`, `AIMSTATRADAR2` | The first controls whether HDS lists dynamic camera aiming. The second describes radar aiming. Neither confirms camera calibration. |
+| PGM-FI | `ABSTH`, `TH-1`, `TH-2`, `RELTHW`, `IALSTAT`, `IDLBLC` | Throttle position, sensor A/B voltages and valve angle. Idle air learning and idle throttle position learning. Reading these values leaves the learned settings in place. |
+| CVT | `NEW`, `BRKSW`, `ATPP`, `ATPN`, `ATPD`, `PBFBSS`, `PCLNMODE`, `PCLNERR` | Engine speed, brake and shift switches. Start clutch feedback status, current learning state and error code. The state alone cannot confirm that the result was saved. |
+| SRS | `SRSEQPVAR8`, hood counters and fault flags in `8008` | A positive equipment value directs HDS to SRS for pop-up hood diagnostics. A missing value leaves the controller unknown. |
+| IDAS | `ECU-ID5`, `CAM_AIM_METHOD`, `AIMSTATRADAR2`, `Direction` | Identification byte, camera menu method, radar status and radar adjustment direction. These readings cannot confirm camera calibration. |
+
+Additional offline examples in the service viewer use simulated observations.
+
+```sh
+hondascan service-check cvt abort 132 10
+hondascan service-check hood status 0 1
+hondascan service-check camera states static 00 00 00 00 00 80 7F 00 00 00 / 00 00 00 00 00 A3 7F 00 00 00
+```
+
+The abort example takes a fresh decimal PCLNERR value or `?` after mode 132.
+Hood status models the HDS upload decision separately from preparation. Supply
+a second value only after zero. No upload takes place. Camera states use two
+ten-byte HDS application buffers, one for preparation and one for the final
+observation. Use `static` or `dynamic` to select the interpretation. Raw CAN
+frames cannot be used as application buffers.
 
 In the desktop service view, **Set reference** keeps the available readings from
 open groups in memory. **Reference → current** compares them in the current display
@@ -110,7 +143,7 @@ The values can come from different polling cycles. Neither view verifies a write
 
 With repeated PAT cycles, `pat-session` compares adjacent complete 21, B5 and B6
 responses for the same group. JSON `cycle_comparisons` includes a pasteable
-`service_check` input. A missing cycle breaks the comparison. Chassis scan results
+`service_check` input. A missing cycle breaks the comparison. B5 and B6 comparisons list changes in HDS fields linked to EAT-P018. Chassis scan results
 distinguish ping-only communication from readable data and explain common refusals.
 
 The following HDS application decisions were exercised offline with simulated
@@ -151,13 +184,13 @@ from issue #29. The aiming values are synthetic zeros. The profile cannot verify
 
 ## Download
 
-**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.16.0)** — every archive has a `.sha256` file beside it.
+**[Latest release](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/tag/v0.17.0)** — every archive has a `.sha256` file beside it.
 
 | Platform | Archive | Notes |
 |---|---|---|
-| Linux x86_64 | [`hondascan-0.16.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.16.0/hondascan-0.16.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
-| Windows 64-bit | [`hondascan-0.16.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.16.0/hondascan-0.16.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
-| Windows 32-bit | [`hondascan-0.16.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.16.0/hondascan-0.16.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
+| Linux x86_64 | [`hondascan-0.17.0-linux-x86_64.tar.gz`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.17.0/hondascan-0.17.0-linux-x86_64.tar.gz) | Any Linux with glibc 2.35 or newer (`ldd --version`). Desktop app, `hondascan-rpc` and `hondascan` in one folder |
+| Windows 64-bit | [`hondascan-0.17.0-windows-x86_64.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.17.0/hondascan-0.17.0-windows-x86_64.zip) | Windows 10/11; desktop app (`hondascan-gui.exe`), CLI and Qt. **64-bit J2534 DLLs only** |
+| Windows 32-bit | [`hondascan-0.17.0-windows-i686.zip`](https://github.com/huhwhatbruh/HondaDiagnosticSuite/releases/download/v0.17.0/hondascan-0.17.0-windows-i686.zip) | Command line only, for **32-bit J2534 DLLs** (Qt 6 has no 32-bit Windows build) |
 | macOS (Apple silicon) | `hondascan-<version>-macos.tar.gz` in the 0.8.2 release (the last macOS archive) | macOS 12+, `Hondascan.app`. Has run on Macs with ELM327 and XHorse M-VCI by users' reports. Signed ad hoc, not notarized: right-click the app, choose Open the first time |
 
 **Windows:** the `.exe` files are not code-signed, so if SmartScreen warns choose **More info**, then **Run anyway**. **Linux:** copy
@@ -167,7 +200,7 @@ the udev rule and, for the GD101's J2534 mode, install a C compiler once — bot
 ### Quick start
 
 ```
-tar xzf hondascan-0.16.0-linux-x86_64.tar.gz && cd hondascan-0.16.0-linux-x86_64
+tar xzf hondascan-0.17.0-linux-x86_64.tar.gz && cd hondascan-0.17.0-linux-x86_64
 ./hondascan -a sim scan                    # no car: the built-in simulated one
 ./hondascan -a socketcan:can0 scan         # on the car: find the control units
 ./hondascan -a socketcan:can0 dtc          # trouble codes, every system

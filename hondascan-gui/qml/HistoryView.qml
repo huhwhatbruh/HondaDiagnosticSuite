@@ -10,6 +10,7 @@ Column {
     readonly property var h: JSON.parse(AppModel.history)
     signal revealSession(real top)
     readonly property int selectedId: h.open ? h.open.id : -1
+    property bool readingsShown: false
     property bool summaryShown: false
     property int requestedSession: -1
     // Explicit history/ID launch hint, also used for reproducible offscreen checks.
@@ -22,6 +23,7 @@ Column {
         }
     }
     onSelectedIdChanged: {
+        readingsShown = false
         if (selectedId < 0) return
         summaryShown = !h.open.canCompare
         Qt.callLater(function() {
@@ -101,6 +103,11 @@ Column {
                         onClicked: AppModel.compareDrive()
                     }
                     Button {
+                        visible: !!(h.open && h.open.serviceReadings)
+                        text: root.readingsShown ? "Hide service readings" : "Recorded service readings"
+                        onClicked: root.readingsShown = !root.readingsShown
+                    }
+                    Button {
                         text: root.summaryShown ? "Hide summary" : "Show summary"
                         onClicked: root.summaryShown = !root.summaryShown
                     }
@@ -109,6 +116,13 @@ Column {
                         topPadding: 6; text: h.open && h.open.comparison ? "Recorded vs simulated   ·   " + h.open.comparison.samples + " engine readings" : ""
                         color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t14 }
                     }
+                }
+                Text {
+                    objectName: "recordedService"
+                    visible: root.readingsShown && !!(h.open && h.open.serviceReadings)
+                    width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                    text: visible ? "Saved values in source units. Signals may have been read at different times.\n" + h.open.serviceReadings : ""
+                    color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 }
                 }
                 Text {
                     visible: !!(h.open && (h.open.compareError || h.open.running))
