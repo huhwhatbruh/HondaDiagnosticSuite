@@ -25,6 +25,7 @@ fn main() {
                 QmlFile::from("qml/Sidebar.qml"),
                 QmlFile::from("qml/Overview.qml"),
                 QmlFile::from("qml/Welcome.qml"),
+                QmlFile::from("qml/ServiceExamples.qml"),
                 QmlFile::from("qml/Hero.qml"),
                 QmlFile::from("qml/StatusMark.qml"),
                 QmlFile::from("qml/CriticalSpring.qml"),

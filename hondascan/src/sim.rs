@@ -5,9 +5,13 @@
 //! everything above the CAN frame (segmentation, flow control, NRC 0x78 handling, discovery rules, DTC decoding) is
 //! exercised. The bus behaves like SocketCAN (receive filters, a 10-frame transmit queue). The data are invented; codes
 //! are real database codes.
+use crate::abssim::AbsSensorSim;
 use crate::actuator::TESTS;
 use crate::cvtsim::CvtIsl;
 use crate::db::Database;
+use crate::edpssim::EdpsSim;
+use crate::epbpad::EpbPadSim;
+use crate::epssim::EpsSim;
 use crate::honda::{rx_id, tx_id, FUNCTIONAL_ID};
 use crate::simcapture::{self, CaptureEcu};
 use crate::simdrive::Drive;
@@ -167,6 +171,14 @@ pub struct SimEcu {
     routine_done: bool,
     /// The stateful CVT_ISL learn (cvtsim.rs), instead of `routine`: its SLPLMOD/SLPLERR show at DID 0x2340 bytes 29/30.
     pub cvt_isl: Option<CvtIsl>,
+    /// The stateful CANEPS adjustment procedures (epssim.rs): STENDLEARN and EPSSTANGCLR.
+    pub eps: Option<EpsSim>,
+    /// The stateful separate-EPB pad exchange mode (epbpad.rs): routines 0x4152 enter and 0x4153 leave.
+    pub epb_pad: Option<EpbPadSim>,
+    /// The stateful E-DPS adjustment procedures (edpssim.rs): 0x6F08 G-sensor learning and 0x6173 air purge.
+    pub edps: Option<EdpsSim>,
+    /// The stateful CANABS all-sensor calibration (abssim.rs): routines 0x40C0 clear and 0x40C1 calibration.
+    pub abs_sensor: Option<AbsSensorSim>,
     /// Test hook: the first memory read is answered this many seconds late (a reply after P2).
     pub slow_memory_once: Option<f64>,
     /// Fault injection: (request prefix, replies to lose). The ECU acts on a matching request, then its reply never arrives.
@@ -217,6 +229,10 @@ impl SimEcu {
             routine_started: None,
             routine_done: false,
             cvt_isl: None,
+            eps: None,
+            epb_pad: None,
+            edps: None,
+            abs_sensor: None,
             slow_memory_once: None,
             drop_replies: None,
             last: Instant::now(),
@@ -263,12 +279,62 @@ impl SimEcu {
         self
     }
 
+    pub fn with_eps(mut self, eps: EpsSim) -> SimEcu {
+        assert!(self.routine.is_none() && self.cvt_isl.is_none(), "eps replaces `routine`/`cvt_isl`; set only one");
+        self.eps = Some(eps);
+        self.sync_eps();
+        self
+    }
+
+    pub fn with_epb_pad(mut self, pad: EpbPadSim) -> SimEcu {
+        assert!(self.routine.is_none() && self.cvt_isl.is_none() && self.eps.is_none(), "epb_pad replaces `routine`/`cvt_isl`/`eps`; set only one");
+        self.epb_pad = Some(pad);
+        self
+    }
+
+    pub fn with_edps(mut self, edps: EdpsSim) -> SimEcu {
+        assert!(
+            self.routine.is_none() && self.cvt_isl.is_none() && self.eps.is_none() && self.epb_pad.is_none() && self.abs_sensor.is_none(),
+            "edps replaces `routine`/`cvt_isl`/`eps`/`epb_pad`/`abs_sensor`; set only one"
+        );
+        self.edps = Some(edps);
+        self.sync_edps();
+        self
+    }
+
+    pub fn with_abs_sensor(mut self, abs_sensor: AbsSensorSim) -> SimEcu {
+        assert!(
+            self.routine.is_none() && self.cvt_isl.is_none() && self.eps.is_none() && self.epb_pad.is_none() && self.edps.is_none(),
+            "abs_sensor replaces `routine`/`cvt_isl`/`eps`/`epb_pad`/`edps`; set only one"
+        );
+        self.abs_sensor = Some(abs_sensor);
+        self
+    }
+
     fn sync_cvt_isl(&mut self) {
         if let Some(c) = &mut self.cvt_isl {
             let (m, e) = c.state();
             self.values.insert((0x2340, 29), vec![m]);
             self.values.insert((0x2340, 30), vec![e]);
         }
+    }
+
+    fn sync_eps(&mut self) {
+        if let Some(e) = &mut self.eps {
+            let bits = e.state();
+            self.values.insert((0x480A, 21), vec![bits]);
+            self.values.insert((0x480B, 21), vec![bits]);
+        }
+    }
+
+    fn sync_edps(&mut self) {
+        if let Some(e) = &self.edps {
+            self.values.insert((0x6110, 9), vec![e.flags()]);
+        }
+    }
+
+    fn fault_present(&self) -> bool {
+        self.dtcs.iter().any(|d| d[3] & 0xAF != 0)
     }
 
     /// The ignition off/on HDS asks for between learn stages: the diagnostic session ends and the module commits a finished learn.
@@ -283,6 +349,7 @@ impl SimEcu {
 
     fn expire(&mut self) {
         self.sync_cvt_isl();
+        self.sync_eps();
         let now = Instant::now();
         if self.extended && (now - self.last).as_secs_f64() > self.s3 {
             self.extended = false;
@@ -338,6 +405,62 @@ impl SimEcu {
             self.sync_cvt_isl();
             return reply.unwrap_or_else(|code| nrc(0x31, code));
         }
+        if self.eps.is_some() {
+            let zne_raw = self.read_did_data(0x480A).and_then(|d| d.get(10).copied());
+            let has_fault = self.fault_present();
+            let extended = self.extended;
+            let reply = self.eps.as_mut().unwrap().routine(req, extended, zne_raw, has_fault);
+            self.sync_eps();
+            return reply.unwrap_or_else(|code| nrc(0x31, code));
+        }
+        if self.epb_pad.is_some() {
+            let state = self.read_did_data(0x4101);
+            let spbl = state.as_ref().and_then(|d| d.get(23).copied()).unwrap_or(0);
+            let battery_tenths = state.as_ref().and_then(|d| d.get(26).copied());
+            let wheels_stopped = self
+                .read_did_data(0x4104)
+                .is_some_and(|d| d.get(8..12).is_some_and(|s| s.iter().all(|&b| b == 0)));
+            let extended = self.extended;
+            if let Some(pad) = self.epb_pad.as_mut() {
+                let reply = pad.routine(req, extended, spbl, wheels_stopped, battery_tenths);
+                return match reply {
+                    Ok((r, next)) => {
+                        if let Some(next) = next {
+                            self.values.insert((0x4101, 23), vec![next]);
+                        }
+                        r
+                    }
+                    Err(code) => nrc(0x31, code),
+                };
+            }
+        }
+        if self.edps.is_some() {
+            let extended = self.extended;
+            let has_fault = self.fault_present();
+            let data = self.read_did_data(0x6112);
+            let wheels_stopped = data.as_ref().is_some_and(|d| d.get(22..30).is_some_and(|s| s.iter().all(|&b| b == 0)));
+            let engine_running = data
+                .as_ref()
+                .and_then(|d| d.get(8..10))
+                .is_some_and(|s| u16::from_be_bytes([s[0], s[1]]) > 500);
+            let reply = match self.edps.as_mut() {
+                Some(edps) => edps.routine(req, extended, has_fault, wheels_stopped, engine_running),
+                None => unreachable!(),
+            };
+            self.sync_edps();
+            return reply.unwrap_or_else(|code| nrc(0x31, code));
+        }
+        if self.abs_sensor.is_some() {
+            let wheels_stopped = self
+                .read_did_data(0x4004)
+                .is_some_and(|d| d.get(8..12).is_some_and(|s| s.iter().all(|&b| b == 0)));
+            let extended = self.extended;
+            let reply = match self.abs_sensor.as_mut() {
+                Some(abs) => abs.routine(req, extended, wheels_stopped),
+                None => unreachable!(),
+            };
+            return reply.unwrap_or_else(|code| nrc(0x31, code));
+        }
         let Some(r) = self.routine else { return nrc(0x31, 0x11) };
         if req.len() < 4 {
             return nrc(0x31, 0x13);
@@ -387,6 +510,17 @@ impl SimEcu {
             }
             _ => nrc(0x31, 0x12), // subFunctionNotSupported: only start and stop are whitelisted
         }
+    }
+
+    fn write_did(&mut self, req: &[u8]) -> Vec<u8> {
+        if self.eps.is_none() {
+            return nrc(0x2E, 0x11);
+        }
+        let zne_raw = self.read_did_data(0x480A).and_then(|d| d.get(10).copied());
+        let has_fault = self.fault_present();
+        let reply = self.eps.as_mut().unwrap().write_did(req, zne_raw, has_fault);
+        self.sync_eps();
+        reply.unwrap_or_else(|code| nrc(0x2E, code))
     }
 
     fn io_control(&mut self, req: &[u8]) -> Vec<u8> {
@@ -554,6 +688,7 @@ impl SimEcu {
                 }
                 Reply::One(self.read_memory(req))
             }
+            0x2E => Reply::One(self.write_did(req)),
             0x2F => Reply::One(self.io_control(req)),
             0x31 => Reply::One(self.routine_control(req)),
             0x27 => Reply::One(self.security_access(req)),
@@ -747,9 +882,9 @@ fn accord(static_idle: bool) -> Vec<SimEcu> {
 /// The recorded car on the J2534 path: which database systems the PCM (PGM-FI and CVT), the SRS and the meter are.
 const J2534_CAR: &[(u32, &[&str])] = &[(0x0E, &["CANFI", "CANCVT"]), (0x53, &["CANSRS"]), (0x60, &["CAN_METER"])];
 
-pub const PROFILE_NAMES: [&str; 17] = [
+pub const PROFILE_NAMES: [&str; 23] = [
     "accord2015", "accord2015-ram", "accord2015-ram-locked", "accord2015-io", "accord2015-write", "accord2015-write-cvt",
-    "accord2015-write-meter", "accord2015-write-pad", "accord2015-stored", "accord2015-sticky", "drive", "evps", "accord2015-gd101", "accord2015-gd101-j2534",
+    "accord2015-write-meter", "accord2015-write-pad", "accord2015-write-eps", "accord2015-write-eps-clear", "accord2015-write-epb-sep", "accord2015-write-edps", "accord2015-write-abs-sensor", "accord2015-stored", "accord2015-sticky", "drive", "idas", "evps", "accord2015-gd101", "accord2015-gd101-j2534",
     "accord2015-gd101-j2534-replay", "accord2015-twin", "empty",
 ];
 
@@ -847,11 +982,71 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
             abs.routine = Some(Routine { ids: &[0x40CF, 0x40D0], option: None, did: 0x4009, offset: 15, mask: 0, value: 0, wait_s: 0.0, status: Some(0), needs_extended: true, nrc: RoutineNrc::ODYSSEY_VSA });
             scripted(vec![pcm, abs])
         }
+        // The EPS with the CANEPS adjustment procedures (STENDLEARN and EPSSTANGCLR), DID 0x480A/0x480B, and the PCM whose
+        // F190 answers the VIN gate (CANEPS has no F190 in the database). `accord2015-write-eps` has ZNE = 20 counts * 40
+        // = 800 rpm (engine running, for STENDLEARN); `accord2015-write-eps-clear` has ZNE = 0 (engine off, for
+        // EPSSTANGCLR). The fake completes at once; tests shorten or lengthen `eps.wait_s`.
+        "accord2015-write-eps" | "accord2015-write-eps-clear" => {
+            let pcm = SimEcu::new(0x10, "CANFI", &[(0xF190, b"1HGCR2F3XFA000000")], &[]);
+            let mut eps = SimEcu::new(0x30, "CANEPS", &[(0x4800, &[1]), (0x480A, &[0; 56]), (0x480B, &[0; 56])], &[]).with_eps(EpsSim::new(0.0));
+            let raw = if name == "accord2015-write-eps" { 20 } else { 0 };
+            eps.values = Values::from([((0x480A, 10), vec![raw]), ((0x480B, 10), vec![raw])]);
+            scripted(vec![pcm, eps])
+        }
+        // The separate electric-parking-brake unit (CANEPB at 0x29) with its brake pad exchange mode (routines 0x4152 enter
+        // when SPBL = 0x55 and 0x4153 leave when SPBL = 0x96, no options, status proof; epbpad.rs), the four wheel-speed
+        // DIDs and the battery signal, plus the PCM whose F190 answers the VIN gate. The idle data and quiet battery are
+        // placeholders; no car in hand uses the separate unit.
+        "accord2015-write-epb-sep" => {
+            let pcm = SimEcu::new(0x10, "CANFI", &[(0xF190, b"1HGCR2F3XFA000000")], &[]);
+            let mut epb = SimEcu::new(
+                0x29,
+                "CANEPB",
+                &[(0x4100, &[1]), (0x4101, &[0; 56]), (0x4104, &[0; 56]), (0x410E, &[0; 56])],
+                &[],
+            )
+            .with_epb_pad(EpbPadSim::new(0.0));
+            epb.values = Values::from([((0x4101, 23), vec![0x55]), ((0x4101, 26), vec![126])]); // SPBL = 0x55; BATV = 12.6 V
+            scripted(vec![pcm, epb])
+        }
+        // The E-DPS (rear-differential electric AWD, address 0x25) with the G-sensor learning (0x6F08) and air purge
+        // (0x6173 option 2) routines (edpssim.rs), DID 0x6110 (AHSE2SPT flags) and DID 0x6112 (four wheel speeds,
+        // engine speed), plus the PCM whose F190 answers the VIN gate (E-DPS has no F190 packet). AHSNEN = 0x0320 =
+        // 800 rpm so the air-purge condition holds too; tests lower it to exercise the refusal.
+        "accord2015-write-edps" => {
+            let pcm = SimEcu::new(0x10, "CANFI", &[(0xF190, b"1HGCR2F3XFA000000")], &[]);
+            let mut edps = SimEcu::new(0x25, "E-DPS", &[(0x6110, &[0; 56]), (0x6112, &[0; 56])], &[]);
+            edps.values = Values::from([((0x6112, 8), vec![0x03]), ((0x6112, 9), vec![0x20])]); // AHSNEN = 800 rpm
+            let edps = edps.with_edps(EdpsSim::new(0.0));
+            scripted(vec![pcm, edps])
+        }
+        // The ABS/VSA at 0x28 with the CANABS all-sensor calibration (abssim.rs): clear 0x40C0 then calibration
+        // 0x40C1 (option byte 0), DID 0x4004 (four wheel speeds at bytes 8-11, zero here) and DID 0x4005 (the old
+        // snapshot stand-in for HDS's PPID 0x4005 gate), plus the PCM whose F190 answers the VIN gate. The fake
+        // completes at once; tests shorten or lengthen its waits and configure failures/error bits.
+        "accord2015-write-abs-sensor" => {
+            let pcm = SimEcu::new(0x10, "CANFI", &[(0xF190, b"1HGCR2F3XFA000000")], &[]);
+            let abs = SimEcu::new(0x28, "CANABS", &[(0x4000, &[1]), (0x4004, &[0; 56]), (0x4005, &[0; 56])], &[])
+                .with_abs_sensor(AbsSensorSim::new(0.0));
+            scripted(vec![pcm, abs])
+        }
         // The EPS alone with its stored-only code (the default profile's EPS DTC): the health aggregate must call
         // this car's faults "no" (nothing confirmed or pending) and its history "yes", and still exit 1 — a stored
         // code means the ECU was faulted since the last clear, and the docs count stored in the exit code.
         "accord2015-stored" => {
             let e = SimEcu::new(0x30, "CANEPS", &[(0x4800, &[1])], &[[0x02, 0x03, 0x00, 0x20]]);
+            scripted(vec![e])
+        }
+        // Issue #29 IDAS identity, persistent B2A60-99 and history refusals.
+        // HDS tblPacketData lengths. Synthetic can_addresses l_8 > 31 and zero aiming fields.
+        "idas" => {
+            let mut e = SimEcu::new(0xB0, "IDAS", &[
+                (0xA800, &[0, 0, 0, 32, 0x30, 0, 0, 0]),
+                (0xA80A, &[0; 10]),
+                (0xA830, &[0; 3]),
+            ], &[[0xAA, 0x60, 0x99, 0x08]]);
+            e.refuse_dids.extend([(0xA860, 0x22), (0xA861, 0x22)]);
+            e.return_after_clear = true;
             scripted(vec![e])
         }
         // The SRS with a fault that is still present: the clear is acknowledged and the code is back on the next read,

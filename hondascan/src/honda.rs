@@ -32,8 +32,8 @@ pub fn rx_id(addr: u32) -> u32 {
 /// What each DID probe returned (None: no positive reply), shared by the rules of one address.
 pub type Probes = HashMap<u16, Option<Vec<u8>>>;
 
-// The two physical identification groups in discovery order.
-const CHASSIS_GROUPS: [(u32, u16); 2] = [(0x30, 0x4800), (0x28, 0x4000)];
+// VEHICLE.sub_ad99 / sub_a2c0 order for supported fallback reads. AVAS is excluded.
+const CHASSIS_GROUPS: [(u32, u16); 3] = [(0x30, 0x4800), (0x26, 0x6000), (0x28, 0x4000)];
 
 /// A positive service echo alone has no identification data. Both the normal
 /// rule probe and the fallback must use the same test and failure categories.
@@ -350,7 +350,7 @@ impl HondaCan {
             // VEHICLE.umf sub_ad99 identifies the wake responders before checking
             // missing chassis modules. Retain physical confirmation of each responder.
             if discovery && self.adapter.supports_chassis_reads()
-                && [0x30, 0x28].iter().any(|a| requested.contains(a) && !wake.contains(a))
+                && CHASSIS_GROUPS.iter().any(|(a, _)| requested.contains(a) && !wake.contains(a))
             {
                 let first: Vec<_> = requested.iter().copied().filter(|a| wake.contains(a)).collect();
                 if !first.is_empty() {
@@ -494,18 +494,16 @@ impl HondaCan {
         // A controller can ignore TesterPresent yet serve its data group. On a
         // working physical CAN path try the requested data group without
         // switching sessions. Never promote silence or a negative response.
-        // In an EPS-only or ABS-only scan the PCM's wake reply is outside
+        // In a targeted chassis scan the PCM's wake reply is outside
         // the requested set. It still shows an active bus. Never issue the
         // fallback through a cached functional link from a previous scan.
         let wake_only = present.is_empty() && self.last_wakeup.as_ref().is_some_and(|w| !w.is_empty())
-            && requested.iter().any(|a| matches!(a, 0x28 | 0x30));
+            && CHASSIS_GROUPS.iter().any(|(a, _)| requested.contains(a));
         // A reply to the Honda wake proves the custom header worked even
         // on ELM. An adapter answering only on its default OBD header has
         // no such evidence and must stay in functional mode.
         if self.adapter.supports_chassis_reads() && (wake_only || (!present.is_empty() && !self.functional)) {
             self.use_functional(false);
-            // VEHICLE.umf sub_ad99 / sub_a2c0: EPS before ABS. Do not add
-            // the unrelated TPMS and AVAS reads of a full factory scan.
             for (addr, did) in CHASSIS_GROUPS {
                 if requested.contains(&addr) && !present.contains(&addr) {
                     let [hi, lo] = did.to_be_bytes();

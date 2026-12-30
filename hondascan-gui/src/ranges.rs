@@ -25,8 +25,11 @@ pub fn scale_for(symbol: &str, unit: &str) -> Option<(f64, f64, Option<&'static 
         return Some((convert(r.scale.0, unit).0, convert(r.scale.1, unit).0, Some(r)));
     }
     let s = match convert(0.0, unit).1.as_str() {
-        "rpm" => (0.0, 8000.0), "mph" => (0.0, 150.0), "°F" => (-40.0, 280.0), // display units: convert() made km/h and °C imperial
-        "V" => (0.0, 16.0), "%" => (0.0, 100.0), "psi" => (0.0, convert(120.0, "kPa").0), // intake pressure: 0-120 kPa
+        "rpm" => (0.0, 8000.0), "mph" => (0.0, 150.0), "°F" => (-40.0, 280.0),
+        "km/h" => (0.0, 240.0), "°C" => (-40.0, 140.0),
+        "V" => (0.0, 16.0), "%" => (0.0, 100.0),
+        // The 120 kPa intake scale does not describe tire, oil or hydraulic pressure.
+        "psi" | "bar" if matches!(symbol, "MAP" | "PBAENAN" | "BARO") => (0.0, convert(120.0, "kPa").0),
         _ => return None,
     };
     Some((s.0, s.1, None))

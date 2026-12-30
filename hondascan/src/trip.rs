@@ -249,8 +249,8 @@ impl Trip {
 
     pub fn meter(&mut self, _t: f64, v: &Named) {
         if let Some(Val::Text(u)) = v.get("FNC_DISTUNIT") {
-            if u == "mile" || u == "km" {
-                self.meter_miles = u == "mile";
+            if u.eq_ignore_ascii_case("mile") || u.eq_ignore_ascii_case("km") {
+                self.meter_miles = u.eq_ignore_ascii_case("mile");
             }
         }
         if let Some(o) = v.get("OUT_ODO").and_then(Val::num) {
@@ -369,6 +369,19 @@ mod power_tests {
         assert_eq!(s["fuel"]["economy"], economy(10.975, Some(trip.maf_g / DENSITY / 1000.0)));
         trip.engine(551.0, &named_from_json(&json!({"DSTODO": 1})));
         assert_eq!(trip.summary()["distance_km"], 10.725);
+    }
+
+    #[test]
+    fn meter_odometer_uses_the_distance_unit() {
+        let mut miles = Trip::new();
+        miles.meter(0.0, &named_from_json(&json!({"FNC_DISTUNIT": "mile", "OUT_ODO": 173401})));
+        miles.meter(1.0, &named_from_json(&json!({"OUT_ODO": 173440})));
+        assert_eq!(miles.summary()["odometer_km"]["meter"], 62.8);
+        // The database converter spells the metric state `Km`.
+        let mut km = Trip::new();
+        km.meter(0.0, &named_from_json(&json!({"FNC_DISTUNIT": "Km", "OUT_ODO": 160000})));
+        km.meter(1.0, &named_from_json(&json!({"OUT_ODO": 160039})));
+        assert_eq!(km.summary()["odometer_km"]["meter"], 39.0);
     }
 
     #[test]

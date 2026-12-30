@@ -1,11 +1,6 @@
-//! The Performance screen: timed runs, g, power and heat, from the speed, engine speed and airflow the engine computer
-//! reports, the ABS accelerometers where the car's ABS answers and the CVT fluid temperature. Read only. The runs arm and
-//! finish by themselves, so nothing on the laptop is touched while the car moves.
-//!
-//! Speed arrives in whole km/h (CANFI 0x2610 `VSP`), one reading per poll. A crossing is interpolated between the two
-//! readings around it, and a run that had a long pause between readings is marked.
+//! Read-only engine, temperature and acceleration readings for the Performance screen.
 use crate::api::{Catalog, Ecu, LivePacket};
-use crate::format::MI;
+use crate::format::{MI, KW_PER_HP, NM_PER_LBFT};
 use crate::live::Live;
 use crate::sysview::figure;
 use serde_json::{json, Value};
@@ -39,6 +34,21 @@ const RUNS: [Def; 7] = [
     Def { name: "¼ mile", from: 0.0, goal: Goal::Feet(1320.0) },
     Def { name: "60–0 mph", from: 60.0, goal: Goal::Stop },
 ];
+
+// Timing and integration use mph and feet in both modes.
+const METRIC_RUNS: [Def; RUNS.len()] = [
+    Def { name: "0–50 km/h", from: 0.0, goal: Goal::Speed(50.0 * MI) },
+    Def { name: "0–100 km/h", from: 0.0, goal: Goal::Speed(100.0 * MI) },
+    Def { name: "50–80 km/h", from: 50.0 * MI, goal: Goal::Speed(80.0 * MI) },
+    Def { name: "80–120 km/h", from: 80.0 * MI, goal: Goal::Speed(120.0 * MI) },
+    Def { name: "200 m", from: 0.0, goal: Goal::Feet(200.0 / 0.3048) },
+    Def { name: "400 m", from: 0.0, goal: Goal::Feet(400.0 / 0.3048) },
+    Def { name: "100–0 km/h", from: 100.0 * MI, goal: Goal::Stop },
+];
+
+fn definitions() -> &'static [Def] {
+    if crate::format::metric() { &METRIC_RUNS } else { &RUNS }
+}
 
 #[derive(Clone, Copy)]
 struct Attempt { t0: f64, feet: f64, extreme: f64, gap: f64 }
@@ -119,6 +129,8 @@ fn done_text(def: &Def, d: Done) -> String {
     let rough = if d.gap > GAP_COARSE_S { " ~" } else { "" };
     match def.goal {
         Goal::Speed(_) => format!("{:.1} s{rough}", d.secs),
+        Goal::Feet(_) if crate::format::metric() => format!("{:.1} s @ {:.0} km/h{rough}", d.secs, d.mph / MI),
+        Goal::Stop if crate::format::metric() => format!("{:.0} m · {:.1} s{rough}", d.feet * 0.3048, d.secs),
         Goal::Feet(_) => format!("{:.1} s @ {:.0} mph{rough}", d.secs, d.mph),
         Goal::Stop => format!("{:.0} ft · {:.1} s{rough}", d.feet, d.secs),
     }
@@ -160,11 +172,12 @@ impl Poll {
     }
 }
 
-/// Everything the screen keeps. The runs and peaks last while the car is connected; the polls only while it is open.
+/// The polls run only while the screen is open.
 #[derive(Default)]
 pub struct Perf {
     pub polls: Vec<Poll>,
     runs: [Run; RUNS.len()],
+    alternate_runs: [Run; RUNS.len()],
     speeds: VecDeque<Point>, // the last two seconds of speed readings: the rate, and g from speed
     lat: Option<f64>,
     lon: Option<f64>,
@@ -182,7 +195,14 @@ pub struct Perf {
 }
 
 impl Perf {
-    /// Forget the times and peaks; the polls go on.
+    // Keep completed times with their original targets. Never interpolate across a switch.
+    pub fn units_changed(&mut self) {
+        for run in &mut self.runs { run.attempt = None; }
+        std::mem::swap(&mut self.runs, &mut self.alternate_runs);
+        self.speeds.clear();
+    }
+
+    /// Reset times and peaks while keeping the active polls.
     pub fn reset(&mut self) {
         let polls = std::mem::take(&mut self.polls);
         *self = Perf { polls, session: self.session, airflow: self.airflow, local_peaks_only: true, ..Perf::default() };
@@ -214,7 +234,13 @@ impl Perf {
         if role == Role::Engine { self.current_hp = None; }
         let Some(p) = self.poll(role) else { return };
         p.live.answered(r, role.every());
-        let Some(packet) = packet else { return };
+        let Some(packet) = packet else {
+            if role == Role::Gsensor { self.drop_sensor(); }
+            return;
+        };
+        // Performance polls its own groups together. Missing groups cannot supply
+        // a current gauge or accelerometer sample from an earlier reply.
+        p.live.vals.retain(|(did, _), _| packet.dids.iter().any(|d| d.did == *did));
         let t = packet.t;
         match role {
             Role::Engine => {
@@ -236,10 +262,20 @@ impl Perf {
             }
             Role::Gsensor => {
                 let (lat, lon) = (p.number("CGLAT"), p.number("CGLON"));
-                self.sensor = lon.is_some();
-                if self.sensor { self.g(lat, lon); }
+                if lon.is_some() {
+                    self.sensor = true;
+                    self.g(lat, lon);
+                } else { self.drop_sensor(); }
             }
             Role::Transmission => {}
+        }
+    }
+
+    fn drop_sensor(&mut self) {
+        if self.sensor {
+            self.sensor = false;
+            self.g(None, None);
+            self.trail.clear();
         }
     }
 
@@ -248,10 +284,14 @@ impl Perf {
         if let Some(&prev) = self.speeds.back() {
             if t <= prev.0 { return; }
             if t - prev.0 > GAP_LOST_S {
-                for r in &mut self.runs { r.attempt = None; }
+                for run in &mut self.runs { run.attempt = None; }
                 self.speeds.clear();
+                if !self.sensor {
+                    self.g(None, None);
+                    self.trail.clear();
+                }
             } else {
-                for (r, def) in self.runs.iter_mut().zip(&RUNS) { r.step(def, prev, cur); }
+                for (run, def) in self.runs.iter_mut().zip(definitions()) { run.step(def, prev, cur); }
             }
         }
         self.speeds.push_back(cur);
@@ -285,7 +325,7 @@ impl Perf {
         }
     }
 
-    /// The screen as QML draws it: `{message, note, speed, rpm, g, stats, runs}`; only `message` while there is no engine.
+    /// The screen shows only a message until an engine is available.
     pub fn view(&self) -> Value {
         let Some(engine) = self.polls.iter().find(|p| p.role == Role::Engine) else {
             return json!({ "message": "Needs the engine computer: connect to a car on CAN and scan." });
@@ -306,10 +346,13 @@ impl Perf {
         };
         let peak = |v: f64| (v > 0.0).then_some(v);
         let by_air = "while moving under load, estimated from the engine's airflow";
+        let (power, pu, torque, tu, top) = if crate::format::metric() {
+            (KW_PER_HP, "kW", NM_PER_LBFT, "N·m", 220.0)
+        } else { (1.0, "hp", 1.0, "lb·ft", 140.0) };
         let mut stats = vec![
-            stat("Power now", whole(self.current_hp.filter(|_| live)), "hp", by_air, &json!(0)),
-            stat("Peak power", whole(peak(self.peak_hp)), "hp", by_air, &json!(0)),
-            stat("Peak torque", whole(peak(self.peak_torque)), "lb·ft", "from the power estimate and engine speed", &json!(0)),
+            stat("Power now", whole(self.current_hp.filter(|_| live).map(|v| v * power)), pu, by_air, &json!(0)),
+            stat("Peak power", whole(peak(self.peak_hp * power)), pu, by_air, &json!(0)),
+            stat("Peak torque", whole(peak(self.peak_torque * torque)), tu, "from the power estimate and engine speed", &json!(0)),
             heat("Coolant", engine.figure("ECT"), "engine coolant temperature"),
             heat("Intake air", engine.figure("IAT"), "intake air temperature"),
         ];
@@ -319,7 +362,7 @@ impl Perf {
         let signed = |v: Option<f64>| v.filter(|_| live || self.sensor);
         let mut peaks = format!("Peak {:.2} g accelerating · {:.2} g braking", self.peak_accel, self.peak_brake);
         if self.sensor { peaks.push_str(&format!(" · {:.2} g cornering", self.peak_lat)); }
-        let runs: Vec<Value> = self.runs.iter().zip(&RUNS).map(|(r, def)| {
+        let runs: Vec<Value> = self.runs.iter().zip(definitions()).map(|(r, def)| {
             let now = r.attempt.zip(self.speeds.back()).map(|(a, p)| format!("{:.1} s", (p.0 - a.t0).max(0.0)));
             json!({
                 "name": def.name,
@@ -332,7 +375,7 @@ impl Perf {
         json!({
             "message": "",
             "note": if live && rate > 0.0 { format!("{rate:.0} speed readings a second") } else { "Waiting for the car".to_string() },
-            "speed": dial("VSP", 140.0),
+            "speed": dial("VSP", top),
             "rpm": dial("NE", 8000.0),
             "g": {
                 "lat": signed(self.lat), "lon": signed(self.lon),
@@ -366,8 +409,6 @@ mod tests {
     }
 
     fn run<'a>(p: &'a Perf, name: &str) -> &'a Run { &p.runs[RUNS.iter().position(|d| d.name == name).unwrap()] }
-
-    fn near(a: f64, b: f64, tol: f64) { assert!((a - b).abs() <= tol, "{a} is not within {tol} of {b}"); }
 
     #[test]
     fn a_launch_is_timed_against_the_known_acceleration() {
@@ -420,6 +461,45 @@ mod tests {
         assert!(run(&p, "0–30 mph").last.is_none() && run(&p, "0–30 mph").attempt.is_none());
     }
 
+
+    #[test]
+    fn switching_units_separates_results_and_cancels_attempts() {
+        let mut p = Perf::default();
+        let (mut t, mut v) = (0.0, 0.0);
+        drive(&mut p, &mut t, &mut v, &[(1.0, 0.0), (4.0, 40.0)]);
+        assert!(p.runs[1].attempt.is_some());
+        crate::format::set_metric(true);
+        p.units_changed();
+        assert!(p.speeds.is_empty() && p.runs[0].last.is_none());
+        drive(&mut p, &mut t, &mut v, &[(2.0, 0.0), (12.0, 120.0 * MI), (10.0, 120.0 * MI), (6.0, 0.0)]);
+        near(p.runs[1].last.unwrap().secs, 10.0, STEP);
+        near(p.runs[5].last.unwrap().secs, 18.0, STEP);
+        assert!(done_text(&definitions()[5], p.runs[5].last.unwrap()).contains("120 km/h"));
+        assert!(done_text(&definitions()[6], p.runs[6].last.unwrap()).contains("69 m"));
+        crate::format::set_metric(false);
+        p.units_changed();
+        assert!(p.runs[0].last.is_some() && p.runs[1].attempt.is_none());
+    }
+
+    fn near(a: f64, b: f64, tol: f64) { assert!((a - b).abs() <= tol, "{a} is not within {tol} of {b}"); }
+
+    #[test]
+    fn interrupted_acceleration_readings_clear_the_display_but_keep_peaks() {
+        let mut p = Perf::default();
+        p.speed(0.0, 0.0);
+        p.speed(1.0, 10.0);
+        assert!(p.lon.is_some());
+        let peak = p.peak_accel;
+        p.speed(4.0, 10.0);
+        assert!(p.lon.is_none() && p.trail.is_empty());
+        assert_eq!(p.peak_accel, peak);
+        p.sensor = true;
+        p.g(Some(0.3), Some(0.1));
+        p.drop_sensor();
+        assert!(!p.sensor && p.lat.is_none() && p.lon.is_none() && p.trail.is_empty());
+        assert_eq!(p.peak_lat, 0.3);
+    }
+
     #[test]
     fn g_comes_from_the_speed_until_the_sensors_answer() {
         let mut p = Perf::default();
@@ -435,6 +515,26 @@ mod tests {
         near(p.peak_lat, 0.4, 1e-9);
         drive(&mut p, &mut t, &mut v, &[(1.0, 60.0)]);
         near(p.lon.unwrap(), -0.9, 1e-9);
+    }
+
+    #[test]
+    fn omitted_groups_do_not_replay_acceleration_or_speed() {
+        let (ecu, cat) = engine();
+        let abs = Catalog { dids: vec![DidDef { did: 0x4005, signals: vec![
+            SignalDef { symbol: "CGLON".into(), ..Default::default() }
+        ] }], ..Default::default() };
+        let mut p = Perf::default();
+        p.polls.push(Poll::new(Role::Engine, ecu.clone(), cat));
+        p.polls.push(Poll::new(Role::Gsensor, ecu, Arc::new(abs)));
+        p.answered(Role::Engine, Ok(json!({"t": 1, "dids": [{"did": 0x2610, "values": [2000, 40]}]})));
+        p.answered(Role::Gsensor, Ok(json!({"t": 1, "dids": [{"did": 0x4005, "values": [0.4]}]})));
+        assert!(p.sensor);
+        for role in [Role::Engine, Role::Gsensor] {
+            p.answered(role, Ok(json!({"t": 2, "dids": []})));
+        }
+        assert_eq!(p.view()["speed"]["text"], "—");
+        assert!(!p.sensor && p.trail.is_empty());
+        assert_eq!(p.peak_accel, 0.4);
     }
 
     fn engine() -> (Ecu, Arc<Catalog>) {
@@ -460,7 +560,17 @@ mod tests {
         assert_eq!((v["stats"][0]["text"].as_str(), v["stats"][1]["text"].as_str(), v["stats"][2]["text"].as_str()), (Some("100"), Some("100"), Some("131")));
         assert_eq!((v["stats"][3]["text"].as_str(), v["stats"][3]["unit"].as_str()), (Some("194"), Some("°F")));
         assert_eq!(v["note"], "10 speed readings a second");
-        assert_eq!(v["runs"].as_array().unwrap().len(), RUNS.len());
+        crate::format::set_metric(true);
+        let metric = p.view();
+        assert_eq!(metric["speed"]["text"], "100");
+        assert_eq!(metric["speed"]["unit"], "km/h");
+        assert_eq!(metric["stats"][0]["unit"], "kW");
+        assert_eq!(metric["stats"][2]["unit"], "N·m");
+        assert_eq!(metric["runs"][1]["name"], "0–100 km/h");
+        assert_eq!(metric["stats"][0]["text"], "75");
+        assert_eq!(metric["stats"][2]["text"], "178");
+        assert_eq!(metric["stats"][3]["text"], "90");
+        crate::format::set_metric(false);
         p.answered(Role::Engine, Err("backend stopped".into()));
         assert_eq!(p.view()["speed"]["text"], "—", "no stale speed");
         p.reset();

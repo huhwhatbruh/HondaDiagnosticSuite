@@ -35,7 +35,7 @@ Sheet {
             Text { anchors.right: parent.right; text: Array.from(note.text).length + " / 2000"; color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 } }
         }
         Area { id: note; width: parent.width; height: 80; placeholderText: "5W-30 oil and filter, done at the dealer" }
-        Text { text: "Mileage (optional, in miles)"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
+        Text { text: AppModel.metric ? "Odometer (optional, in km)" : "Mileage (optional, in miles)"; color: Theme.mutedFg; font { family: Theme.sans; pixelSize: Theme.t12 } }
         Field { id: miles; width: 160; placeholderText: "82,400" }
         Text { visible: root.problem !== ""; width: parent.width; wrapMode: Text.WordWrap; text: root.problem; color: note.text === "" ? Theme.mutedFg : Theme.fault; font { family: Theme.sans; pixelSize: Theme.t12 } }
         Row {

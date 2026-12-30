@@ -137,6 +137,9 @@ impl ActuatorRun {
             let v: Vec<String> = self.test.values.iter().map(u16::to_string).collect();
             return Err(RunError::Value(format!("{}: value {value} is not one HDS sends ({})", self.test.key, v.join(", "))));
         }
+        if !hc.client(self.address).link.is_virtual_bus() {
+            return Err(RunError::Value("actuator tests require a virtual simulator bus".into()));
+        }
         let failed = self.failed(hc);
         if !failed.is_empty() {
             return Err(RunError::Condition(ConditionFailed(failed)));

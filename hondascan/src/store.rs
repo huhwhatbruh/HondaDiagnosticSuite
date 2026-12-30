@@ -50,7 +50,7 @@ pub fn data_dir() -> PathBuf {
     base.join("hondascan")
 }
 
-/// The summary.json a session wrote last (every minute), closed as interrupted: `ended` is the time of its last sample,
+/// The last complete JSON checkpoint, closed as interrupted: `ended` is the time of its last sample,
 /// `end_reason` "interrupted", `duration_s` at least the span to that sample; everything it measured stays. summary.json
 /// and summary.md are written again in the session's folder (they said "still running"), and the result is returned as the
 /// compact JSON string the database keeps. None if the file is missing or cut short.
@@ -63,7 +63,7 @@ fn settled_summary(folder: &str, ended: f64) -> Option<String> {
     m.insert("ended".into(), json!(ended));
     m.insert("end_reason".into(), json!("interrupted"));
     m.insert("duration_s".into(), json!(crate::value::round_to(kept.max(span), 1)));
-    let _ = std::fs::write(Path::new(folder).join("summary.json"), dumps(&v, Json::Indent(1)));
+    let _ = crate::journal::save_checkpoint(Path::new(folder), &v);
     let _ = std::fs::write(Path::new(folder).join("summary.md"), crate::journal::render_summary(&v));
     Some(dumps(&v, Json::Spaced))
 }

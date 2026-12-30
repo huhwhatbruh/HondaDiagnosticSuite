@@ -291,8 +291,8 @@ impl History {
                 json!({ "id": s.id, "at": s.started, "cells": [
                     { "text": when(s.started), "tone": 0 },
                     { "text": clock(s.summary.as_ref().map_or(0.0, |x| x.duration_s)), "tone": 0 },
-                    { "text": tr.map_or("—".into(), |t| format!("{} mi", fmt(t.distance_km * crate::format::MI))), "tone": 0 },
-                    { "text": tr.and_then(|t| t.fuel.economy.as_ref()).map_or("—".into(), |e| format!("{:.1} mpg", e.mpg_us)), "tone": 0 },
+                    { "text": tr.map_or("—".into(), |t| crate::format::distance(t.distance_km)), "tone": 0 },
+                    { "text": tr.and_then(|t| t.fuel.economy.as_ref()).map_or("—".into(), |e| { let (v, u) = crate::format::economy(e); format!("{v:.1} {u}") }), "tone": 0 },
                     { "text": s.summary.as_ref().and_then(|x| x.codes.as_ref()).map_or("—".into(), |c| c.present.len().to_string()), "tone": 0 },
                     { "text": ended_text(s.end_reason.as_deref()), "tone": 0 } ] })
             }).collect::<Vec<_>>()
@@ -319,7 +319,7 @@ impl History {
             let mut ms: Vec<&crate::api::Marker> = m.markers.iter().collect(); // newest first, as the egui sorted them
             ms.sort_by(|a, b| b.at.total_cmp(&a.at));
             let rows: Vec<Value> = ms.iter().map(|mk| json!({ "id": mk.id, "at": mk.at, "when": when(mk.at), "kind": kind_label(&mk.kind),
-                "note": mk.note, "miles": mk.mileage_km.map_or_else(|| "—".into(), |km| format!("{} mi", fmt(km * crate::format::MI))) })).collect();
+                "note": mk.note, "miles": mk.mileage_km.map_or_else(|| "—".into(), crate::format::distance) })).collect();
             json!({ "count": format!("{} recorded", m.markers.len()),
                 "empty": m.markers.is_empty().then_some("No service markers yet. Add one from the health card on the overview."),
                 "rows": rows })
@@ -563,6 +563,14 @@ mod tests {
             [Some("Battery"), Some("V"), Some("12.5"), Some("per-session mean, last 1")]);
         assert_eq!(trends[1]["name"], "Front left tire", "the trend names");
         assert_eq!(trends[1]["value"], "34.1", "235 kPa is 34.1 psi");
+        crate::format::set_metric(true);
+        let metric = h.history_json();
+        crate::format::set_metric(false);
+        assert_eq!(metric["trends"][1]["value"], "2.35");
+        assert_eq!(metric["trends"][1]["unit"], "bar");
+        let row = &metric["sessions"]["rows"][0]["cells"];
+        assert_eq!(row[2]["text"], "10 km");
+        assert_eq!(row[3]["text"], "7.5 L/100 km");
         let s = &j["sessions"];
         assert_eq!(s["selected"], 7, "the open row is the selected one");
         let cells: Vec<Vec<&str>> = s["rows"].as_array().unwrap().iter()
@@ -660,7 +668,7 @@ fn comparison_chart_preserves_pairs_across_selection_and_zoom() {
     crate::qmltest::run("comparison", r#"
 pragma Singleton
 import QtQuick
-QtObject { property string theme: "night"; property bool reduceMotion: true }
+QtObject { property string theme: "night"; property bool reduceMotion: true; property bool metric: false }
 "#, r#"
 import QtQuick
 import QtTest
@@ -691,6 +699,10 @@ Item {
             c.zoomed = false
             c.seek(1000)
             compare(c.point[0], 600)
+            c.report.plots[1].unit = "°F"
+            AppModel.metric = true
+            compare(c.reading(194), "90.0 °C")
+            compare(c.reading(18, true), "10.0 °C")
         }
     }
 }

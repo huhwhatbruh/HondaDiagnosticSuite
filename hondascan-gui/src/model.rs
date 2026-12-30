@@ -30,6 +30,7 @@ pub mod qobject {
         #[qproperty(QString, maps)] // the engine maps card (maps::maps_json)
         #[qproperty(QString, history)] // the History screen (history::History::history_json)
         #[qproperty(QString, selftests)] // the open system's self-tests (selftests::selftests_json), "null" when it has none
+        #[qproperty(QString, service_examples, cxx_name = "serviceExamples")]
         #[qproperty(QString, selfcheck)] // the installation check on the welcome screen (selfcheck::selfcheck_json)
         #[qproperty(QString, car_wires, cxx_name = "carWires")] // the car's wire model: [{strength, path}] (car::wires), set once at start
         #[qproperty(QString, car_body, cxx_name = "carBody")] // the car's outline: {path, a, b, c, d} (car::BODY)
@@ -51,6 +52,7 @@ pub mod qobject {
         #[qproperty(bool, share_can, cxx_name = "shareCan")] // this build has a collector to send to (without one the app asks nothing)
         #[qproperty(bool, share_on, cxx_name = "shareOn")] // the answer to the first-launch question
         #[qproperty(QString, theme)] // the look: "night", "day" or "auto" (the desktop's); "" until gui.json is read (shown as Night); settings::look
+        #[qproperty(bool, metric)]
         #[qproperty(bool, reduce_motion, cxx_name = "reduceMotion")] // slides and scales become short fades
         #[qproperty(QString, share_text, cxx_name = "shareText")] // the report a send would post, for the card's "See what is sent"; empty until asked
         type AppModel = super::AppModelRust;
@@ -65,6 +67,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "sharePreview"]
         fn share_preview(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        #[cxx_name = "chooseMetric"]
+        fn choose_metric(self: Pin<&mut Self>, metric: bool);
 
         /// Keep the look (Auto / Day / Night) and the reduce-motion choice, and save them in gui.json.
         #[qinvokable]
@@ -204,7 +210,7 @@ pub mod qobject {
         #[cxx_name = "freezeBaseline"]
         fn freeze_baseline(self: Pin<&mut Self>, label: &QString);
 
-        /// Add a service marker (kind, note, mileage in miles as typed). It is checked here too; the record is the app's own, nothing goes to the car.
+        /// Add a service marker (kind, note, odometer reading as typed). It is checked here too; the record is the app's own, nothing goes to the car.
         #[qinvokable]
         #[cxx_name = "addMarker"]
         fn add_marker(self: Pin<&mut Self>, kind: &QString, note: &QString, mileage: &QString);
@@ -334,6 +340,7 @@ pub struct AppModelRust {
     history: QString,
     selftests: QString,
     selfcheck: QString,
+    service_examples: QString,
     car_wires: QString,
     car_body: QString,
     maintenance: QString,
@@ -356,6 +363,8 @@ pub struct AppModelRust {
     share_on: bool,
     share_text: QString,
     theme: QString,
+    metric: bool,
+    condition_reply: Option<Reply>,
     reduce_motion: bool,
 
     backend: Option<Arc<Backend>>,
@@ -393,7 +402,7 @@ impl Default for AppModelRust {
         AppModelRust {
             link: 0, scanning: false, vin: QString::default(), adapter: QString::default(), adapters: QString::from("[]"),
             last_adapter: QString::default(), ecus: QString::from("[]"), dtcs: QString::from("{}"), health: QString::from("{}"),
-            engine: QString::from("{}"), glances: QString::from("[]"), glances_live: QString::from("[]"), status: QString::from("{}"), system: QString::from("{}"), system_live: QString::from("{}"), drive: QString::from("{}"), maps: QString::from("{}"), history: QString::from("{}"), selftests: QString::from("null"), selfcheck: QString::from("{}"), car_wires: QString::from("[]"), car_body: QString::from("{}"), maintenance: QString::from("{}"), condition: QString::from("{}"), freeze_info: QString::from("{}"), act: QString::from("null"), actuator: QString::from("{}"), writes: QString::from("{}"), write_running: QString::default(), read_checked: QString::from("{}"), kline: q(&crate::kline::Kline::default().view()), kline_state: Default::default(), perf: q(&crate::perf::Perf::default().view()), perf_state: Default::default(), perf_on: false, version: QString::default(), backend_error: QString::default(), share_ask: false, share_can: false, share_on: false, share_text: QString::default(), theme: QString::default(), reduce_motion: false,
+            engine: QString::from("{}"), glances: QString::from("[]"), glances_live: QString::from("[]"), status: QString::from("{}"), system: QString::from("{}"), system_live: QString::from("{}"), drive: QString::from("{}"), maps: QString::from("{}"), history: QString::from("{}"), selftests: QString::from("null"), selfcheck: QString::from("{}"), service_examples: QString::from("[]"), car_wires: QString::from("[]"), car_body: QString::from("{}"), maintenance: QString::from("{}"), condition: QString::from("{}"), freeze_info: QString::from("{}"), act: QString::from("null"), actuator: QString::from("{}"), writes: QString::from("{}"), write_running: QString::default(), read_checked: QString::from("{}"), kline: q(&crate::kline::Kline::default().view()), kline_state: Default::default(), perf: q(&crate::perf::Perf::default().view()), perf_state: Default::default(), perf_on: false, version: QString::default(), backend_error: QString::default(), share_ask: false, share_can: false, share_on: false, share_text: QString::default(), theme: QString::default(), reduce_motion: false, metric: false, condition_reply: None,
             backend: None, settings: None, ecu_list: Vec::new(), missing_systems: Vec::new(), dtc_state: HashMap::new(), read_codes: ReadCodes::default(), history_state: History::default(), map_sel: "IG".into(), status_data: None, self_check: None, self_check_err: None, backend_version: String::new(), settings_writable: false, maintenance_data: None, maintenance_err: None, last_report: None, act_tests: Vec::new(), act_status: None, write_fns: Vec::new(), catalogs: HashMap::new(), catalog_errors: HashMap::new(),
             glance_polls: DEFS.iter().map(|_| None).collect(), sysview: None, watching: None, status_at: Instant::now(), status_busy: false,
         }
@@ -488,6 +497,7 @@ impl qobject::AppModel {
         }
         self.as_mut().publish_perf();
         self.as_mut().publish_kline();
+        self.as_mut().rust_mut().condition_reply = None;
         self.as_mut().set_condition(QString::from("{}"));
         self.as_mut().set_maps(q(&maps_json(None, "IG")));
         self.as_mut().set_write_running(QString::default());
@@ -544,6 +554,27 @@ impl qobject::AppModel {
         self.as_mut().forget();
         let s = spec.clone();
         self.rpc("connect", json!({ "adapter": spec }), move |m, r| m.on_connect(&s, r));
+    }
+
+    pub fn choose_metric(mut self: Pin<&mut Self>, metric: bool) {
+        if *self.metric() == metric { return; }
+        self.as_mut().rust_mut().perf_state.units_changed();
+        crate::format::set_metric(metric);
+        self.as_mut().set_metric(metric);
+        if let Some(st) = &mut self.as_mut().rust_mut().settings {
+            st.save(&crate::settings::Settings { metric, ..st.last.clone() });
+        }
+        self.as_mut().publish_perf();
+        self.as_mut().publish_glances();
+        self.as_mut().publish_system();
+        self.as_mut().publish_history();
+        self.as_mut().publish_kline();
+        self.as_mut().publish_condition();
+        self.as_mut().publish_maintenance();
+        let maps = maps_json(self.rust().status_data.as_ref().and_then(|s| s.maps.as_ref()), &self.rust().map_sel);
+        self.as_mut().set_maps(q(&maps));
+        let drive = q(&drive_json(self.rust().status_data.as_ref()));
+        self.as_mut().set_drive(drive);
     }
 
     pub fn choose_look(mut self: Pin<&mut Self>, theme: &QString, reduce_motion: bool) {
@@ -615,6 +646,7 @@ impl qobject::AppModel {
                     self.as_mut().set_last_adapter(QString::from(crate::settings::remembered("", &st.last.adapter).as_str()));
                     self.as_mut().set_theme(QString::from(crate::settings::look(&st.last.theme)));
                     self.as_mut().set_reduce_motion(st.last.reduce_motion);
+                    self.as_mut().choose_metric(st.last.metric);
                     let writable = st.writable();
                     self.as_mut().rust_mut().settings_writable = writable;
                     self.as_mut().rust_mut().settings = Some(st);
@@ -622,6 +654,11 @@ impl qobject::AppModel {
                 self.as_mut().load_share();
                 // check this computer at every start (offline, instant); the welcome screen shows the answer
                 self.as_mut().run_self_check();
+                self.rpc("service_examples", json!({}), |m, reply| {
+                    if let Ok(groups @ Value::Array(_)) = reply {
+                        m.set_service_examples(q(&groups));
+                    }
+                });
                 if let Some(p) = &h.pending_recovery {
                     let n = crate::handback::interrupted(p);
                     self.as_mut().say(n.level as i32, "pending-recovery", &n.title, &n.body, n.seconds);

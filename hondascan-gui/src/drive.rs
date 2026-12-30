@@ -1,6 +1,6 @@
-//! This drive: distance, fuel and economy. Every number comes from hondascan.trip (the backend's `status`), shown in US units.
+//! This drive: distance, fuel and economy. Every number comes from hondascan.trip (the backend's `status`), shown in display units.
 use crate::api::Status;
-use crate::format::{clock, fmt, GAL, MI};
+use crate::format::{clock, fmt, convert, economy, metric};
 use serde_json::{json, Value};
 
 /// The card as QML draws it: `{note, message, stats: [{label, text, unit, hint}]}`; no stats while there is no drive to show.
@@ -17,6 +17,9 @@ pub fn drive_json(status: Option<&Status>) -> Value {
         0.0
     };
     let fuel = t.fuel.engine_counter_l.or(t.fuel.maf_estimate_l);
+    let (distance, distance_unit) = convert(t.distance_km, "km");
+    let volume = |l| format!("{:.2}", convert(l, "Litre").0);
+    let economy = t.fuel.economy.as_ref().map(economy);
     let dash = || "—".to_string();
     let stat = |label: &str, text: String, unit: &str, hint: &str| json!({ "label": label, "text": text, "unit": unit, "hint": hint });
     let unit_if = |known: bool, unit: &'static str| if known { unit } else { "" };
@@ -28,13 +31,13 @@ pub fn drive_json(status: Option<&Status>) -> Value {
         "note": format!("Recording {} · saved per VIN", clock(t.duration_s)),
         "message": "",
         "stats": [
-            stat("Distance", fmt(t.distance_km * MI), "mi", "Integrated speed, adjusted over reliable whole-kilometre odometer intervals when available"),
+            stat("Distance", fmt(distance), &distance_unit, "Integrated speed, adjusted over reliable whole-kilometre odometer intervals when available"),
             stat(engine_label, clock(engine_s), "", engine_hint),
-            stat("Fuel used", fuel.map_or_else(dash, |l| format!("{:.2}", l / GAL)), unit_if(fuel.is_some(), "gal"),
+            stat("Fuel used", fuel.map_or_else(dash, volume), unit_if(fuel.is_some(), if metric() { "L" } else { "gal" }),
                  "the engine's own fuel counter, else estimated from airflow"),
-            stat("Economy", t.fuel.economy.as_ref().map_or_else(dash, |e| format!("{:.1}", e.mpg_us)), unit_if(t.fuel.economy.is_some(), "mpg"),
-                 "needs 0.1 km of driving"),
-            stat("Fuel flow now", s.fuel_flow_lph.map_or_else(dash, |l| format!("{:.2}", l / GAL)), unit_if(s.fuel_flow_lph.is_some(), "gal/h"),
+            stat("Economy", economy.map_or_else(dash, |(v, _)| format!("{v:.1}")), economy.map_or("", |(_, u)| u),
+                 if metric() { "needs 100 m of driving" } else { "needs about 328 ft of driving" }),
+            stat("Fuel flow now", s.fuel_flow_lph.map_or_else(dash, volume), unit_if(s.fuel_flow_lph.is_some(), if metric() { "L/h" } else { "gal/h" }),
                  "airflow ÷ 14.7 ÷ 0.745 g/cc; zero during fuel cut"),
             stat("Idle", format!("{idle}"), "%", "engine running, car standing"),
         ],
@@ -65,10 +68,16 @@ mod tests {
     #[test]
     fn the_fuel_counter_wins_over_the_airflow_estimate_and_economy_has_its_unit() {
         let both = driving(Trip { duration_s: 1.0, fuel: Fuel { engine_counter_l: Some(3.785411784), maf_estimate_l: Some(7.570823568),
-            economy: Some(Economy { mpg_us: 31.46, ..Default::default() }) }, ..Default::default() });
+            economy: Some(Economy { mpg_us: 31.46, l_per_100km: 7.48, ..Default::default() }) }, ..Default::default() });
         let j = drive_json(Some(&both));
         assert_eq!(j["stats"][2]["text"], "1.00", "the engine's own counter, not the estimate");
         assert_eq!((j["stats"][3]["text"].as_str(), j["stats"][3]["unit"].as_str()), (Some("31.5"), Some("mpg")));
+        crate::format::set_metric(true);
+        let metric = drive_json(Some(&both));
+        assert_eq!(metric["stats"][2]["text"], "3.79");
+        assert_eq!(metric["stats"][3]["text"], "7.5");
+        assert_eq!(metric["stats"][3]["unit"], "L/100 km");
+        crate::format::set_metric(false);
     }
 
     #[test]

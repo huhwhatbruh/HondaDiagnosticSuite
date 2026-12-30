@@ -40,6 +40,12 @@ fn plain(v: f64) -> String {
     if s == "-0" || s.is_empty() { "0".into() } else { s.to_string() }
 }
 
+fn reading(value: f64, unit: &str) -> String {
+    let (value, unit) = crate::format::convert(value, unit);
+    let number = plain(value);
+    if unit.is_empty() { number } else { format!("{number} {unit}") }
+}
+
 fn hex_addr(a: i64) -> String { format!("0x{a:02X}") }
 
 fn describe(d: &str) -> String { if d.is_empty() { "Not in the HDS database".into() } else { tidy(d) } }
@@ -65,7 +71,14 @@ fn live_rows(live: &Value) -> Vec<Value> {
         }
         for s in arr(&l, "signals") {
             let name = if text(&s, "description").is_empty() { text(&s, "symbol") } else { text(&s, "description") };
-            rows.push(json!([{ "text": name }, { "text": text(&s, "value") }]));
+            // KWP supplies formatted strings, including nonnumeric switch states.
+            let raw = text(&s, "value");
+            let shown = raw.split_once(' ').and_then(|(n, unit)| {
+                let value = n.parse::<f64>().ok()?;
+                let converted = crate::format::convert(value, unit);
+                (converted.1 != unit).then(|| reading(value, unit))
+            }).unwrap_or_else(|| raw.to_owned());
+            rows.push(json!([{ "text": name }, { "text": shown }]));
         }
     }
     rows
@@ -81,9 +94,8 @@ fn obd_json(obd: &Value, live: Option<&Value>) -> Value {
     let codes: Vec<Value> = arr(obd, "codes").iter().map(|c| code_row(text(c, "code"), text(c, "kind"), text(c, "description"))).collect();
     let readings: Vec<Value> = live.map(|l| arr(l, "readings")).unwrap_or_default().iter().map(|r| match r["name"].as_str() {
         Some(n) => {
-            let unit = text(r, "unit");
-            let val = plain(r["value"].as_f64().unwrap_or(0.0));
-            json!([{ "text": n }, { "text": if unit.is_empty() { val } else { format!("{val} {unit}") } }])
+            let val = r["value"].as_f64().map_or_else(|| "—".into(), |v| reading(v, text(r, "unit")));
+            json!([{ "text": n }, { "text": val }])
         }
         None => json!([{ "text": format!("Mode 01 PID {:02X}", num(&r["pid"])) }, { "text": text(r, "hex") }]),
     }).collect();
@@ -145,7 +157,11 @@ mod tests {
         assert_eq!(o["codes"][1][1]["tone"], 1);
         assert_eq!(o["codes"][1][2]["text"], "Not in the HDS database");
         assert_eq!(o["live"][0][0]["text"], "Vehicle speed");
-        assert_eq!(o["live"][0][1]["text"], "42 km/h");
+        assert_eq!(o["live"][0][1]["text"], "26.1 mph");
+        crate::format::set_metric(true);
+        assert_eq!(k.view()["open"]["live"][0][1]["text"], "42 km/h");
+        assert_eq!(reading(235.0, "kPa"), "2.35 bar");
+        crate::format::set_metric(false);
         assert_eq!(o["live"][1][0]["text"], "Local identifier 7F");
         assert_eq!(o["codesRead"], true);
     }

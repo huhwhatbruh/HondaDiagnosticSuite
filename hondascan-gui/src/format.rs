@@ -1,12 +1,57 @@
-//! Display of values: imperial units, number formatting.
-pub const MI: f64 = 0.621371;
+//! Display of values: display units, number formatting.
+pub const MI: f64 = 1.0 / 1.609344;
+pub const KW_PER_HP: f64 = 0.745699872;
+pub const NM_PER_LBFT: f64 = 1.355817948;
 pub const GAL: f64 = 3.785411784;
 pub const PSI_PER_KPA: f64 = 0.145037738;
 
+// All display models are built on the Qt thread. Worker replies retain source units.
+thread_local! { static METRIC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+pub fn metric() -> bool { METRIC.get() }
+pub fn set_metric(value: bool) { METRIC.set(value); }
+
+pub fn distance(km: f64) -> String {
+    let (v, unit) = convert(km, "km");
+    format!("{} {unit}", fmt(v))
+}
+
+pub fn economy(e: &crate::api::Economy) -> (f64, &'static str) {
+    let (value, other, unit) = if metric() {
+        (e.l_per_100km, e.mpg_us, "L/100 km")
+    } else {
+        (e.mpg_us, e.l_per_100km, "mpg")
+    };
+    // Older summaries can contain only one of the two readings.
+    if value == 0.0 && other > 0.0 { (100.0 * MI * GAL / other, unit) } else { (value, unit) }
+}
+
 pub fn convert(v: f64, unit: &str) -> (f64, String) {
+    if metric() {
+        match unit {
+            "hp" => return (v * KW_PER_HP, "kW".into()),
+            "lb·ft" => return (v * NM_PER_LBFT, "N·m".into()),
+            "N_m" => return (v, "N·m".into()),
+            "kW" | "N·m" => return (v, unit.into()),
+            "degC" | "°C" => return (v, "°C".into()),
+            "degF" | "°F" => return ((v - 32.0) / 1.8, "°C".into()),
+            "MPH" | "mph" => return (v / MI, "km/h".into()),
+            "mile" | "mi" => return (v / MI, "km".into()),
+            "Km" | "km" => return (v, "km".into()),
+            "km/h" => return (v, "km/h".into()),
+            "Litre" => return (v, "L".into()),
+            "gal_us/sec" => return (v * GAL, "L/s".into()),
+            "Inch" => return (v * 25.4, "mm".into()),
+            "kPa" | "kPaG" => return (v / 100.0, "bar".into()),
+            "MPa" => return (v * 10.0, "bar".into()),
+            "bar" => return (v, "bar".into()),
+            "psi" => return (v / (100.0 * PSI_PER_KPA), "bar".into()),
+            "hPa" | "mBar" => return (v / 1000.0, "bar".into()),
+            _ => {}
+        }
+    }
     match unit {
         "km/h" => (v * MI, "mph".into()),
-        "degC" => (v * 1.8 + 32.0, "°F".into()),
+        "degC" | "°C" => (v * 1.8 + 32.0, "°F".into()),
         "km" | "Km" => (v * MI, "mi".into()),
         "Litre" => (v / GAL, "gal".into()),
         "RPM" => (v, "rpm".into()),
@@ -14,7 +59,8 @@ pub fn convert(v: f64, unit: &str) -> (f64, String) {
         // HDS's spellings of units that need no conversion, written the usual way (the value is untouched)
         "deg" => (v, "°".into()),
         "deg/s" => (v, "°/s".into()),
-        "N_m" => (v, "N·m".into()),
+        "N_m" | "N·m" => (v / NM_PER_LBFT, "lb·ft".into()),
+        "kW" => (v / KW_PER_HP, "hp".into()),
         "micros" => (v, "µs".into()),
         "Minute" => (v, "min".into()),
         "Hour" => (v, "h".into()),
@@ -115,7 +161,7 @@ mod tests {
         assert_eq!(convert(100.0, "degC"), (212.0, "°F".to_string()));
         assert_eq!(clock(3725.0), "1:02:05");
         assert_eq!(convert(14.5, "deg"), (14.5, "°".to_string()));
-        assert_eq!(convert(2.0, "N_m"), (2.0, "N·m".to_string()));
+        assert_eq!(convert(NM_PER_LBFT, "N_m"), (1.0, "lb·ft".to_string()));
         let (psi, u) = convert(235.0, "kPa");
         assert!((psi - 34.08).abs() < 0.01 && u == "psi", "a tire at 235 kPa is 34.1 psi");
         assert!((convert(1.0, "bar").0 - 14.504).abs() < 0.001 && (convert(1.0, "MPa").0 - 145.04).abs() < 0.01);

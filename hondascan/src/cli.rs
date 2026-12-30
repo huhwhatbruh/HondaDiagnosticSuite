@@ -83,6 +83,7 @@ pub enum Cmd {
     Wakeup,
     Preflight { vin: Option<String> },
     SelfCheck,
+    ServiceDemo,
     Export { out: Option<String> },
     Share { action: String, out: Option<String>, yes: bool },
     Report { out: Option<String> },
@@ -99,7 +100,7 @@ pub enum Cmd {
     Actuator { action: String, test: Option<String>, value: Option<i64>, seconds: f64, yes: bool },
     Write { action: String, key: Option<String>, vin: Option<String>, yes: bool },
     Immobi { action: String, key: Option<String>, vin: Option<String>, yes: bool, keys: Option<u8>, code: Option<String>, port: Option<String> },
-    Live { system: String, dids: Vec<u16>, watch: Option<f64> },
+    Live { system: String, dids: Vec<u16>, signals: Vec<String>, watch: Option<f64> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -343,7 +344,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
     let rest = &argv[i + 1..];
     let none = Spec { valued: &[], flags: &[], repeat: &[] };
     let cmd = match sub.as_str() {
-        "scan" | "ports" | "adapter" | "wakeup" | "selfcheck" => {
+        "scan" | "ports" | "adapter" | "wakeup" | "selfcheck" | "service-demo" => {
             let p = scan_args(rest, &none)?;
             no_extra(&p, 0)?;
             match sub.as_str() {
@@ -351,6 +352,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                 "ports" => Cmd::Ports,
                 "adapter" => Cmd::Adapter,
                 "selfcheck" => Cmd::SelfCheck,
+                "service-demo" => Cmd::ServiceDemo,
                 _ => Cmd::Wakeup,
             }
         }
@@ -527,10 +529,13 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             Cmd::Immobi { action, key, vin: p.opt("vin").map(String::from), yes: p.flag("yes"), keys, code: p.opt("code").map(String::from), port: p.opt("port").map(String::from) }
         }
         "live" => {
-            let p = scan_args(rest, &Spec { valued: &["did", "watch"], flags: &[], repeat: &["did"] })?;
+            let p = scan_args(rest, &Spec { valued: &["did", "watch", "signal"], flags: &[], repeat: &["did", "signal"] })?;
             want_pos(&p, 1, &["system"])?;
             no_extra(&p, 1)?;
-            Cmd::Live { system: p.pos[0].clone(), dids: p.all("did").into_iter().map(|d| narrowed(d, "--did", "DID (0..=0xFFFF)", hex_int)).collect::<Result<_, _>>()?, watch: p.opt("watch").map(|s| interval(s, "watch")).transpose()? }
+            if p.opt("signal").is_some() && p.opt("did").is_some() {
+                return Err("choose either --signal or --did".into());
+            }
+            Cmd::Live { system: p.pos[0].clone(), signals: p.all("signal").into_iter().map(String::from).collect(), dids: p.all("did").into_iter().map(|d| narrowed(d, "--did", "DID (0..=0xFFFF)", hex_int)).collect::<Result<_, _>>()?, watch: p.opt("watch").map(|s| interval(s, "watch")).transpose()? }
         }
         other => return Err(format!("argument cmd: invalid choice: {other:?}")),
     };
@@ -659,13 +664,14 @@ fn sleep_interruptible(s: f64) -> bool {
 }
 
 /// The `-h`/`--help` text: the usage line plus the module doc's command summary.
-const HELP: [&str; 28] = [
+const HELP: [&str; 30] = [
     "usage: hondascan [-h] [-a ADAPTER] [--db DB] [--log LOG] [--addresses ADDRESSES] cmd ...",
     "   hondascan -a socketcan:can0 scan              find ECUs (HDS address table + DID rules)",
     "   hondascan -a socketcan:can0 dtc [SYSTEM...]   read DTCs (all found systems by default)",
     "   hondascan -a socketcan:can0 health            one DTC read per ECU, aggregated (faults/pending/history/silent)",
     "   hondascan -a socketcan:can0 clear SYSTEM      clear DTCs of one system (asks for confirmation)",
     "   hondascan -a socketcan:can0 read SYSTEM DID   read one data identifier (hex)",
+    "   hondascan -a ... live SYSTEM --signal NAME   select live HDS symbols (repeatable, excludes --did)",
     "   hondascan -a socketcan:can0 live SYSTEM       live data with names, values and units (--watch to repeat)",
     "   hondascan -a sim scan                         same, against the built-in simulated vehicle",
     "   hondascan ports                               list USB serial adapters (GODIAG GD101 = e327:2534)",
@@ -685,6 +691,7 @@ const HELP: [&str; 28] = [
     "                                                 --csv FILE, --force-profile; never run on a car)",
     "   hondascan -a socketcan:can0 report [--out F]  read the car and write the health report (HTML and JSON under reports/)",
     "   hondascan condition [--vin VIN] [--session N] [--json]  judge the newest recorded drive against the car's earlier drives (offline)",
+    "   hondascan service-demo                        show offline service examples with simulated readings",
     "   hondascan selfcheck                           check this installation: database, data directory, audit trail, adapters (offline)",
     "   hondascan export [--out FILE.json]            write the JSON export and the .tar.gz backup of the data directory (offline)",
     "   hondascan --version                           print the version and exit",
@@ -871,9 +878,11 @@ pub fn main(argv: &[String], io: &mut Io) -> i32 {
     }
     if let Cmd::Write { action, .. } = &a.cmd {
         if action == "list" {
-            for w in WRITES {
+            for w in &WRITES {
                 let stop = w.stop.map_or_else(|| "none (HDS sends no stop)".to_string(), hex_spaced_upper);
-                out!(io, "{}: {} ({}, start {}, stop {})", w.key, w.name, w.system, hex_spaced_upper(w.start), stop);
+                let extra = w.write.map_or_else(String::new, |f| format!(", write {}", hex_spaced_upper(f)));
+                let prep = w.prep.map_or_else(String::new, |p| format!(", prep {}", hex_spaced_upper(p.start)));
+                out!(io, "{}: {} ({}, start {}{extra}{prep}, stop {})", w.key, w.name, w.system, hex_spaced_upper(w.start), stop);
                 for c in w.conditions {
                     out!(io, "    needs: {}", condition(c).map_or("", |c| c.text));
                 }
@@ -884,6 +893,15 @@ pub fn main(argv: &[String], io: &mut Io) -> i32 {
                         w.poll_ms,
                         crate::journal::py(&serde_json::json!(w.timeout_s)).trim_end_matches(".0")
                     )
+                } else if w.fields().is_some() {
+                    format!(
+                        "polls the fields sequentially every {} ms for up to {} s each ({})",
+                        w.poll_ms,
+                        crate::journal::py(&serde_json::json!(w.timeout_s)).trim_end_matches(".0"),
+                        w.fields().unwrap().iter().map(|f| f.name).collect::<Vec<_>>().join(", ")
+                    )
+                } else if w.write.is_some() && matches!(w.proof, write::Proof::WriteAck) {
+                    "sends the write frame after the start or its accepted NRC and requires the positive acknowledgement".to_string()
                 } else if w.poll_ms > 0 {
                     format!(
                         "polls every {} ms for up to {} s",
@@ -893,7 +911,26 @@ pub fn main(argv: &[String], io: &mut Io) -> i32 {
                 } else {
                     format!("waits {} s", crate::journal::py(&serde_json::json!(w.wait_s)).trim_end_matches(".0"))
                 };
+                let when = match w.prep {
+                    Some(p) => {
+                        let accept = if p.start_nrc.is_empty() {
+                            String::new()
+                        } else {
+                            let codes: Vec<String> = p.start_nrc.iter().map(|c| format!("NRC 0x{c:02X}")).collect();
+                            format!("; {} on the prep start skips its monitor", codes.join("/"))
+                        };
+                        format!(
+                            "prep sends {} (polls {} every {} ms for up to {} s{accept}), then {when}",
+                            hex_spaced_upper(p.start), hex_spaced_upper(p.monitor), w.poll_ms,
+                            crate::journal::py(&serde_json::json!(w.timeout_s)).trim_end_matches(".0")
+                        )
+                    }
+                    None => when,
+                };
                 out!(io, "    {when}, then {}", w.read_back);
+                for p in w.prompts() {
+                    out!(io, "    prompt: {p}");
+                }
                 out!(io, "    source: {}", w.source);
             }
             return 0;
@@ -912,6 +949,16 @@ pub fn main(argv: &[String], io: &mut Io) -> i32 {
         }
         if ports.is_empty() {
             out!(io, "no USB serial adapters found");
+        }
+        return 0;
+    }
+    if a.cmd == Cmd::ServiceDemo {
+        out!(io, "Offline service examples · simulated readings only");
+        for group in crate::service_demo::examples().as_array().unwrap() {
+            out!(io, "{}", group["title"].as_str().unwrap());
+            for case in group["cases"].as_array().unwrap() {
+                out!(io, "  {} — {}", case["sample"].as_str().unwrap(), case["result"].as_str().unwrap());
+            }
         }
         return 0;
     }
@@ -1057,12 +1104,12 @@ fn run(a: &Args, db: &Arc<Database>, adapter: &Arc<dyn crate::transport::Adapter
             out!(io, "{e}: DID {did:04X} = {}", hex_spaced_upper(&d));
             return Ok(0);
         }
-        Cmd::Live { system, dids, watch } => {
+        Cmd::Live { system, dids, signals, watch } => {
             let e = resolve(&hc.discover(hint(system).as_deref(), None)?, system)?;
             if e.system.is_empty() {
                 return Err(Fail::Exit(format!("{e}: unknown system, live data needs a database system")));
             }
-            return live(&LiveData::new(db.clone()), hc.client(e.address), &e, if dids.is_empty() { None } else { Some(dids) }, *watch, io);
+            return live(&LiveData::new(db.clone()), hc.client(e.address), &e, dids, signals, *watch, io);
         }
         _ => {}
     }
@@ -1195,17 +1242,45 @@ fn run(a: &Args, db: &Arc<Database>, adapter: &Arc<dyn crate::transport::Adapter
     }
 }
 
-fn live(ld: &LiveData, client: &mut dyn DidReader, ecu: &Ecu, dids: Option<&Vec<u16>>, watch: Option<f64>, io: &mut Io) -> R<i32> {
-    let list: Option<Vec<i64>> = dids.map(|d| d.iter().map(|x| *x as i64).collect());
+fn live(ld: &LiveData, client: &mut dyn DidReader, ecu: &Ecu, dids: &[u16], signals: &[String], watch: Option<f64>, io: &mut Io) -> R<i32> {
+    let mut list: Vec<i64> = dids.iter().copied().map(i64::from).collect();
+    if !signals.is_empty() {
+        // Resolve the entire selection before polling. An empty list means all groups to read().
+        let mut missing = signals.iter().collect::<Vec<_>>();
+        for did in ld.dids(&ecu.system, "DataList") {
+            let group = ld.signals(&ecu.system, did);
+            if group.iter().any(|s| signals.contains(&s.symbol)) {
+                missing.retain(|name| !group.iter().any(|s| &s.symbol == *name));
+                if !list.contains(&did) {
+                    list.push(did);
+                }
+            }
+        }
+        if let Some(name) = missing.first() {
+            return Err(Fail::Exit(format!("{ecu}: no live signal named {name:?}")));
+        }
+    }
     loop {
         out!(io, "{ecu}");
-        for (did, err, readings) in ld.read(client, &ecu.system, list.as_deref())? {
+        let groups = ld.read(client, &ecu.system, Some(&list))?;
+        if groups.is_empty() {
+            out!(io, "  No live signal definitions for this system.");
+            return Ok(0);
+        }
+        for (did, err, readings) in groups {
             if let Some(e) = err {
                 out!(io, "  DID {did:04X}: {e}");
                 continue;
             }
+            if readings.is_empty() {
+                out!(io, "  DID {did:04X}: received a response, no signal definitions available");
+                continue;
+            }
             let sigs = ld.signals(&ecu.system, did);
             for (r, s) in readings.iter().zip(sigs.iter()) {
+                if !signals.is_empty() && !signals.contains(&s.symbol) {
+                    continue;
+                }
                 out!(io, "  {did:04X} {:14} {:>16}  {}", s.symbol, r.display(), s.description);
             }
         }
@@ -1739,6 +1814,7 @@ struct AuditWrite {
     key: &'static str,
     name: &'static str,
     request: String,
+    requests: Vec<String>,
     frame_log: Option<String>,
 }
 
@@ -1752,6 +1828,7 @@ impl AuditWrite {
         record["key"] = serde_json::json!(self.key);
         record["name"] = serde_json::json!(self.name);
         record["request"] = serde_json::json!(self.request);
+        record["requests"] = serde_json::json!(self.requests);
         record["frame_log"] = serde_json::json!(self.frame_log);
         record["ok"] = serde_json::json!(ok);
         record["outcome"] = serde_json::json!(outcome);
@@ -1759,7 +1836,16 @@ impl AuditWrite {
         record["new"] = field("new");
         record["error_value"] = field("error_value");
         record["errors"] = serde_json::json!(errors);
-        if let Err(e) = audit::clear_pending(&self.root) {
+        for k in ["old_snapshot", "new_snapshot", "old_value", "new_value", "fields", "ack", "accepted_nrc", "write_request"] {
+            if let Some(v) = run.and_then(|r| r.get(k)).filter(|v| !v.is_null()) {
+                record[k] = v.clone();
+            }
+        }
+        if field("handback_pending") == true {
+            let warning = "Session hand-back unconfirmed. The pending record was retained for recovery.";
+            record["detail"] = serde_json::json!(warning);
+            let _ = writeln!(io.err, "{warning}");
+        } else if let Some(e) = run.and_then(|_| audit::clear_pending(&self.root).err()) {
             record["detail"] = serde_json::json!(format!("the pending record could not be removed: {e}"));
         }
         if let Err(e) = audit::append(&self.root, &record) {
@@ -1785,12 +1871,40 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
     if !yes {
         let session = match w.session {
             Some(s) => format!(" in session {s}"),
-            None => " without a session change".to_string(), // the meter: HDS's sub_65f9 changes no session
+            None => " without a session change".to_string(), // the meter and EPSSTANGCLR: HDS changes no session
         };
-        if let Some(stop) = w.stop {
-            out!(io, "{}: sends {} and {} to the {} ECU{session}, waits {} s, then reads {}.",
-                w.name, hex_spaced_upper(w.start), hex_spaced_upper(stop), w.system,
-                crate::journal::py(&serde_json::json!(w.wait_s)).trim_end_matches(".0"), w.read_back);
+        if let Some(p) = w.prep {
+            let accept = if p.start_nrc.is_empty() {
+                String::new()
+            } else {
+                let codes: Vec<String> = p.start_nrc.iter().map(|c| format!("NRC 0x{c:02X}")).collect();
+                format!("; {} on the prep start is accepted and skips its monitor", codes.join("/"))
+            };
+            out!(io, "prep stage: sends {} to the {} ECU{session}, polls {} every {} ms for up to {} s{accept} (HDS sends no stop for this stage).",
+                hex_spaced_upper(p.start), w.system, hex_spaced_upper(p.monitor), w.poll_ms,
+                crate::journal::py(&serde_json::json!(w.timeout_s)).trim_end_matches(".0"));
+        }
+        if let Some(req) = w.write.filter(|_| w.stop.is_none()) {
+            out!(io, "{}: sends {} to the {} ECU{session}, then sends {}, and requires the positive acknowledgement: {}.",
+                w.name, hex_spaced_upper(w.start), w.system, hex_spaced_upper(req), w.read_back);
+        } else if let Some(stop) = w.stop {
+            let writes = w.write.map_or_else(String::new, |f| format!(" then sends {}", hex_spaced_upper(f)));
+            let how = if w.fields().is_some() {
+                format!(
+                    "polls the fields sequentially every {} ms for up to {} s each: {}",
+                    w.poll_ms,
+                    crate::journal::py(&serde_json::json!(w.timeout_s)).trim_end_matches(".0"),
+                    w.read_back
+                )
+            } else {
+                format!(
+                    "waits {} s, then reads {}",
+                    crate::journal::py(&serde_json::json!(w.wait_s)).trim_end_matches(".0"),
+                    w.read_back
+                )
+            };
+            out!(io, "{}: sends {} and {} to the {} ECU{session}{writes}, {how}.",
+                w.name, hex_spaced_upper(w.start), hex_spaced_upper(stop), w.system);
         } else if let Some(monitor) = w.monitor {
             out!(io, "{}: sends {} to the {} ECU{session}, then polls {} every {} ms for up to {} s (HDS sends no stop): {}.",
                 w.name, hex_spaced_upper(w.start), w.system, hex_spaced_upper(monitor), w.poll_ms,
@@ -1799,6 +1913,9 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
             out!(io, "{}: sends {} to the {} ECU{session}, then polls every {} ms for up to {} s (HDS sends no stop): {}.",
                 w.name, hex_spaced_upper(w.start), w.system, w.poll_ms,
                 crate::journal::py(&serde_json::json!(w.timeout_s)).trim_end_matches(".0"), w.read_back);
+        }
+        for p in w.prompts() {
+            out!(io, "  prompt: {p}");
         }
         let conds = w.conditions.iter().map(|c| condition(c).map_or("", |c| c.text)).collect::<Vec<_>>().join("; ");
         // The meter's VIN gate reads the PCM's F190 (vin_system), so the wording names that ECU.
@@ -1838,7 +1955,8 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
         address: e.address,
         key: w.key,
         name: w.name,
-        request: hex_spaced_upper(w.start),
+        request: w.request_text(),
+        requests: w.request_frames().into_iter().map(hex_spaced_upper).collect(),
         frame_log: frame_log.clone(),
     };
     let mut attempt = audit::record("attempt");
@@ -1849,6 +1967,7 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
     attempt["key"] = serde_json::json!(w.key);
     attempt["name"] = serde_json::json!(w.name);
     attempt["request"] = serde_json::json!(entry.request);
+    attempt["requests"] = serde_json::json!(entry.requests);
     attempt["frame_log"] = serde_json::json!(frame_log);
     attempt["old_value"] = serde_json::Value::Null;
     if let Err(e) = audit::append(&root, &attempt) {
@@ -1868,7 +1987,10 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
         "key": w.key,
         "session": w.session,
         "stop": w.stop.map(hex_spaced_upper),
+        "write": w.write.map(hex_spaced_upper),
+        "end_session": w.end_session,
         "request": entry.request,
+        "requests": w.request_frames().into_iter().map(hex_spaced_upper).collect::<Vec<_>>(),
     });
     if let Err(e) = audit::write_pending(&root, &pending) {
         let message = format!("the pending record could not be written, so nothing was sent: {e}");
@@ -1877,15 +1999,17 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
         return Err(Fail::Error(message));
     }
 
-    let r = match run.run(hc, &vin, true, &|| INTERRUPTED.load(Ordering::Relaxed)) {
+    let res = run.run_with_prompt(hc, &vin, true, &|| INTERRUPTED.load(Ordering::Relaxed), &mut |p| out!(io, "  {p}"));
+    let fallback = run.status(false); // keep the old snapshot / partial fields in the audit on errors
+    let r = match res {
         Ok(v) => v,
         Err(RunError::Condition(c)) => {
             out!(io, "not run: {c}");
-            entry.result(io, false, "refused", None, vec![c.to_string()]);
+            entry.result(io, false, "refused", Some(&fallback), vec![c.to_string()]);
             return Ok(1);
         }
         Err(RunError::Value(m)) => {
-            entry.result(io, false, "refused", None, vec![m.clone()]);
+            entry.result(io, false, "refused", Some(&fallback), vec![m.clone()]);
             return Err(Fail::Error(m));
         }
         Err(e @ (RunError::Runtime(_) | RunError::Cancelled(_) | RunError::Unconfirmed(_))) => {
@@ -1895,11 +2019,11 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
                 _ => "error",
             };
             let m = e.to_string();
-            entry.result(io, false, outcome, None, vec![m.clone()]);
+            entry.result(io, false, outcome, Some(&fallback), vec![m.clone()]);
             return Err(Fail::Error(m));
         }
         Err(RunError::Uds(u)) => {
-            entry.result(io, false, "error", None, vec![u.to_string()]);
+            entry.result(io, false, "error", Some(&fallback), vec![u.to_string()]);
             return Err(u.into());
         }
     };
@@ -1909,8 +2033,6 @@ fn write_cmd(hc: &mut HondaCan, db: &Arc<Database>, cmd: &Cmd, addresses: Option
     let read = read_text(&r, &w);
     out!(io, "{e}: {}", if r["ok"] == true {
         format!("{} complete ({read})", w.name)
-    } else if w.stop.is_some() {
-        format!("{} did not confirm; the routine was stopped ({read})", w.name)
     } else {
         format!("{} did not confirm ({read})", w.name)
     });
@@ -1942,6 +2064,19 @@ fn read_text(r: &serde_json::Value, w: &write::Write) -> String {
         Some("did") if r["poll_ms"].as_u64().unwrap_or(0) > 0 => {
             let n = |v: &serde_json::Value| v.as_u64().map_or_else(|| "?".into(), |x| x.to_string());
             format!("SLPLMOD {} -> {}", n(&r["old_value"]), n(&r["new_value"]))
+        }
+        Some("did_fields") => r["fields"].as_array().map(|fs| {
+            fs.iter().map(|f| {
+                let name = f["name"].as_str().unwrap_or("field");
+                let new = if f["new"].as_bool() == Some(true) { "ok" } else { "not confirmed" };
+                let old_v = f["old_value"].as_u64().map_or_else(|| "?".into(), |x| format!("0x{x:02X}"));
+                let new_v = f["new_value"].as_u64().map_or_else(|| "?".into(), |x| format!("0x{x:02X}"));
+                format!("{name} {old_v} -> {new_v} ({new})")
+            }).collect::<Vec<_>>().join(", ")
+        }).unwrap_or_else(|| "no fields".into()),
+        Some("write_ack") => {
+            let rsp = r["ack"].as_str().map_or_else(|| "no write acknowledgement".into(), |a| format!("write acknowledgement {a}"));
+            rsp
         }
         _ => format!("{} -> {}", bit_text(&r["old"]), bit_text(&r["new"])),
     }

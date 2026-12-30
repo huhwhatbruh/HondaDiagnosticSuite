@@ -27,6 +27,19 @@ pub fn result_text(r: &WriteResult) -> String {
         // byte when the poll ends (0 is complete; the runner reports anything else as a failure).
         let v = |v: Option<u32>| v.map_or_else(|| "?".to_string(), |x| format!("0x{x:02X}"));
         format!("routine status 0x{:02X} -> {}", r.pending.unwrap_or(0), v(r.new_value))
+    } else if r.kind == "did_fields" {
+        let fields: Vec<String> = r.fields.iter().map(|f| {
+            let old = f.old_value.map_or_else(|| "?".to_string(), |x| format!("0x{x:02X}"));
+            let new = f.new_value.map_or_else(|| "?".to_string(), |x| format!("0x{x:02X}"));
+            format!("{} {old} -> {new} ({})", f.name, if f.ok { "ok" } else { "not confirmed" })
+        }).collect();
+        if fields.is_empty() { "no fields read".into() } else { fields.join(", ") }
+    } else if r.kind == "write_ack" {
+        // EPSSTANGCLR has no readable learned-value field: the positive 6E <DID> reply is the whole proof.
+        match &r.ack {
+            Some(a) if !a.is_empty() => format!("write acknowledgement {a}"),
+            _ => "no write acknowledgement".into(),
+        }
     } else if r.poll_ms > 0 {
         let n = |v: Option<u32>| v.map_or_else(|| "?".to_string(), |x| x.to_string());
         let label = if r.old_label.is_empty() { "read-back" } else { r.old_label.as_str() };
@@ -37,15 +50,40 @@ pub fn result_text(r: &WriteResult) -> String {
     if r.errors.is_empty() { read } else { format!("{read}; {}", r.errors.join("; ")) }
 }
 
-/// What the card says HDS does after the start: a fixed wait, a poll window, or HDS's routine-status monitor.
+fn nrc_list(codes: &[u8]) -> String {
+    codes.iter().map(|c| format!("NRC 0x{c:02X}")).collect::<Vec<_>>().join("/")
+}
+
+/// An optional HDS routine that runs before the main start (CANABS_ALLSENSOR clear before calibration), with its
+/// monitor and any accepted start NRC that makes HDS skip that monitor.
+fn prep_text(w: &WriteFn) -> String {
+    if w.prep_start.is_empty() { return String::new(); }
+    let mut s = format!("prep {}", w.prep_start);
+    if !w.prep_monitor.is_empty() {
+        s.push_str(&format!(" · prep monitor {}", w.prep_monitor));
+    }
+    if !w.prep_start_nrc.is_empty() {
+        s.push_str(&format!(" ({} on the prep start skips its monitor)", nrc_list(&w.prep_start_nrc)));
+    }
+    s
+}
+
+/// What the card says HDS does after the start: a fixed wait, a poll window, HDS's routine-status monitor,
+/// sequential fields, or a data-record write.
 fn when(w: &WriteFn) -> String {
-    if !w.monitor.is_empty() {
+    let main = if !w.monitor.is_empty() {
         format!("sends {} · then polls {} for up to {:.0} s", w.start, w.monitor, w.timeout_s)
+    } else if !w.fields.is_empty() {
+        let names: Vec<&str> = w.fields.iter().map(|f| f.name.as_str()).collect();
+        format!("sends {} · polls {} sequentially for up to {:.0} s each", w.start, names.join(", "), w.timeout_s)
+    } else if !w.write.is_empty() {
+        format!("sends {} · then {} · requires the positive acknowledgement", w.start, w.write)
     } else if w.poll_ms > 0 {
         format!("sends {} · polls every {} ms for up to {:.0} s", w.start, w.poll_ms, w.timeout_s)
     } else {
         format!("sends {} · waits {:.0} s", w.start, w.wait_s)
-    }
+    };
+    if w.prep_start.is_empty() { main } else { format!("sends {} · then {main}", prep_text(w)) }
 }
 
 /// The VIN as the dialog needs it: known, or not (an empty or "UNKNOWN" VIN is not known).
@@ -54,26 +92,77 @@ fn known(vin: Option<&str>) -> Option<&str> { vin.filter(|v| !v.is_empty() && *v
 /// The Writes tab: each function with its timing, conditions, read-back and source, and the run dialog's words.
 pub fn writes_json(ecu: &Ecu, writes: &[WriteFn], vin: Option<&str>) -> Value {
     let vin = known(vin);
-    let list: Vec<Value> = for_system(writes, ecu).iter().map(|w| json!({
-        "key": w.key, "name": w.name, "when": when(w),
-        "no_stop": if w.stop.is_empty() { "HDS sends no stop" } else { "" },
-        "conditions": w.conditions, "read_back": format!("Read-back: {}", w.read_back), "source": format!("HDS: {}", w.source),
-        "can_run": vin.is_some(),
-        "dialog": {
-            "title": format!("Run “{}”?", w.name),
-            "body": format!("This sends a routine HDS itself uses to the car's computer ({}); it changes stored adaptation data. It has been \
-                tested against a fake ECU only and has never run on a car, so treat the outcome as unproven until the read-back says otherwise.", ecu.display),
-            "sends": if w.kind == "routine_status" { format!("Sends: {} · monitor {}", w.start, w.monitor) }
-                else { format!("Sends: {} (read-back DID 0x{:04X} byte {}, mask 0x{:02X})", w.start, w.did, w.byte, w.mask) },
-            "reads_back": format!("Reads back: {}", w.read_back),
-            "stop_note": if w.stop.is_empty() { "HDS sends no stop for this one; it polls the read-back until the routine reports done." } else { "" },
-            "conditions_lead": "The conditions are checked from live data before anything is sent:",
-            "vin_line": match vin {
-                Some(v) => format!("The car's VIN is {v}; a mismatch refuses before anything is sent."),
-                None => "The VIN was not read: run a scan first. Without it the backend will refuse.".into(),
+    let list: Vec<Value> = for_system(writes, ecu).iter().map(|w| {
+        let main_sends = if w.kind == "routine_status" {
+            format!("{} · monitor {}", w.start, w.monitor)
+        } else if w.kind == "did_fields" {
+            let fields: Vec<String> = w.fields.iter().map(|f| format!("{} byte {} mask 0x{}", f.name, f.byte, f.mask)).collect();
+            format!("{} (read-back DID 0x{:04X} fields {}{})", w.start, w.did, fields.join(", "),
+                if w.write.is_empty() { String::new() } else { format!(" · then {}", w.write) })
+        } else if w.kind == "write_ack" {
+            format!("{} · then {} (requires the positive 6E acknowledgement)", w.start, w.write)
+        } else if w.snapshot {
+            format!("{} (full DID 0x{:04X} snapshot stored; read-back DID 0x{:04X} byte {}, mask 0x{:02X})", w.start, w.did, w.did, w.byte, w.mask)
+        } else {
+            format!("{} (read-back DID 0x{:04X} byte {}, mask 0x{:02X})", w.start, w.did, w.byte, w.mask)
+        };
+        let sends = if w.prep_start.is_empty() {
+            format!("Sends: {main_sends}")
+        } else {
+            format!("Sends: {} · then {}", prep_text(w), main_sends)
+        };
+        let stop_note = if w.kind == "write_ack" {
+            "HDS sends no stop and defines no readable learned-value field; the positive acknowledgement is the proof, and the old DID snapshot is stored before the write."
+        } else if w.stop.is_empty() {
+            "HDS sends no stop for this one; it polls the read-back until the routine reports done."
+        } else if w.stop_on_success {
+            "HDS sends the stop on completion and on failure."
+        } else {
+            ""
+        };
+        let mut notes = vec![format!("Reads back: {}", w.read_back)];
+        if !w.prep_start.is_empty() {
+            let mut note = format!("HDS runs the prep routine {} first (monitor {}", w.prep_start, w.prep_monitor);
+            if !w.prep_start_nrc.is_empty() {
+                note.push_str(&format!("; {} on its start skips that monitor", nrc_list(&w.prep_start_nrc)));
+            }
+            note.push_str(").");
+            notes.push(note);
+        }
+        if !stop_note.is_empty() {
+            notes.push(match (w.kind.as_str(), w.stop.is_empty(), w.stop_on_success) {
+                ("write_ack", _, _) => stop_note.to_string(),
+                (_, true, _) => stop_note.to_string(),
+                (_, false, true) => format!("HDS sends the stop {} on completion and on failure.", w.stop),
+                _ => stop_note.to_string(),
+            });
+        }
+        for (i, p) in w.prompts.iter().enumerate() {
+            notes.push(format!("Stage {} instruction from HDS: {p}", i + 1));
+        }
+        json!({
+            "key": w.key, "name": w.name, "when": when(w),
+            "no_stop": if w.stop.is_empty() { "HDS sends no stop" } else { "" },
+            "conditions": w.conditions, "read_back": format!("Read-back: {}", w.read_back), "source": format!("HDS: {}", w.source),
+            "can_run": vin.is_some(),
+            "dialog": {
+                "title": format!("Run “{}”?", w.name),
+                "body": format!("This sends a routine or data-record write HDS itself uses to the car's computer ({}); it changes stored \
+                    adaptation data. It has been tested against a fake ECU only and has never run on a car, so treat the outcome as unproven \
+                    until the read-back or acknowledgement says otherwise.", ecu.display),
+                "sends": sends,
+                "reads_back": format!("Reads back: {}", w.read_back),
+                "stop_note": stop_note,
+                "prompts": w.prompts,
+                "notes": notes,
+                "conditions_lead": "The conditions are checked from live data before anything is sent:",
+                "vin_line": match vin {
+                    Some(v) => format!("The car's VIN is {v}; a mismatch refuses before anything is sent."),
+                    None => "The VIN was not read: run a scan first. Without it the backend will refuse.".into(),
+                },
             },
-        },
-    })).collect();
+        })
+    }).collect();
     json!({
         "writes": list,
         "none": "No write functions are offered for this module. Only functions HDS itself defines are ever listed.",
@@ -213,5 +302,53 @@ mod tests {
         assert_eq!(meter_v["writes"][1]["dialog"]["sends"], "Sends: 31 01 70 28 · monitor 31 03 70 28");
         assert_eq!(meter_v["writes"][0]["no_stop"], "HDS sends no stop");
         assert_eq!(meter_v["writes"][0]["can_run"], true);
+    }
+
+    #[test]
+    fn compound_eps_results_name_fields_and_the_positive_acknowledgement() {
+        let fields = vec![
+            crate::api::WriteResultField { name: "ZEL_LEARNING_R".into(), byte: 21, mask: "02".into(), old: Some(false), new: Some(true), old_value: Some(0), new_value: Some(2), ok: true, ..Default::default() },
+            crate::api::WriteResultField { name: "ZEL_LEARNING_L".into(), byte: 21, mask: "01".into(), old: Some(false), new: Some(false), old_value: Some(0), new_value: None, ok: false, ..Default::default() },
+        ];
+        let r = WriteResult { kind: "did_fields".into(), fields, errors: vec!["ZEL_LEARNING_L timed out".into()], ..Default::default() };
+        assert_eq!(result_text(&r), "ZEL_LEARNING_R 0x00 -> 0x02 (ok), ZEL_LEARNING_L 0x00 -> ? (not confirmed); ZEL_LEARNING_L timed out");
+        let r = WriteResult { kind: "write_ack".into(), ack: Some("6E 48 FA".into()), ..Default::default() };
+        assert_eq!(result_text(&r), "write acknowledgement 6E 48 FA");
+        let r = WriteResult { kind: "write_ack".into(), errors: vec!["service 0x2E: NRC 0x72 generalProgrammingFailure".into()], ..Default::default() };
+        assert_eq!(result_text(&r), "no write acknowledgement; service 0x2E: NRC 0x72 generalProgrammingFailure");
+    }
+
+    #[test]
+    fn compound_eps_cards_show_hds_prompts_stop_and_acknowledgement() {
+        let eps = Ecu { address: 0x30, system: "CANEPS".into(), display: "EPS".into(), ..Default::default() };
+        let all = [
+            WriteFn { key: "eps_stendlearn".into(), system: "CANEPS".into(), name: "Steering end position learning".into(),
+                start: "31 01 48 F7 FF 11 11 11 11 11 11".into(), stop: "31 02 48 F7".into(), kind: "did_fields".into(),
+                did: 0x480A, timeout_s: 30.0, poll_ms: 200, stop_on_success: true, snapshot: true,
+                fields: vec![
+                    crate::api::WriteField { name: "ZEL_LEARNING_R".into(), byte: 21, mask: "02".into(), prompt: "Steer right full lock.".into() },
+                    crate::api::WriteField { name: "ZEL_LEARNING_L".into(), byte: 21, mask: "01".into(), prompt: "Steer left full lock.".into() },
+                    crate::api::WriteField { name: "ZWL_STATUS".into(), byte: 21, mask: "40".into(), prompt: "Hold centre.".into() },
+                ],
+                prompts: vec!["Steer right full lock.".into(), "Steer left full lock.".into(), "Hold centre.".into()],
+                read_back: "ZEL_LEARNING_R, ZEL_LEARNING_L and ZWL_STATUS all read 1 sequentially in DID 0x480A byte 21".into(),
+                ..w("eps_stendlearn", "CANEPS") },
+            WriteFn { key: "eps_stangclr".into(), system: "CANEPS".into(), name: "EPS steering angle sensor value clear".into(),
+                start: "31 01 48 FB".into(), write: "2E 48 FA 01 00 00".into(), kind: "write_ack".into(), did: 0x480A, snapshot: true,
+                read_back: "positive WriteDataByIdentifier acknowledgement 6E 48 FA".into(),
+                ..w("eps_stangclr", "CANEPS") },
+        ];
+        let v = writes_json(&eps, &all, Some("1HGCR2F3XFA000000"));
+        let learn = &v["writes"][0];
+        assert!(learn["when"].as_str().unwrap().contains("polls ZEL_LEARNING_R, ZEL_LEARNING_L, ZWL_STATUS sequentially for up to 30 s each"), "{learn}");
+        assert!(learn["dialog"]["sends"].as_str().unwrap().contains("read-back DID 0x480A fields ZEL_LEARNING_R byte 21 mask 0x02"), "{learn}");
+        let notes = learn["dialog"]["notes"].as_array().unwrap();
+        assert!(notes.iter().any(|n| n.as_str().unwrap() == "HDS sends the stop 31 02 48 F7 on completion and on failure."), "{notes:?}");
+        assert!(notes.iter().any(|n| n.as_str().unwrap() == "Stage 1 instruction from HDS: Steer right full lock."), "{notes:?}");
+        let clr = &v["writes"][1];
+        assert_eq!(clr["when"], "sends 31 01 48 FB · then 2E 48 FA 01 00 00 · requires the positive acknowledgement");
+        assert_eq!(clr["dialog"]["sends"], "Sends: 31 01 48 FB · then 2E 48 FA 01 00 00 (requires the positive 6E acknowledgement)");
+        assert!(clr["dialog"]["stop_note"].as_str().unwrap().contains("no readable learned-value field"), "{clr}");
+        assert!(clr["dialog"]["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("old DID snapshot is stored")), "{clr}");
     }
 }

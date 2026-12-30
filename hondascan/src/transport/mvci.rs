@@ -29,7 +29,10 @@ pub struct MvciBus {
 
 impl MvciBus {
     pub fn open(port: &str, log: Option<Arc<CaptureLog>>) -> Result<MvciBus, Error> {
-        let device = Device::open(port)?;
+        Self::from_device(Device::open(port)?, log)
+    }
+
+    fn from_device(device: Device, log: Option<Arc<CaptureLog>>) -> Result<MvciBus, Error> {
         let version = device.firmware_version().unwrap_or_default();
         let mut chan = device.connect::<Can>(CanConfig { bitrate: BITRATE, flags: CAN_29BIT_ID })?;
         chan.set_filter(CanFilter { mask: MAILBOX_MASK, pattern: CanId::Ext(MAILBOX_PATTERN) })?;
@@ -94,12 +97,4 @@ impl CanBus for MvciBus {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{MAILBOX_MASK, MAILBOX_PATTERN};
-
-    #[test]
-    fn the_mailbox_filter_is_exactly_the_honda_response_ids() {
-        let (lo, hi) = (MAILBOX_PATTERN & MAILBOX_MASK, MAILBOX_PATTERN | !MAILBOX_MASK);
-        assert_eq!((lo, hi), (0x18DA_F100, 0x18DA_F1FF));
-    }
-}
+mod tests;

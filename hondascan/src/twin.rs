@@ -1657,7 +1657,8 @@ impl TwinState {
                 put(15, vec![0x00]);
                 put(21, vec![0x00]);
                 put(23, vec![if speed > 2.0 { 0xC0 } else { 0x80 }]); // MIND (+LEDA while moving)
-                put(25, vec![if self.brake > 1.0 { 0xC0 } else { 0x00 }]); // SCS|BRKSW
+                // HDS can_signal_parts: BRKSW 0x40, SCS 0x80. The simulated service line stays open.
+                put(25, vec![if self.brake > 1.0 { 0x40 } else { 0x00 }]);
             }
             0x2322 => {
                 put(0, vec![0xBE, 0x7F, 0x7F, 0xF8]); // frame constants (recorded)

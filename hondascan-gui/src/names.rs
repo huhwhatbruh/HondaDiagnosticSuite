@@ -6,6 +6,17 @@ use crate::api::SignalDef;
 use crate::format::tidy;
 
 const NAMES: &[(&str, &str, &str)] = &[
+    // HDS can_signal_parts: CANFI 2660/2661, CANCVT 2340, CANSRS 8000 and IDAS A80A/A830/A852.
+    ("IALSTAT", "Idle air learning status", "The engine computer’s idle air learning state."),
+    ("IDLBLC", "Idle throttle position learning", "The engine computer’s throttle position learning flag at idle."),
+    ("PBFBSS", "Start clutch feedback learning", "The CVT’s stored feedback learning flag for the start clutch."),
+    ("PCLNMODE", "Start clutch learning state", "The current state of CVT start clutch feedback learning."),
+    ("PCLNERR", "Start clutch learning error", "The CVT’s feedback learning error code."),
+    ("SRSEQPVAR8", "Pop-up hood control", "A positive equipment value indicates that the SRS computer controls the pop-up hood."),
+    ("CAM_AIM_METHOD", "Camera aiming method", "HDS uses this value to decide whether to offer dynamic camera aiming. It does not report calibration success."),
+    ("CAM_AIM_METHOD_ODX", "Camera aiming method (ODX)", "An alternate representation of the camera aiming method."),
+    ("AIMSTATRADAR2", "Radar aiming status", "The radar’s aiming status is separate from camera alignment."),
+    ("Direction", "Radar adjustment direction", "Access direction for radar position adjustment."),
     ("NE", "Engine speed", "How fast the crankshaft turns, in revolutions per minute (rpm)."),
     ("NEW", "Engine speed", "How fast the crankshaft turns, in revolutions per minute (rpm)."),
     ("VSP", "Vehicle speed", "Road speed as the computer works it out from the wheel and shaft sensors."),
@@ -56,7 +67,7 @@ const NAMES: &[(&str, &str, &str)] = &[
     ("VLVABSFR", "Front right wheel speed", "From the ABS wheel sensor, relayed by the transmission computer."),
     ("VLVABSRL", "Rear left wheel speed", "From the ABS wheel sensor, relayed by the transmission computer."),
     ("VLVABSRR", "Rear right wheel speed", "From the ABS wheel sensor, relayed by the transmission computer."),
-    ("VLNDN", "Driven pulley speed (as road speed)", "Output pulley speed expressed as km/h."),
+    ("VLNDN", "Driven pulley speed (as road speed)", "Road speed calculated from the output pulley speed."),
     ("NVEL1", "Secondary shaft speed 1", "Speed of the transmission’s secondary shaft (rpm)."),
     ("NVEL2", "Secondary shaft speed 2", "Speed of the transmission’s secondary shaft (rpm)."),
     ("VLVEL1", "Secondary shaft speed", "Secondary shaft speed expressed as km/h."),

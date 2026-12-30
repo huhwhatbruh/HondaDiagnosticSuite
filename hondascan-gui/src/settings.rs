@@ -16,6 +16,8 @@ pub struct Settings {
     pub self_check_ok: bool,
     /// The look: "night" (dark ground), "day" (light ground) or "auto" (the desktop's setting); "" (never chosen) is Night.
     pub theme: String,
+    /// Existing settings default to Imperial.
+    pub metric: bool,
     /// Slides, scales and sweeps become short fades (the person's choice; Qt has no portable reduce-motion setting to read).
     pub reduce_motion: bool,
 }
@@ -86,7 +88,7 @@ mod tests {
         let d = dir.to_str().unwrap();
         let mut s = Store::open(d);
         assert!(s.last == Settings::default());
-        let mut want = Settings { adapter: "gd101-j2534:/dev/gd101".into(), self_check_at: 1_760_000_000.5, self_check_ok: true, ..Default::default() };
+        let mut want = Settings { metric: true, adapter: "gd101-j2534:/dev/gd101".into(), self_check_at: 1_760_000_000.5, self_check_ok: true, ..Default::default() };
         want.pins.insert("CANFI".into(), vec![(0x2610, 6), (0x2610, 11)]);
         s.save(&want);
         let back = Store::open(d).last;

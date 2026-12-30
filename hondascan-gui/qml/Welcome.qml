@@ -68,6 +68,11 @@ Item {
         }
         Item { width: 1; height: 12 }
         SelfCheck { width: parent.width }
+        ServiceExamples {
+            width: parent.width
+            groups: JSON.parse(AppModel.serviceExamples || "[]")
+            visible: AppModel.link === 0 && groups.length > 0
+        }
         Item { width: 1; height: 12 }
         Button {
             anchors.horizontalCenter: parent.horizontalCenter

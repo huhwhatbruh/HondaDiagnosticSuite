@@ -523,6 +523,7 @@ impl ScflOutcome {
 
 #[derive(Debug)]
 pub enum ScflError {
+    SimulatorRequired,
     NotConfirmed,
     CaptureRequired,
     FunctionalAddressing,
@@ -545,6 +546,7 @@ pub enum ScflError {
 impl fmt::Display for ScflError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ScflError::SimulatorRequired => write!(f, "Start Clutch Feedback Learn requires a virtual simulator bus"),
             ScflError::NotConfirmed => write!(f, "Start Clutch Feedback Learn requires confirm: true"),
             ScflError::CaptureRequired => write!(f, "Start Clutch Feedback Learn requires a frame log attached to a file and below its cap (every frame must be recorded)"),
             ScflError::FunctionalAddressing => write!(f, "refusing Start Clutch Feedback Learn on functional addressing (hc.functional is true); routines must go to CVT's physical address"),
@@ -595,18 +597,23 @@ pub fn write_spec() -> Write {
         key: WRITE_KEY,
         system: SYSTEM,
         name: "Start Clutch Feedback Learn",
+        prep: None,
         start: &START_REQ,
         stop: None,
         monitor: None,
-        old: OldValue { did: STATE_DID, offset: PBFBSS_OFFSET, len: 1, label: "CVT,PBFBSS byte (DID 0x2340 byte 23; stored bit mask 0x40)" },
+        write: None,
+        start_nrc: &[],
+        old: OldValue { did: STATE_DID, offset: PBFBSS_OFFSET, len: 1, label: "CVT,PBFBSS byte (DID 0x2340 byte 23; stored bit mask 0x40)", snapshot: false },
         proof: Proof::Did(ReadBack { did: STATE_DID, offset: PBFBSS_OFFSET, mask: PBFBSS_MASK, success: &[PBFBSS_MASK], error: &[], error_offset: None }),
         old_allowed: &[],
         wait_s: 0.0,
         poll_ms: 100,
         timeout_s: 65.0, // representative stage window; custom runner Timing carries exact 65 s / 90 s / 200 s windows
+        pre_wait_s: 0.0,
         conditions: &[], // HDS's programmatic conditions read directly via LiveData/DIDs in scfl.rs (not actuator::CONDITIONS)
         session: None,
         end_session: false,
+        stop_on_success: false,
         check_dtcs: true,
         vin_system: Some("CANFI"), // F190 is a PCM DID; CANCVT can_packets has no F190. vin_address selects the PCM ECU address.
         source: SOURCE,
@@ -654,6 +661,11 @@ impl ScflRunner {
         }
         // VIN gate first: the ONLY bus traffic allowed before it passes is F190 on vin_address.
         let vin_address = self.vin_address.unwrap_or(self.address);
+        for address in [self.address, vin_address] {
+            let client = hc.client(address);
+            if client.functional { return Err(ScflError::FunctionalAddressing); }
+            if !client.link.is_virtual_bus() { return Err(ScflError::SimulatorRequired); }
+        }
         let vin_data = hc.client(vin_address).read_did(VIN_DID)?;
         let reported = vin_of(&vin_data).ok_or(ScflError::VinUnreadable)?;
         if reported != expected_vin {
@@ -716,6 +728,13 @@ impl ScflRunner {
 
         // Arm WritePolicy strictly around the single `31 01 11 45` send inside `execute()` (and disarm defensively on exit),
         // so no prompt callback or later polling/store step runs with a write policy armed.
+        // Prompts can take time. Recheck capture and addressing before arming the single start.
+        if ctx.hc.functional || ctx.hc.client(ctx.address).functional {
+            return Err(ScflError::FunctionalAddressing);
+        }
+        if !ctx.hc.capture.as_ref().is_some_and(|c| c.is_attached() && !c.capped()) {
+            return Err(ScflError::CaptureRequired);
+        }
         let r = ctx.execute();
         ctx.hc.client(ctx.address).routine = None;
         ctx.hc.note("start clutch feedback learn: HDS EndComms sends no 31 02 stop and no 10 01 session request");

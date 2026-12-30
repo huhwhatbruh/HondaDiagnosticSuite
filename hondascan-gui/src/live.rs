@@ -73,7 +73,12 @@ impl Live {
                 continue;
             }
             self.errors.remove(&d.did);
-            for (i, v) in d.values.unwrap_or_default().into_iter().enumerate() {
+            // Group indices are contiguous. Drop only the old tail when a new
+            // reply is shorter, retaining the trace and unrelated groups.
+            let values = d.values.unwrap_or_default();
+            let mut end = values.len();
+            while self.vals.remove(&(d.did, end)).is_some() { end += 1; }
+            for (i, v) in values.into_iter().enumerate() {
                 if let Some(x) = num(&v) {
                     let h = self.hist.entry((d.did, i)).or_default();
                     h.push_back(x as f32);
@@ -91,6 +96,22 @@ mod tests {
     use serde_json::json;
 
     fn packet(v: Value) -> LivePacket { crate::api::parse(v).unwrap() }
+
+    #[test]
+    fn short_replies_drop_missing_values_without_losing_history_or_other_groups() {
+        let mut live = Live::new(vec![0xA800, 0xA830]);
+        live.take(packet(json!({"dids": [
+            {"did": 0xA800, "values": [48]}, {"did": 0xA830, "values": [0, 1, 2]}
+        ]})));
+        live.take(packet(json!({"dids": [{"did": 0xA830, "values": [7]}]})));
+        assert_eq!(live.number(0xA830, 0), Some(7.0));
+        assert_eq!(live.number(0xA830, 1), None);
+        assert_eq!(live.number(0xA830, 2), None);
+        assert_eq!(live.history(0xA830, 1).unwrap().len(), 1);
+        live.take(packet(json!({"dids": [{"did": 0xA830, "values": null}]})));
+        assert_eq!(live.value(0xA830, 0), None);
+        assert_eq!(live.number(0xA800, 0), Some(48.0));
+    }
 
     #[test]
     fn values_errors_and_refused_groups() {

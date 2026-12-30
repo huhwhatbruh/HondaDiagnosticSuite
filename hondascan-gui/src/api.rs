@@ -141,26 +141,49 @@ pub struct ActTest { pub key: String, pub system: String, pub name: String, pub 
 pub struct ActStatus { pub test: String, pub name: String, pub active: bool, pub value: i64, pub elapsed: Option<f64>, pub remaining: Option<f64>,
     pub reason: String, pub errors: Vec<String> }
 
+/// One sequential field of a multi-field DID proof (EPS STENDLEARN), with HDS's status-screen prompt.
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(default)]
+pub struct WriteField { pub name: String, pub byte: usize, pub mask: String, pub prompt: String }
+
 /// A write function the backend offers (write.rs WRITES): the exact requests, the read-back and HDS's own conditions.
 /// `stop` is empty when HDS's procedure sends none (CVT_ISL); `poll_ms` > 0 means HDS polls the read-back instead of
-/// waiting a fixed time.
+/// waiting a fixed time. `write` is the exact WriteDataByIdentifier frame when the procedure has one (EPSSTANGCLR),
+/// `fields` the sequential DID fields of a multi-field proof (EPS STENDLEARN), `prompts` HDS's per-stage operator
+/// instructions, and `prep_start`/`prep_monitor`/`prep_start_nrc` an optional routine HDS runs before the main start
+/// (CANABS_ALLSENSOR clear 0x40C0 before calibration 0x40C1).
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct WriteFn { pub key: String, pub system: String, pub name: String, pub start: String, pub stop: String,
     pub kind: String, pub did: u32, pub byte: usize, pub mask: u32, pub monitor: String, pub wait_s: f64, pub poll_ms: u64, pub timeout_s: f64,
+    pub pre_wait_s: f64, pub write: String, pub start_nrc: Vec<u8>,
+    pub prep_start: String, pub prep_monitor: String, pub prep_start_nrc: Vec<u8>,
+    pub stop_on_success: bool, pub end_session: bool,
+    pub snapshot: bool, pub check_dtcs: bool, pub old_label: String, pub fields: Vec<WriteField>, pub prompts: Vec<String>,
     pub conditions: Vec<String>, pub read_back: String, pub source: String }
+
+/// One field of a sequential DID proof result (EPS STENDLEARN): old/new are whether the field read its success value,
+/// `*_value` the masked byte at that field.
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(default)]
+pub struct WriteResultField { pub name: String, pub byte: usize, pub mask: String, pub prompt: String,
+    pub old: Option<bool>, pub new: Option<bool>, pub old_value: Option<u32>, pub new_value: Option<u32>, pub ok: bool }
 
 /// One write run (writerun.py status): old and new are the read-back success bit, `null` when it was not read; the
 /// `*_value` fields carry HDS's status code for a DID-poll write (SLPLMOD/SLPLERR). A routine-status proof (the
 /// meter's reset) carries `kind` = "routine_status" with HDS's pending status in `pending` and the final status byte
-/// in `new_value`.
+/// in `new_value`. A sequential multi-field proof (STENDLEARN) carries `kind` = "did_fields" and `fields`; a
+/// WriteDataByIdentifier acknowledgement proof (EPSSTANGCLR) carries `kind` = "write_ack" and the positive reply in
+/// `ack`. `old_snapshot`/`new_snapshot` carry the full DID payload in hexadecimal when stored.
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct WriteResult { pub write: String, pub name: String, pub ok: bool, pub kind: String, pub pending: Option<u32>,
     pub old: Option<bool>, pub new: Option<bool>,
     pub old_label: String,
     pub old_value: Option<u32>, pub new_value: Option<u32>, pub error_value: Option<u32>, pub poll_ms: u64,
-    pub timeout_s: f64, pub errors: Vec<String> }
+    pub timeout_s: f64, pub errors: Vec<String>,
+    pub old_snapshot: Option<String>, pub new_snapshot: Option<String>, pub fields: Vec<WriteResultField>,
+    pub ack: Option<String>, pub accepted_nrc: Option<u8>, pub write_request: Option<String> }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
 #[serde(default)]

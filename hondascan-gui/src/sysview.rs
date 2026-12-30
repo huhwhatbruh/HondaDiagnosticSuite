@@ -26,7 +26,7 @@ pub struct SysView {
     pins: Option<Vec<Key>>,       // None: the system's defaults
 }
 
-/// One live figure as QML draws it: the value and text in display units (US), its gauge scale and its tone (0 normal, 1 warn, 2 fault).
+/// One live figure as QML draws it: the value and text in display units, its gauge scale and its tone (0 normal, 1 warn, 2 fault).
 pub fn figure(sym: &str, unit: &str, raw: Option<&Value>) -> Value {
     let (text, shown) = display(raw, unit);
     let num = raw.and_then(crate::api::num);
@@ -50,6 +50,23 @@ fn thin(h: Option<&std::collections::VecDeque<f32>>) -> Vec<f64> {
 /// Whether the car is standing: the vehicle speed signal reads 0.
 pub fn is_stopped(cat: &Catalog, live: &Live) -> bool { cat.find("VSP").is_some_and(|(d, i, _)| live.number(d, i) == Some(0.0)) }
 
+// HDS Pop_Up_Hood.umf sub_14cf, IDAS_app.umf AdjustmentMenu (0x9e6)
+// and EAT_SOL_TST.umf CVT_SCFL.TestMode sub_194f2. These are display
+// interpretations only. Never infer equipment from a missing byte.
+fn signal_note(system: &str, did: u32, symbol: &str, value: Option<f64>) -> Option<String> {
+    if let Some(note) = explain(symbol, value) { return Some(note); }
+    let byte = value.filter(|v| (0.0..=255.0).contains(v) && v.fract() == 0.0)? as u8;
+    let note = match (system, did, symbol, byte) {
+        ("CANSRS", 0x8000, "SRSEQPVAR8", 1..) => "SRS controls the pop-up hood. Check SRS trouble codes.",
+        ("IDAS", 0xA830, "CAM_AIM_METHOD", 1..) => "HDS lists dynamic camera aiming for this method.",
+        ("CANCVT", 0x2340, "PCLNMODE", 32) => "First learning step reached",
+        ("CANCVT", 0x2340, "PCLNMODE", 130) => "Second learning step reached",
+        ("CANCVT", 0x2340, "PCLNMODE", 132) => "Learning stopped. Check the feedback learning error code.",
+        _ => return None,
+    };
+    Some(note.into())
+}
+
 /// One signal as QML draws it (a row, a tile or a gauge): its figure, names, state, note, history.
 pub fn signal_json(cat: &Catalog, live: &Live, did: u32, i: usize, stopped: bool, detail: bool) -> Value {
     let def = &cat.dids.iter().find(|d| d.did == did).map(|d| &d.signals[i]).expect("a signal of the catalog");
@@ -58,7 +75,7 @@ pub fn signal_json(cat: &Catalog, live: &Live, did: u32, i: usize, stopped: bool
     let hidden = stopped && def.invalid_stopped;
     let mut f = figure(&def.symbol, &def.unit, if hidden { None } else { raw });
     let state = raw.and_then(Value::as_str).map_or("", |s| if state_on(s) { "on" } else if state_off(s) { "off" } else { "" });
-    let note = if hidden { Some(NOT_WHILE_STOPPED.to_string()) } else { explain(&def.symbol, raw.and_then(crate::api::num)) };
+    let note = if hidden { Some(NOT_WHILE_STOPPED.to_string()) } else { signal_note(&cat.system, did, &def.symbol, raw.and_then(crate::api::num)) };
     let hist = thin(live.history(did, i));
     let o = f.as_object_mut().expect("an object");
     o.insert("did".into(), json!(did));
@@ -95,7 +112,17 @@ impl SysView {
     fn needle(&self) -> String { self.query.trim().to_lowercase() }
     fn searching(&self) -> bool { self.needle().chars().count() >= 2 }
 
+    // HDS can_signal_parts, scoped to the data groups used by each application.
+    fn service_signal(&self, did: u32, symbol: &str) -> bool {
+        matches!((self.cat.system.as_str(), did, symbol),
+            ("CANFI", 0x2660, "IDLBLC") | ("CANFI", 0x2661, "IALSTAT") |
+            ("CANCVT", 0x2340, "PBFBSS" | "PCLNMODE" | "PCLNERR") |
+            ("CANSRS", 0x8000, "SRSEQPVAR8") |
+            ("IDAS", 0xA830, "CAM_AIM_METHOD") | ("IDAS", 0xA80A, "AIMSTATRADAR2"))
+    }
+
     fn matches(&self, did: u32, s: &SignalDef) -> bool {
+        if self.query == "@service" { return self.service_signal(did, &s.symbol); }
         let q = self.needle();
         q.is_empty() || s.symbol.to_lowercase().contains(&q) || s.description.to_lowercase().contains(&q)
             || friendly(s).name.to_lowercase().contains(&q) || format!("{did:04x}").contains(&q)
@@ -132,7 +159,11 @@ impl SysView {
 
     fn sync_polled(&mut self) { self.live.dids = self.polled(); }
 
-    pub fn set_query(&mut self, q: &str) { self.query = q.to_string(); self.sync_polled(); }
+    pub fn set_query(&mut self, q: &str) {
+        if q == "@service" || self.query == "@service" { self.opened = None; }
+        self.query = q.to_string();
+        self.sync_polled();
+    }
     pub fn set_running(&mut self, on: bool) { self.running = on; self.sync_polled(); }
 
     /// Open a closed group or close an open one.
@@ -209,7 +240,8 @@ impl SysView {
             g
         }).collect();
         let polled = self.polled();
-        let mut v = json!({ "key": self.ecu.key(), "query": self.query, "running": self.running, "polled": polled.len(),
+        let service = self.cat.dids.iter().any(|d| d.signals.iter().any(|s| self.service_signal(d.did, &s.symbol)));
+        let mut v = json!({ "service": service, "key": self.ecu.key(), "query": self.query, "running": self.running, "polled": polled.len(),
                 "total": self.cat.dids.iter().map(|d| d.signals.len()).sum::<usize>(), "any_open": groups.iter().any(|g| open.contains(&g.0)),
                 "pins": pins, "groups": shown });
         if dynamic { v["ms"] = json!(self.live.ms); }
@@ -299,6 +331,26 @@ mod tests {
     }
 
     #[test]
+    fn equipment_and_learning_notes_require_the_matching_source_and_value() {
+        let note = |system, did, symbol, value| signal_note(system, did, symbol, Some(value));
+        assert!(note("CANSRS", 0x8000, "SRSEQPVAR8", 1.0).unwrap().contains("SRS controls"));
+        assert!(note("IDAS", 0xA830, "CAM_AIM_METHOD", 1.0).unwrap().contains("dynamic"));
+        for value in [-1.0, 0.0, 0.5, 256.0, f64::NAN] {
+            assert_eq!(note("CANSRS", 0x8000, "SRSEQPVAR8", value), None);
+            assert_eq!(note("IDAS", 0xA830, "CAM_AIM_METHOD", value), None);
+        }
+        assert_eq!(signal_note("CANSRS", 0x8000, "SRSEQPVAR8", None), None);
+        assert_eq!(note("IDAS", 0xA852, "CAM_AIM_METHOD", 1.0), None);
+        assert_eq!(note("IHCC", 0xA830, "CAM_AIM_METHOD", 1.0), None);
+        for (value, label) in [(32.0, "First"), (130.0, "Second"), (132.0, "stopped")] {
+            assert!(note("CANCVT", 0x2340, "PCLNMODE", value).unwrap().contains(label));
+        }
+        assert_eq!(note("CANCVT", 0x2340, "PCLNMODE", 131.0), None);
+        assert_eq!(note("CANFI", 0x2340, "PCLNMODE", 32.0), None);
+        assert!(note("CANCVT", 0x2321, "SFTMAPST", 12288.0).unwrap().contains("0x3000"));
+    }
+
+    #[test]
     fn a_figure_is_in_us_units_with_its_scale_and_tone() {
         let hot = figure("ECT", "degC", Some(&json!(118.0)));
         assert_eq!((hot["text"].as_str(), hot["unit"].as_str(), hot["tone"].as_i64()), (Some("244"), Some("°F"), Some(2)), "118 C is overheating");
@@ -335,4 +387,26 @@ mod tests {
         assert_eq!(thin(Some(&h)), vec![1.0, 2.5, 3.0]);
         assert!(thin(None).is_empty());
     }
+}
+
+#[test]
+fn service_filter_scopes_signals_and_preserves_pause_and_pins() {
+    use crate::api::DidDef;
+    let cat = Catalog {
+        system: "CANCVT".into(),
+        dids: [0x2340, 0x2350].into_iter().map(|did| DidDef {
+            did, signals: ["PCLNMODE", "PBFBSS", "OTHER"].into_iter()
+                .map(|symbol| SignalDef { symbol: symbol.into(), ..Default::default() }).collect()
+        }).collect(), ..Default::default()
+    };
+    let mut v = SysView::new(Ecu::default(), Arc::new(cat), Some(vec![(0x2350, 2)]));
+    v.set_running(false);
+    v.set_query("@service");
+    assert!(v.polled().is_empty());
+    assert_eq!(v.groups(), vec![(0x2340, vec![0, 1])]);
+    v.set_running(true);
+    assert_eq!(v.polled(), [0x2340, 0x2350]);
+    assert_eq!(v.layout_json()["service"], true);
+    v.set_query("");
+    assert_eq!(v.groups().len(), 2);
 }

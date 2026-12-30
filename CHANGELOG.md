@@ -3,6 +3,66 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.14.0]
+
+### Added
+- **Offline service examples.** Compare simulated readings for ECM reset, throttle
+  position, CVT learning, camera aiming and pop-up hood status on the welcome screen
+  or with `hondascan service-demo`. No vehicle commands are sent.
+- **Service signals.** Filter Live data to the learning and equipment signals available
+  for PGM-FI, CVT, SRS and IDAS.
+- **Live data.** Repeat `--signal NAME` to select exact HDS symbols. A successful explicit
+  group read without signal definitions now reports that limitation (issue #27).
+- **Element transmission probe (issue #20).** B5 summaries and JSON report the third
+  pressure switch separately from the selector. Its behavior during shifts remains unverified.
+- **IDAS simulator.** `sim:idas` models the returning camera code and history refusals from issue #29.
+- **ABS probe timing (issue #27).** `abs-probe ADAPTER --extended-timing` allows 1.75 seconds
+  for the first physical response in steps 2 and 4. Scanner and probe defaults are unchanged.
+- **TPMS discovery (issue #27).** On supported CAN adapters, scans that include TPMS now
+  check DID `6000` at `0x26` if the controller misses the presence check. The fallback
+  order is EPS, TPMS, then ABS/VSA. TPMS remains optional in preflight.
+- **Display units.** Choose Imperial (default) or Metric under Display in the sidebar.
+  Metric uses bar, kW, N·m and L/100 km. Switching units cancels active timers and keeps completed times separate for each mode.
+  Saved recordings and exported reports keep their original units.
+- **Additional write functions.** Eight more writing functions, bringing the list from fourteen to twenty-two:
+  steering end-position learning (`eps_stendlearn`, sequential field checks and a stored data snapshot),
+  steering-angle sensor value clear (`eps_stangclr`, an exact data-record write confirmed by its positive
+  acknowledgement and preceded by a stored snapshot), separate parking-brake pad exchange mode enter and leave
+  (`epb_sep_pad_enter`/`epb_sep_pad_leave`, checked against wheel speeds, battery voltage and the brake-unit state
+  before entry or exit), separate parking-brake sensor calibration (`epb_sep_sensor_calibrate`, checked against all
+  four wheel speeds and preceded by a stored brake-unit snapshot), E-DPS longitudinal G-sensor neutral learning
+  (`edps_g_sensor_learn`) and rear differential air purge (`edps_air_bleed`, checked against four wheel speeds,
+  stored trouble codes and engine speed), and ABS/VSA all-sensor calibration (`abs_sensor_calibrate`, a clear then
+  calibration sequence with an accepted clear-start response, a stored ABS data snapshot and failure error-bit
+  decoding). The write runner now also supports compound request sequences with exact data-record writes, per-stage
+  instructions from Honda's tool, accepted preparation responses, an optional prep stage before the main start and a
+  separate failure status while polling. **Simulator only; none has run on a car.**
+- **Live data.** Added names for idle and throttle learning, CVT start clutch feedback,
+  SRS pop-up hood control and IDAS camera and radar signals. Camera aiming method describes
+  menu availability. It cannot establish whether calibration succeeded.
+
+### Fixed
+- **Simulator restrictions.** The scanner checks for a virtual bus before starting
+  actuator tests or writing functions, including direct diagnostic requests. Returning
+  actuator control to the ECU remains available.
+- **IDAS (issue #29).** Default live reads omit the two event history groups. Explicit
+  group selection remains available.
+- **Display units (issue #26).** Celsius readings stay in Celsius in metric mode.
+  Unknown pressure signals show their readings without an intake pressure scale.
+- **Write safeguards.** Cancellation or loss of frame logging blocks the next write stage.
+  An unconfirmed return to the default session retains the recovery record and blocks another write.
+- **UDS requests.** A clear uses its permission once. The client does not retry a clear, routine
+  or data-record write after a lost acknowledgement.
+- **Accord simulator.** Pressing the brake now changes the CVT brake switch while the service check line stays open.
+- **ECU identification.** A short reply that omits a required ID byte now leaves the ECU ID
+  and model blank. Systems with a single defined ID byte, including IDAS, still show that byte.
+- **PAT transmission data.** INFO71 identification replies of unexpected length remain available
+  as raw bytes. Model matching requires the five-byte ID.
+- **Live readings.** Shorter replies clear missing readings while retaining their history.
+  An interrupted acceleration signal clears the current reading and keeps its peak.
+- **Drive journal.** A data group that times out and also receives a negative response
+  now records the first occurrence of each failure type.
+
 ## [0.13.1]
 
 ### Fixed

@@ -17,6 +17,15 @@ impl qobject::AppModel {
         self.as_mut().set_freeze_info(q(&info));
     }
 
+    pub(super) fn publish_condition(mut self: Pin<&mut Self>) {
+        let Some(reply) = &self.rust().condition_reply else { return };
+        let card = match reply {
+            Ok(v) => crate::condition::card_json(Some(v), None),
+            Err(e) => crate::condition::card_json(None, Some(e)),
+        };
+        self.as_mut().set_condition(q(&card));
+    }
+
     /// Load this car's frozen baselines and service markers (the health card reads them; the dialogs refresh them).
     pub(super) fn refresh_maintenance(mut self: Pin<&mut Self>) {
         let vin = self.vin().to_string();
@@ -26,8 +35,8 @@ impl qobject::AppModel {
         let cond_vin = vin.clone();
         self.rpc("condition", json!({ "vin": vin }), move |mut m, r| {
             if m.vin().to_string() != cond_vin { return; }
-            let card = match &r { Ok(v) => crate::condition::card_json(Some(v), None), Err(e) => crate::condition::card_json(None, Some(e)) };
-            m.as_mut().set_condition(q(&card));
+            m.as_mut().rust_mut().condition_reply = Some(r);
+            m.publish_condition();
         });
         let maint_vin = vin.clone();
         self.rpc("maintenance", json!({ "vin": vin }), move |mut m, r| {
@@ -72,7 +81,7 @@ impl qobject::AppModel {
             Err(e) => return self.say(ERROR, "marker", "Could not add the service marker", &e, 12.0),
         };
         let mut params = json!({ "vin": vin, "kind": input.kind, "note": input.note });
-        if let Some(m) = input.mileage_miles { params["mileage_km"] = json!(crate::maintenance::miles_to_km(m)); }
+        if let Some(m) = input.mileage_km { params["mileage_km"] = json!(m); }
         self.rpc("marker_add", params, |mut m, r| match r {
             Ok(_) => { m.as_mut().say(SUCCESS, "marker", "Service marker added", "It is kept with this car's history.", 6.0); m.refresh_maintenance(); }
             Err(e) => m.say(ERROR, "marker", "Could not add the service marker", &e, 12.0),

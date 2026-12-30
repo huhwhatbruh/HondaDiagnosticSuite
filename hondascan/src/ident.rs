@@ -111,8 +111,15 @@ pub fn hex_id(db: &Database, system: &str, client: &mut UdsClient) -> Result<Opt
         Err(UdsError::Io(e)) => return Err(e),
         Err(_) => return Ok(None),
     };
-    let s: String = rows.iter().filter(|(_, o)| (*o as usize) < data.len()).map(|(_, o)| format!("{:02X}", data[*o as usize])).collect();
-    Ok((!s.is_empty()).then_some(s))
+    // A prefix could be mistaken for a shorter ID. Require every defined byte,
+    // including for systems such as IDAS that define only ECU-ID5.
+    let mut id = String::with_capacity(rows.len() * 2);
+    for &(did, offset) in &rows {
+        if did != first.0 { return Ok(None); }
+        let Some(byte) = data.get(offset as usize) else { return Ok(None) };
+        id.push_str(&format!("{byte:02X}"));
+    }
+    Ok(Some(id))
 }
 
 /// The most specific HDS ECU entry (`ecus`, '*' = any one character) whose pattern fits `ecu_id`, as its name.

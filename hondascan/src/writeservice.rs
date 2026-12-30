@@ -43,6 +43,18 @@ impl Service {
                        "did": w.old.did, "byte": w.old.offset, "mask": w.mask(),
                        "monitor": w.monitor.map(hex_spaced_upper).unwrap_or_default(),
                        "wait_s": w.wait_s, "poll_ms": w.poll_ms, "timeout_s": w.timeout_s,
+                       "pre_wait_s": w.pre_wait_s,
+                       "write": w.write.map(hex_spaced_upper).unwrap_or_default(),
+                       "write_request": w.write.map(hex_spaced_upper).unwrap_or_default(),
+                       "start_nrc": w.start_nrc,
+                       "prep_start": w.prep.map(|p| hex_spaced_upper(p.start)).unwrap_or_default(),
+                       "prep_monitor": w.prep.map(|p| hex_spaced_upper(p.monitor)).unwrap_or_default(),
+                       "prep_start_nrc": w.prep.map_or(&[][..], |p| p.start_nrc),
+                       "stop_on_success": w.stop_on_success, "end_session": w.end_session,
+                       "snapshot": w.old.snapshot, "check_dtcs": w.check_dtcs,
+                       "old_label": w.old.label,
+                       "fields": w.fields().map(|fs| fs.iter().map(|f| json!({"name": f.name, "byte": f.offset, "mask": format!("{:02X}", f.mask), "prompt": f.prompt})).collect::<Vec<_>>()).unwrap_or_default(),
+                       "prompts": w.prompts(),
                        "conditions": w.conditions.iter().filter_map(|c| condition(c)).map(|c| c.text).collect::<Vec<_>>(),
                        "read_back": w.read_back, "source": w.source})
             })
@@ -97,7 +109,7 @@ impl Service {
                 "a write needs a frame log: every frame must be recorded, and this capture is not attached to a file or already hit its cap",
             ));
         };
-        let request = hex_spaced_upper(w.start);
+        let request = w.request_text();
         let mut attempt = audit::record("attempt");
         attempt["action"] = json!("write");
         attempt["vin"] = json!(vin);
@@ -106,6 +118,7 @@ impl Service {
         attempt["key"] = json!(w.key);
         attempt["name"] = json!(w.name);
         attempt["request"] = json!(request);
+        attempt["requests"] = json!(w.request_frames().into_iter().map(hex_spaced_upper).collect::<Vec<_>>());
         attempt["frame_log"] = json!(frame_log);
         attempt["old_value"] = Value::Null;
         if let Err(e) = audit::append(&root, &attempt) {
@@ -125,7 +138,10 @@ impl Service {
             "key": w.key,
             "session": w.session,
             "stop": w.stop.map(hex_spaced_upper),
+            "write": w.write.map(hex_spaced_upper),
+            "end_session": w.end_session,
             "request": request,
+            "requests": w.request_frames().into_iter().map(hex_spaced_upper).collect::<Vec<_>>(),
         });
         if let Err(e) = audit::write_pending(&root, &pending) {
             // The attempt is already in the trail: close it, or the record would show a write that never ended.
@@ -184,12 +200,20 @@ impl Service {
             }
         };
 
-        // The pending record is done with whichever way the run ended (the runner hands the ECU back itself). If it
-        // cannot be removed, the result's detail says so; a completed write is still a completed write.
-        let mut detail = None;
-        if let Err(e) = audit::clear_pending(&root) {
-            detail = Some(format!("the pending record could not be removed: {e}"));
+        if returned.is_null() {
+            returned = run.status(false); // keep the old snapshot / partial fields in the audit on errors
         }
+        // Preserve recovery across a lost default-session reply, even on cancellation.
+        let detail = if returned["handback_pending"] == true {
+            let warning = "Session hand-back unconfirmed. The pending record was retained for recovery.";
+            if let Some(e) = &mut service_error {
+                e.message.push(' ');
+                e.message.push_str(warning);
+            }
+            Some(warning.to_string())
+        } else {
+            audit::clear_pending(&root).err().map(|e| format!("the pending record could not be removed: {e}"))
+        };
         let mut result = audit::record("result");
         result["vin"] = json!(vin);
         result["system"] = json!(w.system);
@@ -197,6 +221,7 @@ impl Service {
         result["key"] = json!(w.key);
         result["name"] = json!(w.name);
         result["request"] = json!(request);
+        result["requests"] = json!(w.request_frames().into_iter().map(hex_spaced_upper).collect::<Vec<_>>());
         result["frame_log"] = json!(frame_log);
         result["ok"] = json!(ok);
         result["outcome"] = json!(outcome);
@@ -204,6 +229,11 @@ impl Service {
         result["new"] = new;
         result["error_value"] = error_value;
         result["errors"] = json!(errors);
+        for k in ["old_snapshot", "new_snapshot", "old_value", "new_value", "fields", "ack", "accepted_nrc", "write_request"] {
+            if let Some(v) = returned.get(k).filter(|v| !v.is_null()) {
+                result[k] = v.clone();
+            }
+        }
         if let Some(d) = detail {
             result["detail"] = json!(d);
         }

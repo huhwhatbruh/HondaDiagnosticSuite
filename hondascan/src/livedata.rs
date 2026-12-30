@@ -240,7 +240,7 @@ impl LiveData {
         }
     }
 
-    /// DIDs HDS lists for the system's data list (all packet DIDs if it has no usage rows).
+    /// DIDs HDS lists for the system's data list (fall back to packets excluding known history groups).
     pub fn dids(&self, system: &str, usage: &str) -> Vec<i64> {
         let key = (system.to_string(), usage.to_string());
         if let Some(d) = self.dids.lock().unwrap().get(&key) {
@@ -259,8 +259,13 @@ impl LiveData {
         if !d.is_empty() {
             return d;
         }
-        let d = self.db.query("SELECT did FROM can_packets WHERE system=? ORDER BY rowid", [system], |r| r.get(0));
+        let mut d = self.db.query("SELECT did FROM can_packets WHERE system=? ORDER BY rowid", [system], |r| r.get(0));
         if !d.is_empty() {
+            // HDS tblPacketData IDAS CMTC_EDR / RCMTC_EDR history. No tblPacketUsage
+            // rows. Keep explicit reads available even when live polling omits them (#29).
+            if system == "IDAS" && usage == "DataList" {
+                d.retain(|did| !matches!(*did, 0xA860 | 0xA861));
+            }
             return d;
         }
         self.db.query("SELECT DISTINCT did FROM can_signal_parts WHERE system=? ORDER BY did", [system], |r| r.get(0)) // K-line

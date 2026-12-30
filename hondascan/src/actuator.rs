@@ -36,6 +36,7 @@ fn refuse<T>(s: String) -> Result<T, IoRefused> {
 #[derive(Debug, Clone, Copy)]
 pub enum Check {
     Eq(&'static str, u64),
+    AllEq(&'static [(&'static str, u64)]),
     Between(&'static str, f64, f64),
     NoSftRejection,
 }
@@ -54,6 +55,7 @@ impl Check {
         };
         match *self {
             Check::Eq(sym, want) => raw(sym) == Some(want),
+            Check::AllEq(items) => items.iter().all(|&(sym, want)| raw(sym) == Some(want)),
             Check::Between(sym, lo, hi) => rs.get(sym).and_then(|r| r.value).is_some_and(|v| lo <= v && v <= hi),
             // A non-zero EXECMD means forced control is accepted and HDS does not look at the code. Either signal unread fails.
             Check::NoSftRejection => match (raw("EXECMD"), raw("SDARJC")) {
@@ -87,7 +89,7 @@ macro_rules! meter_item_condition {
 // ATNP signal reads 1 (park/neutral), else HDS asks the person to put the car in park; BattVltgChk(lo, hi): battery in millivolts.
 // The CVT checks are CVT_ISL's own (`sub_ab41`/`sub_aa62`, EAT_SOL_TST 4198-4268): on CAN it reads CVT,ATPP (not ATNP) and
 // CVT,NEW (engine speed) instead of PGM-FI,NE.
-pub const CONDITIONS: [Condition; 17] = [
+pub const CONDITIONS: [Condition; 26] = [
     Condition { name: "not_rejected", symbols: &["EXECMD", "SDARJC"], text: "the engine computer is not refusing the test (HDS SftRejection: PGM-FI,EXECMD and SDARJC)", check: Check::NoSftRejection },
     Condition { name: "engine_off", symbols: &["NE"], text: "engine not running (HDS EngNotRun: engine speed 0, ignition on)", check: Check::Between("NE", 0.0, 0.0) },
     Condition { name: "stationary", symbols: &["VSP"], text: "vehicle speed 0", check: Check::Between("VSP", 0.0, 0.0) },
@@ -98,6 +100,12 @@ pub const CONDITIONS: [Condition; 17] = [
     Condition { name: "battery_8", symbols: &["VB"], text: "battery 8-20 V (HDS BattVltgChk 0x1F40-0x4E20 mV)", check: Check::Between("VB", 8.0, 20.0) },
     Condition { name: "cvt_park", symbols: &["ATPP"], text: "transmission in park (HDS CVT_ISL sub_ab41: CVT,ATPP = 1)", check: Check::Eq("ATPP", 1) },
     Condition { name: "cvt_engine_off", symbols: &["NEW"], text: "engine not running (HDS CVT_ISL sub_aa62: CVT,NEW = 0)", check: Check::Between("NEW", 0.0, 0.0) },
+    // CANEPS's own engine-speed signal: HDS STENDLEARN sub_53ce reads EPS,ZNE with qType 10 and waits until >= 0x7a120
+    // (500 rpm in milli-rpm); converter 745 is 40 rpm per raw count (DID 0x480A byte 10). EPSSTANGCLR's notice states
+    // "1. Stop the engine." so the same signal must read 0 rpm. Do not reuse PGM-FI,NE here: the EPS ECU answers its own
+    // DID 0x480A on any vehicle whose CANEPS supports it.
+    Condition { name: "eps_engine_running", symbols: &["ZNE"], text: "engine running at 500 rpm or more (HDS STENDLEARN sub_53ce: CANEPS,ZNE >= 0x7A120 milli-rpm = 500 rpm, DID 0x480A byte 10)", check: Check::Between("ZNE", 500.0, 10200.0) },
+    Condition { name: "eps_engine_off", symbols: &["ZNE"], text: "engine not running (HDS EPSSTANGCLR notice: 1. Stop the engine; CANEPS,ZNE = 0 rpm, DID 0x480A byte 10)", check: Check::Between("ZNE", 0.0, 0.0) },
     // HDS's USM_Item menu (sub_7231, Meterapp 2264-2286) offers items 1-7 only when their enable bit reads 1; item A
     // is always offered and needs no condition. The car's DID 0x7068 byte 7 = 0xF8 sets items 1-5 (IT6EN 0x04,
     // IT7EN 0x02, IT8EN 0x01 and byte 8's IT9EN are clear).
@@ -108,6 +116,22 @@ pub const CONDITIONS: [Condition; 17] = [
     meter_item_condition!(5, "OUT_USS_IT5EN"),
     meter_item_condition!(6, "OUT_USS_IT6EN"),
     meter_item_condition!(7, "OUT_USS_IT7EN"),
+    // Separate EPB unit `EPBBPM_596_12` (`EPB_app.pseudo.txt` 405-659): sub_1aca checks all four wheel speeds
+    // (`CANEPB` DID 0x4104 bytes 8-11, symbols C_FL_VW/C_FR_VW/C_RL_VW/C_RR_VW) equal 0 and `EPB,BATV` (DID 0x4101 byte
+    // 26, 0.1 V per count, converter 233) above 0x2710 mV; sub_1d27 loops on `EPB,SPBL` (DID 0x4101 byte 23, raw byte)
+    // and offers the 0x4152 enter branch only at 0x55 and the 0x4153 leave branch only at 0x96.
+    Condition { name: "epb_wheels_stopped", symbols: &["C_FL_VW", "C_FR_VW", "C_RL_VW", "C_RR_VW"], text: "all four wheel speeds 0 (HDS EPB pad mode sub_1aca and EPB sensor calibration sub_2981: EPB,C_FL_VW, C_FR_VW, C_RL_VW and C_RR_VW = 0)", check: Check::AllEq(&[("C_FL_VW", 0), ("C_FR_VW", 0), ("C_RL_VW", 0), ("C_RR_VW", 0)]) },
+    Condition { name: "epb_battery_10", symbols: &["BATV"], text: "battery above 10 V (HDS EPB pad mode sub_1aca: EPB,BATV must exceed 0x2710 mV, DID 0x4101 byte 26)", check: Check::Between("BATV", 10.01, 20.0) },
+    Condition { name: "epb_spbl_55", symbols: &["SPBL"], text: "separate EPB unit in state 0x55 for the enter routine (HDS EPB pad mode sub_1d27: EPB,SPBL = 0x55, DID 0x4101 byte 23)", check: Check::Eq("SPBL", 0x55) },
+    Condition { name: "epb_spbl_96", symbols: &["SPBL"], text: "separate EPB unit in state 0x96 for the leave routine (HDS EPB pad mode sub_1d27: EPB,SPBL = 0x96, DID 0x4101 byte 23)", check: Check::Eq("SPBL", 0x96) },
+    // E-DPS (`EDPS_APP.pseudo.txt`): EDPS_COMMON.StopVehicle checks E-DPS,AHSVW1..4 (DID 0x6112 bytes 22-29, symbol
+    // AHSVW1..4, converter 565) all 0; AIR_BLEED's RunEngine checks E-DPS,AHSNEN (DID 0x6112 bytes 8-9, converter 555,
+    // qType 10) > 0x7A120 milli-rpm = 500 rpm. G_SENSOR_LRN checks DTC and StopVehicle only (no engine condition).
+    Condition { name: "edps_wheels_stopped", symbols: &["AHSVW1", "AHSVW2", "AHSVW3", "AHSVW4"], text: "all four wheel speeds 0 (HDS EDPS_COMMON.StopVehicle: E-DPS,AHSVW1, AHSVW2, AHSVW3 and AHSVW4 = 0, DID 0x6112 bytes 22-29)", check: Check::AllEq(&[("AHSVW1", 0), ("AHSVW2", 0), ("AHSVW3", 0), ("AHSVW4", 0)]) },
+    Condition { name: "edps_engine_running", symbols: &["AHSNEN"], text: "engine running above 500 rpm (HDS AIR_BLEED RunEngine: E-DPS,AHSNEN > 0x7A120 milli-rpm = 500 rpm, DID 0x6112 bytes 8-9)", check: Check::Between("AHSNEN", 500.01, 10200.0) },
+    // CANABS all-sensor calibration (`ABS.pseudo.txt` sub_1ec89): HDS waits while HONDA ABS,LFWSDAT is above 0;
+    // hondascan is stricter and requires all four CANABS wheel-speed signals (DID 0x4004 bytes 8-11) to read 0.
+    Condition { name: "abs_wheels_stopped", symbols: &["LFWSDAT", "RFWSDAT", "LRWSDAT", "RRWSDAT"], text: "all four wheel speeds 0 (HDS CANABS_ALLSENSOR sub_1ec89 waits while HONDA ABS,LFWSDAT is above 0; hondascan requires CANABS LFWSDAT, RFWSDAT, LRWSDAT and RRWSDAT = 0, DID 0x4004 bytes 8-11)", check: Check::AllEq(&[("LFWSDAT", 0), ("RFWSDAT", 0), ("LRWSDAT", 0), ("RRWSDAT", 0)]) },
 ];
 
 pub fn condition(name: &str) -> Option<&'static Condition> {

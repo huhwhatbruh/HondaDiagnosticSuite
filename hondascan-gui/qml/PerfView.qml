@@ -1,14 +1,14 @@
 import QtQuick
 import com.hondascan.app
 
-// Performance: speed, engine speed and g now; power and heat; and the timed runs (the numbers are made in perf.rs).
+// Performance: speed, engine speed and g now; power and temperatures (the numbers are made in perf.rs).
 Column {
     id: root
     spacing: 12
     readonly property var d: JSON.parse(AppModel.perf)
     readonly property bool has: d.message === ""
-    readonly property var stats: d.stats || []
     readonly property var runs: d.runs || []
+    readonly property var stats: d.stats || []
 
     Panel {
         width: parent.width
@@ -55,7 +55,7 @@ Column {
     Panel {
         visible: root.has
         width: parent.width
-        title: "Power and heat"
+        title: "Power and temperatures"
         Item {
             id: grid
             width: parent.width
@@ -90,7 +90,7 @@ Column {
         visible: root.has
         width: parent.width
         title: "Timed runs"
-        action: Button { text: "Reset"; implicitHeight: 28; onClicked: AppModel.perfReset(); hint: "Clear the times and peaks" }
+        action: Button { objectName: "resetPeaks"; text: "Reset times and peaks"; implicitHeight: 28; onClicked: AppModel.perfReset(); hint: "Clear the times and peaks" }
         Column {
             width: parent.width
             Text {
@@ -109,7 +109,7 @@ Column {
                 Caption { x: parent.width * 0.67; text: "Best" }
             }
             Repeater {
-                model: 7
+                model: root.runs.length
                 Item {
                     id: line
                     required property int index

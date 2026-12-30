@@ -10,6 +10,7 @@ Rectangle {
 
     property var ref: ({ loading: true })
     function refresh() { ref = JSON.parse(AppModel.reference(search.text)) }
+    Connections { target: AppModel; function onMetricChanged() { if (root.visible) root.refresh() } }
     onVisibleChanged: if (visible) refresh()
     Timer { interval: 300; repeat: true; running: root.visible && !!root.ref.loading; onTriggered: root.refresh() }
 

@@ -260,20 +260,21 @@ impl Recorder {
             self.reads_failed += 1;
         }
         let key = format!("{} {:04X}", ecu.name(), did);
-        let first = !self.rejected.iter().any(|(k, _)| *k == key) && !self.unanswered.iter().any(|(k, _)| *k == key);
-        if refused {
-            if !self.rejected.iter().any(|(k, _)| *k == key) {
-                self.rejected.push((key.clone(), err.into()));
-            }
+        // Keep one example per failure type. A refusal proves the ECU answered,
+        // so it must not hide a timeout on the same group (or vice versa).
+        let first = if refused {
+            if self.rejected.iter().any(|(k, _)| *k == key) { return; }
+            self.rejected.push((key, err.into()));
+            true
         } else {
-            // silent: when it answers again its first reply of every group is a wake-up reply once more (WAKE_SENTINELS)
             self.woken.retain(|(s, _)| s != ecu.name());
-            match self.unanswered.iter_mut().find(|(k, _)| *k == key) {
-                Some((_, n)) => *n += 1,
-                None => self.unanswered.push((key.clone(), 1)),
-            }
+            let first = match self.unanswered.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, n)) => { *n += 1; false }
+                None => { self.unanswered.push((key.clone(), 1)); true }
+            };
             *self.silence.entry((ecu.address, key)).or_default() += 1;
-        }
+            first
+        };
         if first {
             self.journal.event("read_failed", json!({"system": ecu.system, "address": ecu.address, "did": did, "error": err, "refused": refused}));
         }
@@ -416,14 +417,19 @@ impl Recorder {
     // -- output ---------------------------------------------------------------------
     pub fn tick(&mut self) {
         let n = Instant::now();
+        let full_summary = n.duration_since(self.t_summary) >= Duration::from_secs_f64(SUMMARY_EVERY);
         if n.duration_since(self.t_flush) >= Duration::from_secs_f64(FLUSH_EVERY) {
             self.t_flush = n;
             if let Err(e) = self.store.flush() {
                 self.journal.event("store_flush_failed", json!({"error": e.to_string()}));
+            } else if !full_summary {
+                // Keep the recoverable read counts and trip close to the committed samples.
+                // Statistics and Markdown still use the slower full-summary interval.
+                self.journal.checkpoint(&self.summary(None));
             }
             self.journal.flush();
         }
-        if n.duration_since(self.t_summary) >= Duration::from_secs_f64(SUMMARY_EVERY) {
+        if full_summary {
             self.t_summary = n;
             self.write(None);
         }

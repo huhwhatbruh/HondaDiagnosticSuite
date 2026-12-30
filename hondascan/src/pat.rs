@@ -1004,7 +1004,7 @@ impl PatPacket {
 
     /// The ECU ID as upper-case hex digits for PPID 0x00 (e.g. `2803010100`), else None.
     pub fn ecu_id(&self) -> Option<String> {
-        if self.ppid != 0x00 || self.payload.is_empty() {
+        if self.ppid != 0x00 || self.payload.len() != 5 {
             return None;
         }
         Some(self.payload.iter().map(|b| format!("{b:02X}")).collect())
@@ -1062,22 +1062,28 @@ impl PatPacket {
         (!parts.is_empty()).then(|| parts.join(", "))
     }
 
+    fn b5_switch(&self, symbol: &str) -> Option<bool> {
+        if self.ppid != 0xB5 || self.confidence != PatConfidence::HdsLinked {
+            return None;
+        }
+        match self.field(symbol).filter(|f| f.error.is_none())?.text {
+            Some("ON") => Some(true),
+            Some("OFF") => Some(false),
+            _ => None,
+        }
+    }
+
+    /// HDS EAT-P018 OP3SW_B. This switch alone does not identify the engaged gear.
+    pub fn third_pressure_switch(&self) -> Option<bool> {
+        self.b5_switch("OP3SW_B")
+    }
+
     /// Derived P/R/N/D/2/1 selector state for EAT-P018 PPID 0xB5 when all selector switch/indicator fields decoded.
     pub fn gear(&self) -> Option<PatGear> {
         if self.ppid != 0xB5 || self.confidence != PatConfidence::HdsLinked {
             return None;
         }
-        let on = |sym: &str| -> Option<bool> {
-            let f = self.field(sym)?;
-            if f.error.is_some() {
-                return None;
-            }
-            match f.text {
-                Some("ON") => Some(true),
-                Some("OFF") => Some(false),
-                _ => None,
-            }
-        };
+        let on = |sym| self.b5_switch(sym);
         let mut switches_on = Vec::new();
         let mut indicators_on = Vec::new();
         for &(_, sw, ind) in EAT_P018_GEARS {
@@ -1114,6 +1120,7 @@ impl PatPacket {
             "atf_voltage_v": self.atf_voltage_v(),
             "vehicle_speed_kmh": self.vehicle_speed_kmh(),
             "transmission_summary": self.transmission_summary(),
+            "third_pressure_switch": self.third_pressure_switch(),
             "gear": self.gear().map(|g| g.to_json()),
             "fields": self.fields.iter().map(PatField::to_json).collect::<Vec<_>>(),
         })
@@ -1238,6 +1245,11 @@ pub fn decode_packet(ppid: u8, payload: &[u8]) -> PatPacket {
         return PatPacket { ppid, payload: vec![], confidence: PatConfidence::Empty, note, fields: vec![] };
     }
     let (confidence, note, defs): (PatConfidence, &'static str, &[PatSignalDef]) = match ppid {
+        0x00 if payload.len() != 5 => (
+            PatConfidence::Unverified,
+            "Unexpected INFO71 identity length. HDS PAT tblAppSystemEcuId rows 489..493 define five bytes. Raw payload only.",
+            &[],
+        ),
         0x00 => (
             PatConfidence::Identify,
             "PAT ECU ID from INFO71 PPID 0x00 (HDS keep-awake 45 05 71 00 45; tblAppSystemEcuId rows 489..493 map system 133 to tblPids 37327..37331 ECUID1..5 at offsets 0..4); match the 5-byte ID against HDS PAT ECU patterns (28030*0100 = EAT-P018).",

@@ -146,8 +146,8 @@ pub fn maps_json(m: Option<&Maps>, selected: &str) -> Value {
         "Empty until the engine has run. Every drive fills it in.".to_string()
     } else {
         let warm = 70.0;
-        let f = warm * 1.8 + 32.0;
-        format!("Empty until the engine has run. Fuel readings only count once the engine is warm ({warm:.0} °C, {f:.0} °F) and burning fuel, so it stays blank while it warms up and on the overrun.")
+        let (value, unit) = crate::format::convert(warm, "degC");
+        format!("Empty until the engine has run. Fuel readings only count once the engine is warm ({value:.0} {unit}) and burning fuel, so it stays blank while it warms up and on the overrun.")
     });
     json!({ "title": "Engine maps", "subtitle": subtitle, "waiting": null, "headline": headline, "history": history,
         "tabs": tabs, "selected": selected, "table": table, "empty": empty })
@@ -344,9 +344,9 @@ mod tests {
         assert_eq!(j["empty"], "Empty until the engine has run. Every drive fills it in.");
         assert!(j["table"].is_null() && j["history"].is_null());
         assert_eq!(symbols(&j), vec!["IG", "KLAFAVE", "KLAF", "LAMBDA", "KNRTD"]);
-        // a fuel selection: the empty text names the backend's warm threshold, WARM (70 °C, 158 °F)
+        // a fuel selection: the empty text names the backend's warm threshold, WARM (158 °F)
         let j = maps_json(Some(&fresh), "KLAFAVE");
-        assert_eq!(j["empty"], "Empty until the engine has run. Fuel readings only count once the engine is warm (70 °C, 158 °F) and burning fuel, so it stays blank while it warms up and on the overrun.");
+        assert_eq!(j["empty"], "Empty until the engine has run. Fuel readings only count once the engine is warm (158 °F) and burning fuel, so it stays blank while it warms up and on the overrun.");
         assert!(j["table"].is_null());
         // cells outside the axes: the egui grid's early-empty state, its legend and body never drawn
         let mut ghost = axes_only();

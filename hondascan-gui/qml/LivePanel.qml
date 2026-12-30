@@ -61,6 +61,15 @@ Column {
         }
     }
 
+    Button {
+        visible: !!root.sv.service
+        text: root.sv.query === "@service" ? "Show all signals" : "Show service signals"
+        onClicked: {
+            search.text = ""
+            AppModel.systemQuery(root.sv.query === "@service" ? "" : "@service")
+        }
+    }
+
     // search, open all / close all, pause
     Row {
         spacing: 8
@@ -126,6 +135,7 @@ Column {
                         width: spark.x - Theme.inset - 12
                         Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.name; color: Theme.foreground; font { family: Theme.sans; pixelSize: Theme.t14 } }
                         Text {
+                            width: parent.width; elide: Text.ElideRight
                             visible: !!row.f.note
                             text: row.f.note ? row.f.note : ""
                             color: Theme.mutedFg

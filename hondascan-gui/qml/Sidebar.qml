@@ -166,6 +166,13 @@ Rectangle {
                 }
             }
         }
+        Segmented {
+            objectName: "displayUnits"
+            width: parent.width
+            items: [{ id: "imperial", label: "Imperial" }, { id: "metric", label: "Metric" }]
+            current: AppModel.metric ? "metric" : "imperial"
+            onPicked: id => AppModel.chooseMetric(id === "metric")
+        }
         Check {
             text: "Reduce motion"
             checked: AppModel.reduceMotion

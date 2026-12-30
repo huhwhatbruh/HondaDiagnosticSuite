@@ -99,6 +99,11 @@ fn execute(hc: &mut HondaCan, pending: &Value, actions: &mut Vec<String>, errors
                 send(hc, address, stop, "stop", actions, errors);
                 hc.client(address).routine = None;
             }
+            // EPSSTANGCLR has no stop, enters no session and writes a data record that cannot be undone: there is
+            // nothing safe to send, and the whitelist does not let the hand-back repeat the 0x2E write.
+            if w.stop.is_none() && w.session.is_none() && !w.end_session {
+                return Ok(true);
+            }
             Ok(send(hc, address, &[0x10, 0x01], "session 01", actions, errors))
         }
         _ => {
@@ -180,6 +185,9 @@ pub fn run(hc: &mut HondaCan, root: &Path, pending: &Value, trigger: &str) -> Va
         let mut r = audit::record("result");
         for k in ["vin", "system", "address", "key", "name", "request", "frame_log"] {
             r[k] = pending.get(k).cloned().unwrap_or(Value::Null);
+        }
+        if let Some(reqs) = pending.get("requests") {
+            r["requests"] = reqs.clone();
         }
         r["ok"] = json!(false);
         r["outcome"] = json!("interrupted");

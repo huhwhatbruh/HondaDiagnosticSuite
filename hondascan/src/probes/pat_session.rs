@@ -301,6 +301,10 @@ fn drive<L: DiagHLink, W: Write>(
                             gear.display()
                         );
                     }
+                    if let Some(on) = packet.third_pressure_switch() {
+                        let state = if on { "ON" } else { "OFF" };
+                        let _ = writeln!(out, "  Third pressure switch (OP3SW_B): {state} [shift behavior unverified]");
+                    }
                     if let Some(summary) = packet.transmission_summary() {
                         let origin = match ppid {
                             0x62 => "HDS 0x60/0x61/0x62 layout; unverified on EAT-P018, and the issue #20 0x62 payload matched a stored P0420 freeze frame",

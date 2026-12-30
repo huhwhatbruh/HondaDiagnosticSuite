@@ -7,7 +7,7 @@
 //! modules). Physical DID reads go through `adapter.link()` and `UdsClient`, so multi-frame replies are reassembled and flow control
 //! is sent; `RawCanAdapter::broadcast` only collects single frames.
 //!
-//!   abs-probe gd101-j2534 [--log FILE]       (adapter spec as for `hondascan -a`)
+//!   abs-probe gd101-j2534 [--extended-timing] [--log FILE]       (adapter spec as for `hondascan -a`)
 use crate::honda::{rx_id, tx_id, FUNCTIONAL_ID, OBD_FUNCTIONAL_ID};
 use crate::transport::can::{CanFrame, CaptureLog};
 use crate::transport::isotp::DiagLink;
@@ -32,11 +32,26 @@ const ALLOWED: [&[u8]; 9] = [
     &[0x22, 0x60, 0x00],
 ];
 
-/// Each read gets one second. Retry silence twice, never an explicit refusal.
-const STEP4_DID_TIMEOUT: f64 = 1.0;
 const STEP4_DID_RETRIES: u32 = 2;
-/// Step 4's timeout on each `3E 00` / physical `10 01` / functional `3E 00` wake window around the DID read.
-const STEP4_TP_TIMEOUT: f64 = 0.5;
+const STEP4_WAKE: f64 = 0.5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Timing {
+    Standard,
+    Extended,
+}
+
+impl Timing {
+    // HDS test.dll FUN_10007358 and FUN_1001327a: use the longer ISO15765
+    // first-response setting. Raw wake/sweep windows already exceed 350 ms.
+    // UDS pending and ISO-TP consecutive-frame timers remain independent.
+    fn physical(self, standard: f64) -> f64 {
+        match self {
+            Self::Standard => standard,
+            Self::Extended => 1.75,
+        }
+    }
+}
 
 /// What a physical request got back, through the ISO-TP link (multi-frame replies reassembled).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,16 +134,20 @@ impl Probe {
     /// The wake and session requests are best effort, but link failures must surface immediately.
     /// Report each DID attempt separately and retry only silence.
     pub fn read_did_woken(&self, tx: u32, rx: u32, did: u16, timeout: f64, max_attempts: u32) -> Result<Vec<ReadOutcome>, String> {
+        self.read_woken(tx, rx, did, timeout, max_attempts, Timing::Standard)
+    }
+
+    fn read_woken(&self, tx: u32, rx: u32, did: u16, timeout: f64, max_attempts: u32, timing: Timing) -> Result<Vec<ReadOutcome>, String> {
         let payload = [0x22, (did >> 8) as u8, did as u8];
         allow(&payload)?;
         allow(&[0x3E, 0x00])?;
         allow(&[0x10, 0x01])?;
         let all: Vec<u32> = (0..256).map(rx_id).collect();
-        self.ask(FUNCTIONAL_ID, &all, &[0x3E, 0x00], STEP4_TP_TIMEOUT)?;
+        self.ask(FUNCTIONAL_ID, &all, &[0x3E, 0x00], STEP4_WAKE)?;
         let link: Box<dyn DiagLink> = self.adapter.link(tx, rx);
         let mut client = UdsClient::new(link);
         client.retries = 0;
-        let wake = |client: &mut UdsClient, req: &[u8]| match client.request(req, Some(STEP4_TP_TIMEOUT), Some(0)) {
+        let wake = |client: &mut UdsClient, req: &[u8]| match client.request(req, Some(timing.physical(0.5)), Some(0)) {
             Ok(_) | Err(UdsError::Negative { .. } | UdsError::NoResponse(_)) => Ok(()),
             Err(e) => Err(format!("wake request {req:02X?} on {tx:08X}: {e}")),
         };
@@ -182,23 +201,37 @@ impl Probe {
 }
 
 pub fn run(spec: &str, log: Option<&str>, out: &mut dyn Write) -> Result<i32, String> {
-    let log = match log {
-        Some(p) => Some(Arc::new(CaptureLog::at(std::path::Path::new(p)).map_err(|e| e.to_string())?)),
-        None => None,
-    };
-    let adapter = open_adapter(spec, log).map_err(|e| e.to_string())?;
-    run_with_adapter(adapter, out)
+    Timing::Standard.run(spec, log, out)
 }
 
-/// Run the probe steps against an already open adapter (the offline tests use this with a fake).
 pub fn run_with_adapter(adapter: Arc<dyn Adapter>, out: &mut dyn Write) -> Result<i32, String> {
-    let mut p = Probe::new(adapter.clone());
-    let r = steps(&mut p, &adapter, out);
-    adapter.close();
-    r
+    Timing::Standard.run_with_adapter(adapter, out)
 }
 
-fn steps(p: &mut Probe, adapter: &Arc<dyn Adapter>, out: &mut dyn Write) -> Result<i32, String> {
+impl Timing {
+    pub fn run(self, spec: &str, log: Option<&str>, out: &mut dyn Write) -> Result<i32, String> {
+        let log = match log {
+            Some(p) => Some(Arc::new(CaptureLog::at(std::path::Path::new(p)).map_err(|e| e.to_string())?)),
+            None => None,
+        };
+        let adapter = open_adapter(spec, log).map_err(|e| e.to_string())?;
+        self.run_with_adapter(adapter, out)
+    }
+
+    pub fn run_with_adapter(self, adapter: Arc<dyn Adapter>, out: &mut dyn Write) -> Result<i32, String> {
+        let mut p = Probe::new(adapter.clone());
+        let r = steps(&mut p, &adapter, self, out);
+        adapter.close();
+        r
+    }
+}
+
+fn steps(p: &mut Probe, adapter: &Arc<dyn Adapter>, timing: Timing, out: &mut dyn Write) -> Result<i32, String> {
+    let did_timeout = timing.physical(1.0);
+    let seconds = format!("{did_timeout:?}");
+    if timing == Timing::Extended {
+        writeln!(out, "Extended timing: {seconds} s for the first physical response in steps 2 and 4.").map_err(|e| e.to_string())?;
+    }
     let hexs = |s: &BTreeSet<u32>| s.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ");
     let _ = writeln!(out, "0. baseline sweep (3E 00 on each address)");
     p.baseline = p.sweep(1.0)?;
@@ -224,7 +257,7 @@ fn steps(p: &mut Probe, adapter: &Arc<dyn Adapter>, out: &mut dyn Write) -> Resu
     let _ = writeln!(out, "2. 22 C000 / 22 C010 to the gateways 0xEF / 0xEE (their own ids)");
     for g in GATEWAYS {
         for did in [0xC000u16, 0xC010] {
-            let got = p.read_did(tx_id(g), rx_id(g), did, 0.5)?;
+            let got = p.read_did(tx_id(g), rx_id(g), did, timing.physical(0.5))?;
             let _ = writeln!(out, "  0x{g:02X} 22 {did:04X}: {}", got.report());
         }
     }
@@ -239,17 +272,17 @@ fn steps(p: &mut Probe, adapter: &Arc<dyn Adapter>, out: &mut dyn Write) -> Resu
     let max_attempts = STEP4_DID_RETRIES + 1;
     let _ = writeln!(
         out,
-        "4. physical reads of the target DIDs: first functional 10 01 on {FUNCTIONAL_ID:08X} and {OBD_FUNCTIONAL_ID:08X} (default session after step 3's 10 03), then per target functional 3E 00 on {FUNCTIONAL_ID:08X}, physical 10 01 once and 3E 00 before each 22 <DID> attempt (up to {max_attempts} attempts, {STEP4_DID_TIMEOUT:.1} s timeout per 22; only silent retried, NRC/error not retried)"
+        "4. physical reads of the target DIDs: first functional 10 01 on {FUNCTIONAL_ID:08X} and {OBD_FUNCTIONAL_ID:08X} (default session after step 3's 10 03), then per target functional 3E 00 on {FUNCTIONAL_ID:08X}, physical 10 01 once and 3E 00 before each 22 <DID> attempt (up to {max_attempts} attempts, {seconds} s timeout per 22; only silent retried, NRC/error not retried)"
     );
     for fid in [FUNCTIONAL_ID, OBD_FUNCTIONAL_ID] {
         let got = p.ask(fid, &all, &[0x10, 0x01], 1.0)?;
         let _ = writeln!(out, "  10 01 on {fid:08X} answered: {}", if got.is_empty() { "none".to_string() } else { got.keys().map(|rx| format!("{:02X}", rx & 0xFF)).collect::<Vec<_>>().join(" ") });
     }
     for (t, did) in [(0x28u32, 0x4000u16), (0x30, 0x4800), (0x26, 0x6000)] {
-        let attempts = p.read_did_woken(tx_id(t), rx_id(t), did, STEP4_DID_TIMEOUT, max_attempts)?;
+        let attempts = p.read_woken(tx_id(t), rx_id(t), did, did_timeout, max_attempts, timing)?;
         let Some(last) = attempts.last() else { continue };
         let name = TARGETS.iter().find(|x| x.0 == t).map_or("", |x| x.1);
-        let _ = writeln!(out, "  0x{t:02X} ({name}) 22 {did:04X}: {} [attempt {} of {max_attempts}, {STEP4_DID_TIMEOUT:.1} s timeout]", last.report(), attempts.len());
+        let _ = writeln!(out, "  0x{t:02X} ({name}) 22 {did:04X}: {} [attempt {} of {max_attempts}, {seconds} s timeout]", last.report(), attempts.len());
         if attempts.len() > 1 {
             let all_attempts: Vec<String> = attempts.iter().map(|a| a.report()).collect();
             let _ = writeln!(out, "    all attempts: {}", all_attempts.join(", "));

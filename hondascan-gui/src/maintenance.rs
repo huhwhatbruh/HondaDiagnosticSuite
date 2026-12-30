@@ -5,7 +5,7 @@
 /// The marker kinds the backend accepts (rpc.rs `marker_add`); no free text, so the history stays sortable.
 pub const KINDS: [&str; 9] = ["oil", "tires", "brakes", "battery", "filter", "fluid", "inspection", "repair", "other"];
 
-/// 1 mile = 1.609344 km exactly; markers are stored in kilometres and shown in miles.
+/// 1 mile = 1.609344 km exactly; markers are stored in kilometres.
 pub const KM_PER_MILE: f64 = 1.609344;
 
 pub fn miles_to_km(miles: f64) -> f64 { miles * KM_PER_MILE }
@@ -16,26 +16,26 @@ pub fn kind_label(kind: &str) -> String {
     c.next().map_or_else(|| "Other".to_string(), |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
 
-/// A checked marker, ready to send: the note trimmed, the mileage in miles (the app converts it to km).
+/// A checked marker, ready to send: the note trimmed, the mileage in kilometres.
 #[derive(Clone, PartialEq, Debug)]
-pub struct MarkerInput { pub kind: String, pub note: String, pub mileage_miles: Option<f64> }
+pub struct MarkerInput { pub kind: String, pub note: String, pub mileage_km: Option<f64> }
 
 /// What is wrong with a marker, or the marker itself. A note is required and at most 2000 characters; the mileage, when
-/// given, is a number of miles (commas accepted, as people write them) and never negative.
+/// given, is a number (commas accepted, as people write them) and never negative.
 pub fn check_marker(kind: &str, note: &str, mileage: &str) -> Result<MarkerInput, String> {
     if !KINDS.contains(&kind) { return Err("Pick a kind of work.".into()); }
     let note = note.trim();
     if note.is_empty() { return Err("A note is required: say what was done.".into()); }
     if note.chars().count() > 2000 { return Err("The note is longer than 2000 characters.".into()); }
     let raw_mileage = mileage.trim();
-    let miles = if raw_mileage.is_empty() { None } else {
+    let reading = if raw_mileage.is_empty() { None } else {
         let typed = raw_mileage.replace([',', '_'], "");
-        let m: f64 = typed.parse().map_err(|_| "The mileage must be a number of miles, e.g. 82,400.".to_string())?;
-        if !m.is_finite() { return Err("The mileage must be a number of miles, e.g. 82,400.".into()); }
+        let m: f64 = typed.parse().map_err(|_| "The mileage must be a number, e.g. 82,400.".to_string())?;
+        if !m.is_finite() { return Err("The mileage must be a number, e.g. 82,400.".into()); }
         if m < 0.0 { return Err("The mileage cannot be negative.".into()); }
         Some(m)
     };
-    Ok(MarkerInput { kind: kind.to_string(), note: note.to_string(), mileage_miles: miles })
+    Ok(MarkerInput { kind: kind.to_string(), note: note.to_string(), mileage_km: if crate::format::metric() { reading } else { reading.map(miles_to_km) } })
 }
 
 #[cfg(test)]
@@ -47,7 +47,7 @@ mod tests {
         let m = check_marker("oil", "  5W-30 and filter  ", "").unwrap();
         assert_eq!(m.note, "5W-30 and filter");
         assert_eq!(m.kind, "oil");
-        assert!(m.mileage_miles.is_none(), "no mileage typed means none sent");
+        assert!(m.mileage_km.is_none(), "no mileage typed means none sent");
         assert!(check_marker("oil", "   ", "").is_err());
         assert!(check_marker("wax", "Something", "").is_err(), "only the backend's kinds are offered");
     }
@@ -62,8 +62,8 @@ mod tests {
 
     #[test]
     fn mileage_is_read_as_miles_and_commas_are_accepted() {
-        assert_eq!(check_marker("tires", "Four new", "82,400").unwrap().mileage_miles, Some(82400.0));
-        assert_eq!(check_marker("tires", "Four new", " 0 ").unwrap().mileage_miles, Some(0.0));
+        assert_eq!(check_marker("tires", "Four new", "82,400").unwrap().mileage_km, Some(miles_to_km(82400.0)));
+        assert_eq!(check_marker("tires", "Four new", " 0 ").unwrap().mileage_km, Some(0.0));
         assert!(check_marker("tires", "Four new", "soon").is_err());
         assert!(check_marker("tires", "Four new", "-1").is_err(), "a negative odometer is a typo");
         assert!(check_marker("tires", "Four new", "NaN").unwrap_err().contains("must be a number"));

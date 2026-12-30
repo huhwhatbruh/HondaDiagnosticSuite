@@ -31,7 +31,17 @@ Column {
         const s = Math.round(seconds)
         return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2)
     }
-    function reading(v) { return Number(v).toFixed(series.digits) + " " + series.unit }
+    // Comparison captures use Fahrenheit and mph. Errors are differences, with no temperature offset.
+    readonly property bool metric: AppModel.metric === true
+    readonly property bool temperature: metric && series.unit === "°F"
+    readonly property bool pressure: series.unit === "kPa"
+    function valueText(v, delta) {
+        const n = temperature ? (v - (delta ? 0 : 32)) / 1.8 : pressure ? v * (metric ? 0.01 : 0.145037738) : Number(v)
+        return n.toFixed(pressure ? (metric ? 3 : 2) : series.digits)
+    }
+    function reading(v, delta) {
+        return valueText(v, delta) + " " + (temperature ? "°C" : pressure ? (metric ? "bar" : "psi") : series.unit)
+    }
     function seek(x) {
         const t = startTime + Math.max(0, Math.min(1, x / plot.width)) * duration
         let l = 0, r = points.length - 1
@@ -62,7 +72,7 @@ Column {
             model: [
                 ["Recorded", root.reading(root.point[1]), Theme.link],
                 ["Simulated", root.reading(root.point[2]), Theme.foreground],
-                ["Mean absolute error", root.reading(root.series.mae), Theme.foreground],
+                ["Mean absolute error", root.reading(root.series.mae, true), Theme.foreground],
                 ["Elapsed", root.timeText(root.point[0]), Theme.foreground]
             ]
             Column {
@@ -89,7 +99,7 @@ Column {
                 Text {
                     width: plot.x - 8; anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignRight
-                    text: (parent.parent.floorY + parent.parent.span * (4 - parent.index) / 4).toFixed(root.series.digits > 0 ? 1 : 0)
+                    text: root.valueText(parent.parent.floorY + parent.parent.span * (4 - parent.index) / 4, false)
                     color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12 }
                 }
             }
@@ -184,7 +194,7 @@ Column {
         Chip { text: "Recorded peak"; on: root.cursor === root.series.peak; onClicked: root.jump(root.series.peak) }
         Chip { text: "Largest error"; on: root.cursor === root.series.worst; onClicked: root.jump(root.series.worst) }
         Text {
-            topPadding: 5; text: root.point[4] + " mph   ·   " + root.point[5] + " rpm   ·   " + (root.point[6] == null ? "Load unavailable" : root.point[6].toFixed(2) + " g/rev")
+            topPadding: 5; text: (root.metric ? (root.point[4] * 1.609344).toFixed(1) + " km/h" : root.point[4] + " mph") + "   ·   " + root.point[5] + " rpm   ·   " + (root.point[6] == null ? "Load unavailable" : root.point[6].toFixed(2) + " g/rev")
             color: Theme.mutedFg; font { family: Theme.mono; pixelSize: Theme.t12; features: Theme.figures }
         }
     }

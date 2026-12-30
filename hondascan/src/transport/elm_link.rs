@@ -72,16 +72,25 @@ impl Elm327Link {
 impl DiagLink for Elm327Link {
     fn send(&mut self, payload: &[u8]) -> Result<(), LinkError> {
         let (tx, rx) = (self.tx_id, self.rx_id.unwrap_or(0));
+        let once = payload.first().copied().is_some_and(crate::uds::single_attempt);
+        let mut attempted = false;
+        self.pending.clear();
         let r = self.elm.with(|inn| loop {
             let r = inn.retrying(&mut |i| {
+                // Reinitialise the adapter on a reset, but never replay a change
+                // that may already have reached the ECU.
+                if once && attempted {
+                    return Err(ElmErr::error("adapter reset during request, outcome unknown"));
+                }
                 i.select(tx, rx, true)?;
+                attempted = true;
                 let t = i.timeout * 8.0 + 2.0;
                 exchange(i, tx, Some(rx), payload, t)
             });
             match r {
                 // frames lost or merged between the bus and the host: ask again with the ECU told to space its frames
                 // further apart, until the steps run out
-                Err(e) if is_framing_fault(&e) && inn.slow_flow_control()? => inn.note(&format!("{e}; flow control slowed, asking again")),
+                Err(e) if !once && is_framing_fault(&e) && inn.slow_flow_control()? => inn.note(&format!("{e}; flow control slowed, asking again")),
                 r => return r,
             }
         })?;

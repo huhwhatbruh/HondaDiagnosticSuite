@@ -62,11 +62,19 @@ fn err<T>(s: impl Into<String>) -> Result<T, LinkError> {
 }
 
 /// A request/response channel to one ECU: payloads in, payloads out (transport framing hidden).
-pub trait DiagLink: Send {
+pub trait DiagLink: Send + std::any::Any {
     fn send(&mut self, payload: &[u8]) -> Result<(), LinkError>;
     /// Next complete response payload or None.
     fn recv(&mut self, timeout: f64) -> Result<Option<Vec<u8>>, LinkError>;
     fn close(&mut self) {}
+}
+
+impl dyn DiagLink {
+    /// Require the in-memory endpoint itself. Adapter names and user settings cannot opt in.
+    pub(crate) fn is_virtual_bus(&self) -> bool {
+        (self as &dyn std::any::Any).downcast_ref::<IsoTpLink>()
+            .is_some_and(|link| (link.bus.as_ref() as &dyn std::any::Any).is::<super::can::VirtualEndpoint>())
+    }
 }
 
 pub fn stmin_seconds(b: u8) -> f64 {

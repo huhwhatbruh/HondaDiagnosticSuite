@@ -103,7 +103,7 @@ Column {
         title: !it ? "" : root.isTests ? (v ? v.title : "") : (it.dialog ? it.dialog.title : "")
         body: !it ? "" : root.isTests ? (v ? v.body : "") : (it.dialog ? it.dialog.body : "")
         lines: !it || root.isTests || !it.dialog ? [] : [ it.dialog.sends ]
-        notes: !it || root.isTests || !it.dialog ? [] : [ it.dialog.reads_back, it.dialog.stop_note ].filter(s => s !== "")
+        notes: !it || root.isTests || !it.dialog ? [] : (it.dialog.notes && it.dialog.notes.length ? it.dialog.notes : [ it.dialog.reads_back, it.dialog.stop_note ].filter(s => s !== ""))
         conditionsLead: !it || root.isTests || !it.dialog ? "" : it.dialog.conditions_lead
         conditions: it ? it.conditions : []
         statusLine: !it || root.isTests || !it.dialog ? "" : it.dialog.vin_line

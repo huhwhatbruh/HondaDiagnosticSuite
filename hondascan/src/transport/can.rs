@@ -202,7 +202,7 @@ impl BusCore {
 }
 
 /// Send/receive raw CAN frames. Implementations provide `core`, `send_raw` and `recv_raw`.
-pub trait CanBus: Send + Sync {
+pub trait CanBus: Send + Sync + std::any::Any {
     fn core(&self) -> &BusCore;
     fn send_raw(&self, frame: &CanFrame) -> io::Result<()>;
     fn recv_raw(&self, timeout: f64) -> Option<CanFrame>;

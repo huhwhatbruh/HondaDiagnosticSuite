@@ -2,8 +2,9 @@
 //!
 //! Only the services in `allowed` can be sent. ClearDiagnosticInformation (0x14) additionally needs `allow_clear`,
 //! ReadMemoryByAddress (0x23) a MemoryPolicy in `memory`, IOControlByIdentifier (0x2F) an IoPolicy in `io`, and
-//! RoutineControl (0x31) a WritePolicy in `routine`. There is deliberately no write-data, reset or download/upload
-//! support: hondascan reads, clears codes, and runs HDS's own actuator tests and the whitelisted HDS routines (write.rs) when asked.
+//! RoutineControl (0x31) plus WriteDataByIdentifier (0x2E) a WritePolicy in `routine`; 0x2E is only ever an exact
+//! whitelisted write.rs frame (no generic write-data or download/upload service). hondascan reads, clears codes, runs
+//! HDS's own actuator tests and the whitelisted HDS routines and data-record writes (write.rs) when asked.
 //!
 //! SecurityAccess (0x27) is read-only in the same sense: its only purpose here is unlocking a memory read a
 //! MemoryPolicy already allowed but the ECU refused with NRC 0x33, so it is gated on `memory` being `Some`
@@ -17,7 +18,7 @@ use crate::actuator::{self, IoPolicy, IO_CONTROL};
 use crate::hexfmt::{hex, hex_spaced};
 use crate::memory::{self, MemoryPolicy, READ_MEMORY};
 use crate::seedkey;
-use crate::write::{self, WritePolicy, ROUTINE_CONTROL};
+use crate::write::{self, WritePolicy, ROUTINE_CONTROL, WRITE_DID};
 use crate::transport::isotp::{DiagLink, LinkError};
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -39,8 +40,8 @@ const SEND_KEY_2: u8 = 0x04;
 fn allowed(sid: u8) -> Option<Option<&'static [u8]>> {
     Some(match sid {
         // DIAG_SESSION is not here: `check` decides session requests itself (01 and 03 only). hondascan never enters
-        // the programming session (02) and has no program download (2E/34/36/37): it does not reprogram an ECU.
-        CLEAR_DTC | READ_DID | READ_MEMORY | IO_CONTROL | ROUTINE_CONTROL => None,
+        // the programming session (02), and the only 0x2E frames allowed are exact WritePolicy entries from write.rs.
+        CLEAR_DTC | READ_DID | READ_MEMORY | IO_CONTROL | ROUTINE_CONTROL | WRITE_DID => None,
         READ_DTC_INFO => Some(&[0x01, 0x02, 0x04, 0x06, 0x0A]),
         SECURITY_ACCESS => Some(&[REQUEST_SEED, SEND_KEY, REQUEST_SEED_2, SEND_KEY_2]),
         TESTER_PRESENT => Some(&[0x00, 0x80]),
@@ -53,7 +54,7 @@ fn allowed(sid: u8) -> Option<Option<&'static [u8]>> {
 fn echo_len(sid: u8) -> usize {
     match sid {
         DIAG_SESSION | READ_DTC_INFO | SECURITY_ACCESS | TESTER_PRESENT => 1,
-        READ_DID => 2,
+        READ_DID | WRITE_DID => 2,
         IO_CONTROL => 3,       // 2F: the DID and the option
         ROUTINE_CONTROL => 3,  // 31: the sub-function and the routine id
         _ => 0,
@@ -211,6 +212,11 @@ pub struct UdsClient {
     security_failed: Option<String>,
 }
 
+/// Applies to both UDS retries and adapter-level recovery after a lost reply.
+pub(crate) fn single_attempt(sid: u8) -> bool {
+    matches!(sid, CLEAR_DTC | WRITE_DID | ROUTINE_CONTROL)
+}
+
 impl UdsClient {
     pub fn new(link: Box<dyn DiagLink>) -> UdsClient {
         UdsClient { link, p2: P2, p2_star: 5.0, allow_clear: false, retries: 1, memory: None, io: None, routine: None, functional: false, late: false, security_failed: None }
@@ -259,12 +265,19 @@ impl UdsClient {
                 return not("not sending IO control on a functional id: every ECU would act on it".into());
             }
             policy.check(req).map_err(|e| UdsError::NotAllowed(e.0))?;
-        }
-        if sid == ROUTINE_CONTROL {
-            if self.functional {
-                return not("not sending a routine on a functional id: every ECU would run it".into());
+            // Keep hand-back available even when starting a test is held.
+            if req[3] != actuator::RETURN_CONTROL && !self.link.is_virtual_bus() {
+                return not("actuator tests require a virtual simulator bus".into());
             }
-            let Some(policy) = &self.routine else { return not("routine control needs a WritePolicy on the client".into()) };
+        }
+        if matches!(sid, ROUTINE_CONTROL | WRITE_DID) {
+            if self.functional {
+                return not("not sending a write on a functional id: every ECU would act on it".into());
+            }
+            let Some(policy) = &self.routine else { return not("writes need a WritePolicy on the client".into()) };
+            if !self.link.is_virtual_bus() {
+                return not("writing functions require a virtual simulator bus".into());
+            }
             policy.check(req).map_err(|e| UdsError::NotAllowed(e.0))?;
         }
         if sid == CLEAR_DTC && self.functional {
@@ -280,7 +293,10 @@ impl UdsClient {
         let sid = req[0];
         let echo = &req[1..(1 + echo_len(sid)).min(req.len())];
         let suppress = (sid == DIAG_SESSION || sid == TESTER_PRESENT) && req.len() > 1 && req[1] & 0x80 != 0;
-        let retries = retries.unwrap_or(self.retries);
+        // Lost acknowledgements cannot establish that a state change did not occur.
+        // Enforce this even for callers using request() directly.
+        if sid == CLEAR_DTC { self.allow_clear = false; }
+        let retries = if single_attempt(sid) { 0 } else { retries.unwrap_or(self.retries) };
         if self.late {
             // drop what is still coming for the unanswered request
             while self.link.recv(self.p2).map_err(link_io)?.is_some() {}
@@ -357,6 +373,20 @@ impl UdsClient {
     pub fn routine_control(&mut self, req: &[u8]) -> Result<Vec<u8>, UdsError> {
         write::decode(req).map_err(|e| UdsError::NotAllowed(e.0))?;
         self.request(req, Some(self.p2.max(0.2)), Some(0))
+    }
+
+    /// WriteDataByIdentifier with the exact 0x2E request a WritePolicy whitelists. No retries (a write must not be
+    /// sent twice because one reply was lost), and the positive reply must repeat the DID (`6E <did16>`).
+    pub fn write_did(&mut self, req: &[u8]) -> Result<Vec<u8>, UdsError> {
+        let (did, _) = write::decode_write(req).map_err(|e| UdsError::NotAllowed(e.0))?;
+        let rsp = self.request(req, Some(self.p2.max(0.2)), Some(0))?;
+        let [0x6E, hi, lo] = rsp.as_slice() else {
+            return Err(UdsError::Other(format!("write DID 0x{did:04X} reply is not 6E {:02X} {:02X}: {}", (did >> 8) as u8, did as u8, hex(&rsp))));
+        };
+        if (*hi, *lo) != ((did >> 8) as u8, did as u8) {
+            return Err(UdsError::Other(format!("write DID 0x{did:04X} reply repeats another DID: {}", hex(&rsp))));
+        }
+        Ok(rsp)
     }
 
     /// `length` bytes at `address`. The reply must carry exactly that many; anything else is an error.

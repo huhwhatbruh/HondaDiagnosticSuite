@@ -413,6 +413,10 @@ impl Session {
                 a.done()?;
                 s.marker_remove(id)?
             }
+            "service_examples" => {
+                a.done()?;
+                crate::service_demo::examples()
+            }
             "self_check" => {
                 a.done()?;
                 s.self_check()?

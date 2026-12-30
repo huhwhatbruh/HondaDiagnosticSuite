@@ -36,8 +36,9 @@ const SHARE_EVERY: f64 = 600.0;
 
 pub const NO_UNIT: [&str; 3] = ["", "<no units>", "-1"];
 pub use crate::honda::ENGINE;
-/// data-list usage -> recorded kind
-pub const SNAPSHOT_KINDS: [(&str, &str); 2] = [("FreezeData", "freeze"), ("OBD Status", "status")];
+/// data-list usage -> recorded kind. DataList comes first: systems without `can_packet_usage` rows (CAN_METER, CANSRS,
+/// CANABS, IDAS, K-line) fall back to all their packet DIDs for every usage, and those are live data-list groups.
+pub const SNAPSHOT_KINDS: [(&str, &str); 3] = [("DataList", "snapshot"), ("FreezeData", "freeze"), ("OBD Status", "status")];
 
 pub fn unit_of(sig: &Signal) -> String {
     let u = sig.out_unit();
@@ -349,6 +350,9 @@ impl Service {
         }
         rec.scan_addresses = addresses;
         rec.chassis = chassis;
+        // A restart before the first sample flush must still recover the scan and its coverage.
+        rec.journal.checkpoint(&rec.summary(None));
+        rec.journal.flush();
         self.ecus = ecus.clone();
         self.scan_generation += 1;
         if let Some(hc) = self.hc.as_mut() {

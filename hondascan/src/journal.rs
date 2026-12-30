@@ -9,6 +9,18 @@ use std::sync::Mutex;
 
 pub const RECENT: usize = 20; // sessions listed one by one in vehicle.md; older ones are summed up in one line
 
+/// Replace a checkpoint only after its complete JSON has been written. A process
+/// interruption during the write leaves the previous checkpoint readable.
+pub(crate) fn save_checkpoint(folder: &Path, summary: &Value) -> std::io::Result<()> {
+    let tmp = folder.join("summary.json.tmp");
+    let result = std::fs::write(&tmp, dumps(summary, Json::Indent(1)))
+        .and_then(|()| std::fs::rename(&tmp, folder.join("summary.json")));
+    if result.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
 pub struct Journal {
     pub folder: PathBuf,
     fh: Mutex<std::io::BufWriter<std::fs::File>>,
@@ -38,8 +50,14 @@ impl Journal {
     }
 
     pub fn write_summary(&self, summary: &Value) {
-        let _ = std::fs::write(self.folder.join("summary.json"), dumps(summary, Json::Indent(1)));
+        self.checkpoint(summary);
         let _ = std::fs::write(self.folder.join("summary.md"), render_summary(summary));
+    }
+
+    pub(crate) fn checkpoint(&self, summary: &Value) {
+        if let Err(e) = save_checkpoint(&self.folder, summary) {
+            self.event("checkpoint_failed", json!({"error": e.to_string()}));
+        }
     }
 
     pub fn close(&self) {
@@ -188,7 +206,14 @@ pub fn render_summary(s: &Value) -> String {
     for check in checks {
         let addr = check["address"].as_u64().unwrap_or(0);
         let did = check["did"].as_u64().unwrap_or(0);
-        let Some((_, name)) = crate::preflight::CORE.iter().find(|(a, _)| u64::from(*a) == addr) else { continue };
+        // TPMS is optional. Report its read without adding it to preflight's required systems.
+        let name = match addr {
+            0x26 => "TPMS",
+            _ => match crate::preflight::CORE.iter().find(|(a, _)| u64::from(*a) == addr) {
+                Some((_, name)) => *name,
+                None => continue,
+            },
+        };
         let outcome = match check["status"].as_str() {
             Some("data") => format!("received {} data bytes", py(&check["bytes"])),
             Some("negative") => format!("request refused (NRC 0x{:02X})", check["nrc"].as_u64().unwrap_or(0)),

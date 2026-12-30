@@ -1,6 +1,6 @@
 //! The Condition card (backend `condition` reply, hondascan/src/condition.rs): findings from the newest recorded drive
 //! against this car's earlier drives. Pure data; QML draws the JSON `card_json` builds. The backend works in SI units and
-//! this card shows US units, so pressure and speed are converted here.
+//! this card shows display units, so pressure and speed are converted here.
 use serde_json::{json, Value};
 
 const OK: i64 = 4;
@@ -14,11 +14,14 @@ pub const MPH_PER_KMH: f64 = 0.621371;
 #[cfg(test)]
 pub fn f_of_c(c: f64) -> f64 { c * 9.0 / 5.0 + 32.0 }
 
-/// The valid state the backend gates on, in US units (numbers from condition.rs, checked in text_audit.rs).
+/// The valid state the backend gates on, in display units (numbers from condition.rs, checked in text_audit.rs).
 pub const GATE_LINE: &str = "Counted only with the engine warm (167 to 212 °F), at idle (500 to 1000 rpm, stopped) or in steady cruise from 25 mph, and no trouble codes.";
 
+pub const METRIC_GATE: &str = "Counted only with the engine warm (75 to 100 °C), at idle (500 to 1000 rpm, stopped) or in steady cruise from 40 km/h, and no trouble codes.";
+
 /// "99.0 kPa" -> "29.23 inHg", "60-110 kPa" -> "17.72-32.48 inHg": every number ahead of the unit.
-pub fn us_units(text: &str) -> String {
+pub fn pressure_units(text: &str) -> String {
+    let (factor, label) = if crate::format::metric() { (0.01, "bar") } else { (INHG_PER_KPA, "inHg") };
     let words: Vec<&str> = text.split(' ').collect();
     let mut out: Vec<String> = Vec::with_capacity(words.len());
     let mut converted_prev = false;
@@ -26,7 +29,7 @@ pub fn us_units(text: &str) -> String {
     for (i, w) in words.iter().enumerate() {
         let next_is_kpa = words.get(i + 1).is_some_and(|n| kpa_token(n));
         if next_is_kpa {
-            let conv = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| format!("{:.2}", v * INHG_PER_KPA));
+            let conv = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| format!("{:.2}", v * factor));
             let converted = if let Some((a, b)) = w.split_once('-').filter(|(a, _)| !a.is_empty()) {
                 conv(a).zip(conv(b)).map(|(ca, cb)| format!("{ca}-{cb}"))
             } else {
@@ -38,7 +41,7 @@ pub fn us_units(text: &str) -> String {
                 continue;
             }
         }
-        out.push(if converted_prev && kpa_token(w) { w.replace("kPa", "inHg") } else { (*w).to_string() });
+        out.push(if converted_prev && kpa_token(w) { w.replace("kPa", label) } else { (*w).to_string() });
         converted_prev = false;
     }
     out.join(" ")
@@ -55,10 +58,10 @@ fn label(verdict: &str) -> &'static str {
 /// The card. `reply` is the backend's `condition` result (or its error text).
 pub fn card_json(reply: Option<&Value>, err: Option<&str>) -> Value {
     let Some(r) = reply else {
-        return json!({"state": if err.is_some() { "none" } else { "loading" }, "text": err.map(|e| e.to_string()).unwrap_or_default(), "gate": GATE_LINE, "findings": []});
+        return json!({"state": if err.is_some() { "none" } else { "loading" }, "text": err.map(|e| e.to_string()).unwrap_or_default(), "gate": if crate::format::metric() { METRIC_GATE } else { GATE_LINE }, "findings": []});
     };
     let findings: Vec<Value> = r["findings"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().map(|f| {
-        let s = |k: &str| us_units(f[k].as_str().unwrap_or(""));
+        let s = |k: &str| pressure_units(f[k].as_str().unwrap_or(""));
         let v = f["verdict"].as_str().unwrap_or("");
         json!({"id": f["id"].as_str().unwrap_or(""), "title": s("title"), "verdict": label(v), "tone": tone(v), "confidence": f["confidence"].as_str().unwrap_or(""), "hypothesis": f["hypothesis"] == true,
                "saw": s("saw"), "why": s("why"), "action": s("action"), "source": f["source"].as_str().unwrap_or("")})
@@ -71,7 +74,7 @@ pub fn card_json(reply: Option<&Value>, err: Option<&str>) -> Value {
         else if raised > 0 { format!("{raised} {} outside this car's own range", if raised == 1 { "check is" } else { "checks are" }) }
         else if earlier < needed { format!("No finding; {earlier} of {needed} earlier drives recorded, so most checks use fixed limits") }
         else { "Every check is within this car's own range".to_string() };
-    json!({"state": "ok", "headline": headline, "tone": if raised > 0 { WARN } else { OK }, "gate": GATE_LINE, "earlier": earlier, "needed": needed,
+    json!({"state": "ok", "headline": headline, "tone": if raised > 0 { WARN } else { OK }, "gate": if crate::format::metric() { METRIC_GATE } else { GATE_LINE }, "earlier": earlier, "needed": needed,
            "idle_min": (r["gate"]["idle_s"].as_f64().unwrap_or(0.0) / 60.0 * 10.0).round() / 10.0, "cruise_min": (r["gate"]["cruise_s"].as_f64().unwrap_or(0.0) / 60.0 * 10.0).round() / 10.0,
            "findings": findings})
 }
@@ -82,15 +85,15 @@ mod tests {
 
     #[test]
     fn pressure_is_shown_in_inches_of_mercury() {
-        assert_eq!(us_units("barometric pressure 99.0 kPa, in range"), "barometric pressure 29.23 inHg, in range");
-        assert_eq!(us_units("outside 60-110 kPa, which"), "outside 17.72-32.48 inHg, which");
-        assert_eq!(us_units("spanning 5 kPa (have"), "spanning 1.48 inHg (have");
-        assert_eq!(us_units("delta -5.0 kPa."), "delta -1.48 inHg.");
-        assert_eq!(us_units("value: 99.0 kPa: ok"), "value: 29.23 inHg: ok");
-        assert_eq!(us_units("foo-99.0 kPa"), "foo-99.0 kPa");
-        assert_eq!(us_units("(99.0 kPa)"), "(99.0 kPa)");
-        assert_eq!(us_units("measured in kPa"), "measured in kPa");
-        assert_eq!(us_units("no units here"), "no units here");
+        assert_eq!(pressure_units("barometric pressure 99.0 kPa, in range"), "barometric pressure 29.23 inHg, in range");
+        assert_eq!(pressure_units("outside 60-110 kPa, which"), "outside 17.72-32.48 inHg, which");
+        assert_eq!(pressure_units("spanning 5 kPa (have"), "spanning 1.48 inHg (have");
+        assert_eq!(pressure_units("delta -5.0 kPa."), "delta -1.48 inHg.");
+        assert_eq!(pressure_units("value: 99.0 kPa: ok"), "value: 29.23 inHg: ok");
+        assert_eq!(pressure_units("foo-99.0 kPa"), "foo-99.0 kPa");
+        assert_eq!(pressure_units("(99.0 kPa)"), "(99.0 kPa)");
+        assert_eq!(pressure_units("measured in kPa"), "measured in kPa");
+        assert_eq!(pressure_units("no units here"), "no units here");
     }
 
     #[test]
