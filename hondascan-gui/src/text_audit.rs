@@ -476,7 +476,8 @@ Item {
         id: panel; width: parent.width
         onCheck: (line, token) => showResult(token, "Checked " + line)
         groups: [{title:"CVT learning", input:"cvt 90 32 10 130 200 ?", format:"Mode and elapsed seconds", cases:[{name:"Abort",result:"Stopped"},{name:"Stored",result:"Read back"}]},
-                 {title:"Camera aiming", input:"camera dynamic 540060AA", format:"HDS internal words", cases:[{name:"Short reply",result:"Incomplete"}]}]
+                 {title:"Camera aiming", input:"camera dynamic 540060AA", format:"HDS internal words", cases:[{name:"Short reply",result:"Incomplete"}]},
+                 {title:"Service packets", input:"packet IDAS 62 A8 30 00 00 00", cases:[{name:"IDAS A830",input:"packet IDAS 62 A8 30 00 00 00"}]}]
     }
     TestCase {
         name: "ServiceExamples"; when: windowShown
@@ -504,6 +505,16 @@ Item {
             verify(input.width <= panel.width)
             verify(findChild(panel, "checkReadings").implicitWidth < input.width)
             verify(panel.implicitHeight < 620)
+            mouseClick(findChild(panel, "serviceGroup2"))
+            const pair = findChild(panel, "comparePacket")
+            waitForRendering(panel)
+            verify(pair.enabled)
+            verify(pair.visible && pair.implicitWidth < input.width)
+            mouseClick(pair)
+            compare(input.text, "packet IDAS 62 A8 30 00 00 00 / 62 A8 30 00 00 00")
+            verify(!pair.enabled)
+            mouseClick(findChild(panel, "checkReadings"))
+            compare(panel.answer, "Checked " + input.text)
         }
     }
 }
@@ -513,7 +524,7 @@ Item {
 
 #[test]
 fn service_and_chassis_readings_wrap_and_distinguish_availability() {
-    for (file, name) in [("LivePanel.qml", "serviceSummary"), ("Health.qml", "chassisDetail")] {
+    for (file, name) in [("LivePanel.qml", "serviceSummary"), ("LivePanel.qml", "serviceComparison"), ("Health.qml", "chassisDetail")] {
         let qml = source(QML, file);
         let row = qml.split_once(&format!("objectName: \"{name}\"")).unwrap().1.split('}').next().unwrap();
         for rule in ["width: parent.width", "wrapMode: Text.WordWrap", "textFormat: Text.PlainText", "pixelSize: Theme.t14"] {
@@ -523,4 +534,7 @@ fn service_and_chassis_readings_wrap_and_distinguish_availability() {
     let service = source(QML, "ServiceExamples.qml");
     assert!(service.contains("Check supplied readings offline"));
     assert!(service.contains("Restore sample"));
+    for label in ["Set reference", "Clear reference", "Reference → current"] {
+        assert!(source(QML, "LivePanel.qml").contains(label));
+    }
 }

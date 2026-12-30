@@ -81,6 +81,23 @@ Column {
         font { family: Theme.sans; pixelSize: Theme.t14 }
     }
 
+    Button {
+        visible: root.sv.query === "@service"
+        text: root.lv.hasReference ? "Clear reference" : "Set reference"
+        enabled: !!root.lv.hasReference || !!root.lv.canReference
+        onClicked: AppModel.serviceReference(!root.lv.hasReference)
+    }
+    Text {
+        objectName: "serviceComparison"
+        width: parent.width
+        visible: root.sv.query === "@service" && text.length > 0
+        text: root.lv.comparison ? "Reference → current\n" + root.lv.comparison : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: Theme.foreground
+        font { family: Theme.sans; pixelSize: Theme.t14 }
+    }
+
     // search, open all / close all, pause
     Row {
         spacing: 8

@@ -78,7 +78,10 @@ Column {
                         objectName: "serviceCase" + index
                         text: modelData.name
                         primary: root.caseIndex === index
-                        onClicked: root.caseIndex = index
+                        onClicked: {
+                            root.caseIndex = index
+                            if (modelData.input) readings.text = modelData.input
+                        }
                     }
                 }
             }
@@ -124,7 +127,17 @@ Column {
                 }
                 Button {
                     text: "Restore sample"
-                    onClicked: readings.text = root.group.input || ""
+                    onClicked: readings.text = root.scenario.input || root.group.input || ""
+                }
+                Button {
+                    objectName: "comparePacket"
+                    visible: !!root.scenario.input
+                    text: "Compare two replies"
+                    enabled: !readings.text.includes("/") && readings.text.trim().startsWith("packet ")
+                    onClicked: {
+                        const fields = readings.text.trim().split(/\s+/)
+                        readings.text += " / " + fields.slice(2).join(" ")
+                    }
                 }
             }
             Text {

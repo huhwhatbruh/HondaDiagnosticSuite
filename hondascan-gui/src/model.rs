@@ -168,6 +168,10 @@ pub mod qobject {
         fn system_query(self: Pin<&mut Self>, q: &QString);
 
         #[qinvokable]
+        #[cxx_name = "serviceReference"]
+        fn service_reference(self: Pin<&mut Self>, save: bool);
+
+        #[qinvokable]
         #[cxx_name = "toggleGroup"]
         fn toggle_group(self: Pin<&mut Self>, did: i32);
 

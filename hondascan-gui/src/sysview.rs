@@ -23,6 +23,7 @@ pub struct SysView {
     pub cat: Arc<Catalog>,
     pub live: Live,
     query: String,
+    reference: Vec<(Key, Value)>,
     opened: Option<HashSet<u32>>, // None: `default_open`
     running: bool,
     pins: Option<Vec<Key>>,       // None: the system's defaults
@@ -52,21 +53,8 @@ fn thin(h: Option<&std::collections::VecDeque<f32>>) -> Vec<f64> {
 /// Whether the car is standing: the vehicle speed signal reads 0.
 pub fn is_stopped(cat: &Catalog, live: &Live) -> bool { cat.find("VSP").is_some_and(|(d, i, _)| live.number(d, i) == Some(0.0)) }
 
-// HDS Pop_Up_Hood.umf sub_14cf, IDAS_app.umf AdjustmentMenu (0x9e6)
-// and EAT_SOL_TST.umf CVT_SCFL.TestMode sub_194f2. These are display
-// interpretations only. Never infer equipment from a missing byte.
 fn signal_note(system: &str, did: u32, symbol: &str, value: Option<f64>) -> Option<String> {
-    if let Some(note) = explain(symbol, value) { return Some(note); }
-    let byte = value.filter(|v| (0.0..=255.0).contains(v) && v.fract() == 0.0)? as u8;
-    let note = match (system, did, symbol, byte) {
-        ("CANSRS", 0x8000, "SRSEQPVAR8", 1..) => "SRS controls the pop-up hood. Check SRS trouble codes.",
-        ("IDAS", 0xA830, "CAM_AIM_METHOD", 1..) => "HDS lists dynamic camera aiming for this method.",
-        ("CANCVT", 0x2340, "PCLNMODE", 32) => "First learning step reached",
-        ("CANCVT", 0x2340, "PCLNMODE", 130) => "Second learning step reached",
-        ("CANCVT", 0x2340, "PCLNMODE", 132) => "Learning stopped. Check the feedback learning error code.",
-        _ => return None,
-    };
-    Some(note.into())
+    service_signals::note(system, did, symbol, value).map(String::from).or_else(|| explain(symbol, value))
 }
 
 /// One signal as QML draws it (a row, a tile or a gauge): its figure, names, state, note, history.
@@ -77,7 +65,11 @@ pub fn signal_json(cat: &Catalog, live: &Live, did: u32, i: usize, stopped: bool
     let hidden = stopped && def.invalid_stopped;
     let mut f = figure(&def.symbol, &def.unit, if hidden { None } else { raw });
     let state = raw.and_then(Value::as_str).map_or("", |s| if state_on(s) { "on" } else if state_off(s) { "off" } else { "" });
-    let note = if hidden { Some(NOT_WHILE_STOPPED.to_string()) } else { signal_note(&cat.system, did, &def.symbol, raw.and_then(crate::api::num)) };
+    let note = if hidden { Some(NOT_WHILE_STOPPED.to_string()) } else {
+        let value = raw.and_then(crate::api::num);
+        service_signals::condition(&cat.system, did, &def.symbol, &def.unit, value)
+            .map(String::from).or_else(|| signal_note(&cat.system, did, &def.symbol, value))
+    };
     let hist = thin(live.history(did, i));
     let o = f.as_object_mut().expect("an object");
     o.insert("did".into(), json!(did));
@@ -99,7 +91,7 @@ pub fn signal_json(cat: &Catalog, live: &Live, did: u32, i: usize, stopped: bool
 impl SysView {
     pub fn new(ecu: Ecu, cat: Arc<Catalog>, pins: Option<Vec<Key>>) -> Self {
         let live = Live::new(Vec::new());
-        let mut v = SysView { ecu, cat, live, query: String::new(), opened: None, running: true, pins };
+        let mut v = SysView { ecu, cat, live, reference: Vec::new(), query: String::new(), opened: None, running: true, pins };
         v.sync_polled();
         v
     }
@@ -155,9 +147,51 @@ impl SysView {
         p
     }
 
-    fn sync_polled(&mut self) { self.live.dids = self.polled(); }
+    fn sync_polled(&mut self) {
+        let next = self.polled();
+        if self.query == "@service" {
+            // Previously closed groups can still have historical values. A reference
+            // may only use them after a new response, including after resume.
+            self.live.vals.retain(|(d, _), _| !next.contains(d) || self.live.dids.contains(d));
+        }
+        self.live.dids = next;
+    }
+
+    // Keep source values in memory so a change of display units converts both columns.
+    pub fn service_reference(&mut self, save: bool) {
+        self.reference.clear();
+        if !save || !self.running || self.query != "@service" { return; }
+        let groups = self.groups();
+        let open = self.open_set(&groups);
+        for (d, indices) in groups {
+            if !open.contains(&d) { continue; }
+            for i in indices {
+                if let Some(raw) = self.live.value(d, i).filter(|v| !v.is_null()) {
+                    self.reference.push(((d, i), raw.clone()));
+                }
+            }
+        }
+    }
+
+    fn comparison(&self, open: &HashSet<u32>) -> String {
+        if !self.running { return String::new(); }
+        let mut rows = Vec::new();
+        for &((d, i), ref before) in &self.reference {
+            if !open.contains(&d) { continue; }
+            let Some(group) = self.cat.dids.iter().find(|g| g.did == d) else { continue };
+            let def = &group.signals[i];
+            let render = |raw: &Value| {
+                let (value, unit) = display(Some(raw), &def.unit);
+                format!("{value} {unit}").trim_end().to_string()
+            };
+            let after = self.live.value(d, i).filter(|v| !v.is_null()).map(render).unwrap_or_else(|| "unavailable".into());
+            rows.push(format!("{d:04X} {} · {} → {after}", def.symbol, render(before)));
+        }
+        rows.join("\n")
+    }
 
     pub fn set_query(&mut self, q: &str) {
+        if q != self.query { self.reference.clear(); }
         if q == "@service" || self.query == "@service" { self.opened = None; }
         self.query = q.to_string();
         self.sync_polled();
@@ -220,9 +254,9 @@ impl SysView {
             sig.insert(format!("{d}:{i}"), self.signal(d, i, stopped));
         }
         let err: serde_json::Map<String, Value> = self.live.errors.iter().map(|(d, e)| (d.to_string(), json!(e))).collect();
+        let mut available = 0;
         let service = if self.query == "@service" {
             let mut shown = 0;
-            let mut available = 0;
             for (did, indices) in &groups {
                 if !open.contains(did) { continue; }
                 shown += indices.len();
@@ -233,7 +267,8 @@ impl SysView {
                 else { format!("{available} of {shown} service readings available") };
             format!("{status} · {}", service_signals::context(&self.cat.system))
         } else { String::new() };
-        json!({ "ms": self.live.ms, "err": err, "sig": sig, "service": service })
+        json!({ "ms": self.live.ms, "err": err, "sig": sig, "service": service,
+            "canReference": self.running && available > 0, "hasReference": !self.reference.is_empty(), "comparison": self.comparison(&open) })
     }
 
     fn has(&self, (did, i): Key) -> bool { self.cat.dids.iter().any(|g| g.did == did && i < g.signals.len()) }
@@ -420,10 +455,22 @@ fn service_filter_scopes_signals_and_preserves_pause_and_pins() {
     assert_eq!(v.layout_json()["service"], true);
     v.live.answered_for_test(json!({"dids":[{"did":0x2340,"values":[32,"Incomplete",1]}]}));
     assert!(v.live_json()["service"].as_str().unwrap().contains("2 of 2"));
+    v.toggle_group(0x2340);
+    v.toggle_group(0x2340);
+    assert_eq!(v.live_json()["canReference"], false);
+    v.live.answered_for_test(json!({"dids":[{"did":0x2340,"values":[32,"Incomplete",1]}]}));
+    v.service_reference(true);
+    assert_eq!(v.polled(), [0x2340, 0x2350]);
+    v.live.answered_for_test(json!({"dids":[{"did":0x2340,"values":[130,"Complete",1]}]}));
+    let view = v.live_json();
+    let text = view["comparison"].as_str().unwrap();
+    assert!(text.contains("32 → 130") && text.contains("Incomplete → Complete") && !text.contains("OTHER"), "{text}");
     v.live.answered_for_test(json!({"dids":[{"did":0x2340,"error":"refused","nrc":49}]}));
     assert!(v.live_json()["service"].as_str().unwrap().contains("0 of 2"));
+    assert!(v.live_json()["comparison"].as_str().unwrap().contains("32 → unavailable"));
     v.set_running(false);
     assert!(v.live_json()["service"].as_str().unwrap().starts_with("Paused"));
     v.set_query("");
     assert_eq!(v.groups().len(), 2);
+    assert_eq!(v.live_json()["hasReference"], false);
 }

@@ -139,9 +139,25 @@ fn build(src: &Path, out: &Path) -> Res<()> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    if out.exists() {
-        std::fs::remove_file(out)?;
+    // Readers can be scanning while the tables are rebuilt. Publish only a
+    // closed, complete database by renaming a sibling on the same filesystem.
+    let mut name = out.as_os_str().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let pending = PathBuf::from(name);
+    std::fs::File::create_new(&pending)?;
+    let result = populate(src, &pending).and_then(|counts| {
+        let mb = std::fs::metadata(&pending)?.len() as f64 / 1e6;
+        std::fs::rename(&pending, out)?;
+        println!("{} {{{}}} {mb:.1} MB", out.display(), counts.join(", "));
+        Ok(())
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&pending);
     }
+    result
+}
+
+fn populate(src: &Path, out: &Path) -> Res<Vec<String>> {
     let mut db = Connection::open(out)?;
     db.execute_batch(SCHEMA)?;
     let tx = db.transaction()?;
@@ -290,9 +306,8 @@ fn build(src: &Path, out: &Path) -> Res<()> {
         counts.push(format!("{t}: {n}"));
     }
     db.execute_batch("VACUUM")?;
-    drop(db);
-    println!("{} {{{}}} {:.1} MB", out.display(), counts.join(", "), std::fs::metadata(out)?.len() as f64 / 1e6);
-    Ok(())
+    db.close().map_err(|(_, e)| e)?;
+    Ok(counts)
 }
 
 fn main() {
@@ -383,6 +398,23 @@ mod tests {
         assert_eq!(ddm, ("ABSNK12".into(), 11, 19, "11-1".into(), 0, 1));
         drop(db);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn failed_rebuild_preserves_the_last_complete_database() {
+        let dir = fixture("keep_complete");
+        let src = dir.join("decoded");
+        let out = dir.join("hondascan.db");
+        minimal_tree(&src, "", "");
+        build(&src, &out).unwrap();
+        let original = fs::read(&out).unwrap();
+        fs::remove_file(src.join("converter_states.csv")).unwrap();
+        assert!(build(&src, &out).is_err());
+        assert_eq!(fs::read(&out).unwrap(), original);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        minimal_tree(&src, "", "");
+        build(&src, &out).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

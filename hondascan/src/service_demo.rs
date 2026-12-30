@@ -98,6 +98,17 @@ pub fn examples() -> Value {
     finish[5] = 163;
     prep[6] = 1;
     finish[6] = 127;
+    // Synthetic inputs use HDS can_packets sizes. Never reuse vehicle payloads.
+    let samples: Vec<Value> = [
+        ("IDAS", "A8 30", 3), ("CANFI", "26 10", 54), ("CANFI", "26 60", 54), ("CANFI", "26 61", 54),
+        ("CANCVT", "23 01", 36), ("CANCVT", "23 21", 36), ("CANCVT", "23 40", 36), ("CANSRS", "80 00", 64),
+        ("IDAS", "A8 0A", 10),
+    ].into_iter().map(|(system, did, size)| {
+        let input = format!("packet {system} 62 {did}{}", " 00".repeat(size));
+        json!({"name":format!("{system} {}",did.replace(' ', "")), "input":input,
+            "sample":"Synthetic zero bytes. Replace them with a complete reassembled reply.",
+            "result":super::service_signals::context(system)})
+    }).collect();
     json!([
         {"title":"ECM/PCM reset","format":"reset · simulated warning accepted or declined, shift position, rpm, km/h","input":"reset declined P 0 0","cases":[
             example("Declined", "Data loss warning declined", reset(false, Some(true), 0, 0)),
@@ -121,7 +132,7 @@ pub fn examples() -> Value {
             example("Read failed", "First status unavailable", hood(None, Some(1))),
             example("Both zero", "Both status readings returned zero", hood(Some(0), Some(0))),
             example("Second active", "First status zero, second status nonzero", hood(Some(0), Some(1)))]},
-        {"title":"Element A/T","format":"pat · complete INFO71 reply, including length and checksum. Separate hex bytes with spaces. Paste a cycle with | between frames or compare B6 / E1.","input":"pat 05 05 71 10 75","cases":[
+        {"title":"Element A/T","format":"pat · complete INFO71 reply, including length and checksum. Separate hex bytes with spaces. Paste a cycle with | between frames or compare B6 / E1. Use > between two 21, B5 or B6 frames of the same group.","input":"pat 05 05 71 10 75","cases":[
             checked("Empty", "pat 05 05 71 10 75"),
             checked("Bad sum", "pat 05 05 71 10 74"),
             checked("Truncated", "pat 05 25 71 B5 00")]},
@@ -129,10 +140,13 @@ pub fn examples() -> Value {
             checked("Fit pattern", "wake 0E 30 53 60 D9"),
             checked("Empty", "wake empty"),
             checked("Failed", "wake failed")]},
-        {"title":"CAN replies","format":"reply · expected response ID, requested DID and reassembled UDS bytes or silent. Use 18DAF1 with 30/4800, 26/6000, 28/4000 or B0/A860 or A861.","input":"reply 18DAF1B0 A860 7F 22 22","cases":[
+        {"title":"CAN replies","format":"reply · expected response ID, requested DID and reassembled UDS bytes or silent. Use 18DAF1 with 30/4800, 26/6000, 28/4000 or B0/A860 or A861. Use / after each pending reply.","input":"reply 18DAF1B0 A860 7F 22 22","cases":[
+            checked("Pending", "reply 18DAF128 4000 7F 22 78 / 7F 22 31"),
             checked("ABS", "reply 18DAF128 4000 silent"),
             checked("TPMS", "reply 18DAF126 6000 silent"),
-            checked("IDAS", "reply 18DAF1B0 A860 7F 22 22")]}
+            checked("IDAS", "reply 18DAF1B0 A860 7F 22 22")]},
+        {"title":"Service packets","format":"packet · system and complete 62 reply in hex. Use / between two replies for the same group to compare readings.",
+         "input":"packet IDAS 62 A8 30 00 00 00 / 62 A8 30 00 01 00","cases":samples}
     ])
 }
 

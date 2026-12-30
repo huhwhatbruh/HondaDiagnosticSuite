@@ -500,5 +500,19 @@ pub fn chassis_line(check: &Value) -> Option<String> {
         _ => "",
     };
     let ping = if check["ping_reply"] == true { " (ping answered)" } else { "" };
-    Some(format!("{name} (0x{addr:02X}) direct read 22 {did:04X} — {outcome}{detail}{ping}"))
+    // VEHICLE.sub_ad99 fallback reads. A physical ping is independent of DID support.
+    let meaning = match (addr, did, check["status"].as_str()) {
+        (0x30, 0x4800, Some("data")) => ". EPS communication confirmed. No signal definitions for this group.",
+        (0x26, 0x6000, Some("no_response")) | (0x28, 0x4000, Some("no_response")) if ping.is_empty() =>
+            ". Equipment presence remains unknown.",
+        (_, _, Some("no_response")) if !ping.is_empty() => ". Ping confirms communication only.",
+        (_, _, Some("negative")) => match check["nrc"].as_u64() {
+            Some(0x31) => ". Request out of range.",
+            Some(0x22) => ". Conditions not correct.",
+            Some(0x78) => ". Pending response without a final result.",
+            _ => "",
+        },
+        _ => "",
+    };
+    Some(format!("{name} (0x{addr:02X}) direct read 22 {did:04X} — {outcome}{detail}{ping}{meaning}"))
 }

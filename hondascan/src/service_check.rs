@@ -1,6 +1,6 @@
 //! Interpret supplied observations only. No adapter, file access or write policy.
 //! HDS API values and reassembled diagnostic payloads use separate input formats.
-use crate::{pat, service_demo};
+use crate::{livedata::LiveData, pat, service_demo, service_signals};
 use serde_json::{json, Value};
 
 type ResultText = Result<String, &'static str>;
@@ -24,6 +24,27 @@ fn reply(id: &str, did: &str, data: &[&str]) -> ResultText {
     if data == ["silent"] {
         return Ok(format!(
             "{name} {did} · No reply recorded. Equipment presence is unknown."
+        ));
+    }
+    // Only NRC 78 permits another reply to the same request.
+    if data.contains(&"/") {
+        let mut replies = data.split(|word| *word == "/");
+        let last = replies.next_back().ok_or(FORMAT)?;
+        let mut pending = 0;
+        for part in replies {
+            if bytes(part)? != [0x7f, 0x22, 0x78] {
+                return Err("Only a pending read response may precede another reply.");
+            }
+            pending += 1;
+        }
+        if last == ["silent"] {
+            return Ok(format!(
+                "{name} {did} · {pending} pending. No final reply recorded."
+            ));
+        }
+        return Ok(format!(
+            "{pending} pending before last observation. {}",
+            reply(id, did, last)?
         ));
     }
     let bytes = bytes(data)?;
@@ -78,6 +99,23 @@ fn element(words: &[&str]) -> ResultText {
             output.push(element(part)?);
         }
         return Ok(output.join("\n"));
+    }
+    if let Some(i) = words.iter().position(|s| *s == ">") {
+        let (before, after) = (&words[..i], &words[i + 1..]);
+        let first = pat::parse_info71_reply(&bytes(before)?, None).map_err(|_| FORMAT)?;
+        let second =
+            pat::parse_info71_reply(&bytes(after)?, Some(first.ppid)).map_err(|_| FORMAT)?;
+        if !matches!(first.ppid, 0x21 | 0xb5 | 0xb6)
+            || first.payload.len() != second.payload.len()
+            || first.payload.is_empty()
+        {
+            return Err("Compare two complete readings of the same 21, B5 or B6 group.");
+        }
+        return Ok(format!(
+            "Before · {}\nAfter · {}",
+            element(before)?,
+            element(after)?
+        ));
     }
     // Compare paired observations without attributing an odometer to E1.
     if let Some(i) = words.iter().position(|s| *s == "/") {
@@ -272,8 +310,91 @@ pub(crate) fn inspect(line: &str) -> ResultText {
     Ok(result.into())
 }
 
-pub(crate) fn response(line: &str) -> Value {
-    match inspect(line) {
+// HDS can_packets.size excludes the positive response SID and DID.
+// Decode only service symbols, with the same converters as live monitoring.
+pub(crate) fn review(line: &str, live: &LiveData) -> ResultText {
+    if line.len() > 1024 || !line.is_ascii() {
+        return Err(FORMAT);
+    }
+    let mut words = line.split_ascii_whitespace();
+    if words.next() != Some("packet") {
+        return inspect(line);
+    }
+    let system = words.next().ok_or(FORMAT)?;
+    if service_signals::context(system).is_empty() {
+        return Err(FORMAT);
+    }
+    let data: Vec<_> = words.collect();
+    let mut parts = data.split(|word| *word == "/");
+    let first = bytes(parts.next().ok_or(FORMAT)?)?;
+    let [0x62, hi, lo, payload @ ..] = first.as_slice() else {
+        return Err(FORMAT);
+    };
+    let did = i64::from(u16::from_be_bytes([*hi, *lo]));
+    let size: i64 = live
+        .database()
+        .query_one(
+            "SELECT size FROM can_packets WHERE system=? AND did=?",
+            rusqlite::params![system, did],
+            |r| r.get(0),
+        )
+        .ok_or(FORMAT)?;
+    if payload.len() as i64 != size {
+        return Err("Expected one complete HDS data group without padding.");
+    }
+    let second = parts.next().map(bytes).transpose()?;
+    if parts.next().is_some()
+        || second
+            .as_ref()
+            .is_some_and(|v| v.len() != first.len() || !v.starts_with(&first[..3]))
+    {
+        return Err("Compare two complete replies for the same DID.");
+    }
+    let mut rows = Vec::new();
+    for signal in live
+        .signals(system, did)
+        .iter()
+        .filter(|s| service_signals::selected(system, did as u32, &s.symbol))
+    {
+        let describe = |data: &[u8]| {
+            let reading = signal.decode(data);
+            let mut text = reading.display();
+            if let Some(note) =
+                service_signals::note(system, did as u32, &signal.symbol, reading.value).or_else(
+                    || {
+                        service_signals::condition(
+                            system,
+                            did as u32,
+                            &signal.symbol,
+                            &reading.unit,
+                            reading.value,
+                        )
+                    },
+                )
+            {
+                text.push_str(" · ");
+                text.push_str(note);
+            }
+            text
+        };
+        let mut row = format!("{} · {}", signal.symbol, describe(payload));
+        if let Some(v) = &second {
+            row.push_str(&format!(" → {}", describe(&v[3..])));
+        }
+        rows.push(row);
+    }
+    if rows.is_empty() {
+        return Err("No service readings for this group.");
+    }
+    Ok(format!(
+        "{system} {did:04X}\n{}\n{}",
+        rows.join("\n"),
+        service_signals::context(system)
+    ))
+}
+
+pub(crate) fn response(line: &str, live: &LiveData) -> Value {
+    match review(line, live) {
         Ok(result) => json!({"result":result, "valid":true}),
         Err(message) => json!({"result":message, "valid":false}),
     }
@@ -331,6 +452,12 @@ mod tests {
             crate::hexfmt::hex_spaced_upper(&crate::diagh::build(5, &data).unwrap())
         };
         let b6 = frame(0xb6, 32, 6, 10);
+        let temp = frame(0x21, 10, 0, 50);
+        assert!(inspect(&format!("pat {temp} > {temp}"))
+            .unwrap()
+            .contains("After · ATF"));
+        assert!(inspect(&format!("pat {temp} > {b6}")).is_err());
+        assert!(inspect(&format!("pat {temp} > 05 05 71 21 00")).is_err());
         for (size, byte, expected) in [(10, 10, "match"), (10, 11, "differ"), (9, 10, "")] {
             let e1 = frame(0xe1, size, 8, 0);
             let e1 = if size == 10 {

@@ -416,7 +416,7 @@ impl Session {
             "service_check" => {
                 let line = a.string("readings", "")?;
                 a.done()?;
-                crate::service_check::response(&line)
+                crate::service_check::response(&line, &s.live)
             }
             "service_examples" => {
                 a.done()?;

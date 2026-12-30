@@ -3,6 +3,23 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.16.0]
+
+### Added
+- Set a reference in the desktop service view and compare readings while
+  monitoring. CLI service monitoring shows changes from each first valid reading.
+- See engine speed, vehicle speed and CVT coolant condition messages where the
+  HDS signal and unit match. Chassis results explain ping-only and refused reads.
+- Review consecutive Element transmission observations in PAT probe output.
+- Compare complete engine, CVT, SRS and IDAS service replies offline in the
+  desktop app or with `hondascan service-check packet`.
+- Review pending CAN reads followed by a final response and compare two
+  Element INFO71 observations for group 21, B5 or B6.
+
+### Fixed
+- Rebuild the scanner database beside the active copy. Concurrent readers keep
+  a complete database and a failed rebuild leaves the existing file intact.
+
 ## [0.15.0]
 
 ### Added

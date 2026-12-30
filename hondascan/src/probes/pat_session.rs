@@ -206,6 +206,8 @@ fn drive<L: DiagHLink, W: Write>(
 
     let mut readings = Vec::new();
     let mut cycle_reviews = Vec::new();
+    let mut comparisons = Vec::new();
+    let mut previous = std::collections::HashMap::new();
     for cycle in 0..cycles {
         let first_reading = readings.len();
         if !as_json && cycles > 1 {
@@ -412,7 +414,27 @@ fn drive<L: DiagHLink, W: Write>(
             }
             readings.push(reading);
         }
-        // Summarize this cycle only. No extra requests, retries or cross-cycle joins.
+        // Separate comparisons use only adjacent cycles and a single validated
+        // reply per PPID. Never fill gaps in the current cycle's own summary.
+        let mut current = std::collections::HashMap::new();
+        for ppid in [0x21, 0xb5, 0xb6] {
+            let mut matches = readings[first_reading..].iter().filter(|r| r.service == "info71" && r.ppid == ppid);
+            let Some(frame) = matches.next().and_then(|r| r.rx.as_ref()) else { continue };
+            if matches.next().is_some() { continue; }
+            if let Some(before) = previous.get(&ppid) {
+                let input = format!("pat {before} > {frame}");
+                if let Ok(summary) = crate::service_check::inspect(&input) {
+                    if as_json {
+                        comparisons.push(json!({"from":cycle-1, "to":cycle, "ppid":format!("0x{ppid:02X}"),
+                            "summary":summary, "service_check":input}));
+                    } else {
+                        let _ = writeln!(out, "PPID {ppid:02X} · cycles {cycle} → {}\n{summary}", cycle + 1);
+                    }
+                }
+            }
+            current.insert(ppid, frame.clone());
+        }
+        previous = current;
         let frames = readings[first_reading..].iter()
             .filter(|r| r.service == "info71" && matches!(r.ppid, 0x00 | 0x21 | 0xb5 | 0xb6 | 0x12 | 0x62 | 0xe1))
             .filter_map(|r| r.rx.as_deref()).collect::<Vec<_>>();
@@ -512,6 +534,7 @@ fn drive<L: DiagHLink, W: Write>(
             "info72_requests": info72_doc,
             "readings": arr,
             "cycle_reviews": cycle_reviews,
+            "cycle_comparisons": comparisons,
             "stop_tx": stop_tx,
         });
         if let Some(ref err) = stop_err {

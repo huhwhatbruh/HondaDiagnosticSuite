@@ -965,7 +965,13 @@ pub fn main(argv: &[String], io: &mut Io) -> i32 {
         return 0;
     }
     if let Cmd::ServiceCheck(line) = &a.cmd {
-        return match crate::service_check::inspect(line) {
+        let result = if line.split_ascii_whitespace().next() == Some("packet") {
+            match Database::open(a.db.as_deref().map(std::path::Path::new)) {
+                Ok(db) => crate::service_check::review(line, &LiveData::new(Arc::new(db))),
+                Err(_) => Err("Cannot open the signal database."),
+            }
+        } else { crate::service_check::inspect(line) };
+        return match result {
             Ok(result) => { out!(io, "Offline only · {result}"); 0 }
             Err(msg) => { let _ = writeln!(io.err, "{msg}"); 2 }
         };
@@ -1297,6 +1303,7 @@ fn live(ld: &LiveData, client: &mut dyn DidReader, ecu: &Ecu, cmd: &Cmd, io: &mu
             return Err(Fail::Exit(format!("{ecu}: no live signal named {name:?}")));
         }
     }
+    let mut reference = std::collections::HashMap::new();
     loop {
         out!(io, "{ecu}");
         let groups = ld.read(client, &ecu.system, Some(&list))?;
@@ -1318,7 +1325,18 @@ fn live(ld: &LiveData, client: &mut dyn DidReader, ecu: &Ecu, cmd: &Cmd, io: &mu
                 if (*service && !selected(did, &s.symbol)) || (!signals.is_empty() && !signals.contains(&s.symbol)) {
                     continue;
                 }
-                out!(io, "  {did:04X} {:14} {:>16}  {}", s.symbol, r.display(), s.description);
+                let mut shown = r.display();
+                if *service && watch.is_some() && r.error.is_empty() && (r.value.is_some() || r.text.is_some()) {
+                    let first = reference.entry((did, s.id)).or_insert_with(|| shown.clone());
+                    if *first != shown { shown = format!("{first} → {shown}"); }
+                }
+                out!(io, "  {did:04X} {:14} {:>16}  {}", s.symbol, shown, s.description);
+                if *service {
+                    if let Some(note) = crate::service_signals::note(&ecu.system, did as u32, &s.symbol, r.value)
+                        .or_else(|| crate::service_signals::condition(&ecu.system, did as u32, &s.symbol, &r.unit, r.value)) {
+                        out!(io, "    {note}");
+                    }
+                }
             }
         }
         match watch {

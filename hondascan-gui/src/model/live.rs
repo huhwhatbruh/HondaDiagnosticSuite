@@ -52,6 +52,8 @@ impl qobject::AppModel {
 
     pub fn system_query(self: Pin<&mut Self>, q: &QString) { let q = q.to_string(); self.with_view(|v| v.set_query(&q)); }
 
+    pub fn service_reference(self: Pin<&mut Self>, save: bool) { self.with_view(|v| v.service_reference(save)); }
+
     pub fn toggle_group(self: Pin<&mut Self>, did: i32) { self.with_view(|v| v.toggle_group(did as u32)); }
 
     pub fn open_all_groups(self: Pin<&mut Self>, on: bool) { self.with_view(|v| v.open_all(on)); }
