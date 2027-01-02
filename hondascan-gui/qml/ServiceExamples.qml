@@ -135,7 +135,7 @@ Column {
                     visible: root.group.input?.startsWith("pat ") ?? false
                     readonly property var samples: readings.text.trim().split(/\s*>\s*/)
                     readonly property string copyText: " > " + samples[samples.length - 1].replace(/^pat\s+/, "")
-                    enabled: /^pat\s+05\s+[0-9a-f]{2}\s+71\s+(21|b5|b6)\s/i.test(readings.text.trim())
+                    enabled: /^pat\s+05\s+[0-9a-f]{2}\s+71\s+(12|21|b5|b6)\s/i.test(readings.text.trim())
                         && !readings.text.includes("|") && !readings.text.includes("/") && samples.length < 8
                         && readings.text.length + copyText.length <= 1024
                     onClicked: readings.text += copyText

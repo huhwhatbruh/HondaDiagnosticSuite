@@ -1180,6 +1180,10 @@ fn run(a: &Args, db: &Arc<Database>, adapter: &Arc<dyn crate::transport::Adapter
         Cmd::Dtc { systems, mask } => {
             let targets: Vec<Ecu> = if systems.is_empty() { ecus.clone() } else { systems.iter().map(|s| resolve(&ecus, s)).collect::<R<_>>()? };
             for e in &targets {
+                if !hc.db.dtc_read_supported(&e.system) {
+                    out!(io, "{e}: DTC reading is not supported by this system (HDS DTC_READ_NOT_SUPPORTED)");
+                    continue;
+                }
                 let recs = match hc.read_own_dtcs(e, mask.unwrap_or(0xFF), found(&ecus)) {
                     Ok((_, r)) => r,
                     Err(UdsError::Io(x)) => return Err(x.into()),
@@ -1226,6 +1230,10 @@ fn run(a: &Args, db: &Arc<Database>, adapter: &Arc<dyn crate::transport::Adapter
             let mut any_stored = false;
             let mut silent = 0;
             for e in &ecus {
+                if !hc.db.dtc_read_supported(&e.system) {
+                    out!(io, "{e}: DTC reading not supported");
+                    continue;
+                }
                 match hc.read_own_dtcs(e, 0xFF, found(&ecus)) {
                     Ok((_, recs)) => {
                         let confirmed = recs.iter().filter(|(r, _)| r.kind() == "confirmed").count();

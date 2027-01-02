@@ -3,6 +3,17 @@
 All notable changes to the release. Format after [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/) from 1.0.0 on. Each release's page has the archives and their checksums.
 
+## [0.18.0]
+
+### Added
+- Compare Element group 12 shaft readings and show group 21 speed with an unverified mapping warning.
+- Review idle targets, hood warning and safety plate angles, and signed camera temperature.
+- Inspect CVT abort follow-up values and previously set feedback flags in paired 2340 replies.
+- Accept leading ReadDataByIdentifier response pending frames in offline packet review.
+
+### Fixed
+- Skip `0x19` DTC reads for systems marked `DTC_READ_NOT_SUPPORTED` in HDS (`CANSBW` and `CANDCT`), reporting them as unsupported instead of `NRC 0x11` or silent ECUs.
+
 ## [0.17.0]
 
 ### Added

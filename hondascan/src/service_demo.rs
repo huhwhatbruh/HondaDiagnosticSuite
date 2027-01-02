@@ -109,7 +109,7 @@ pub fn examples() -> Value {
         ("IDAS", "A8 30", 3), ("CANFI", "26 10", 54), ("CANFI", "26 60", 54), ("CANFI", "26 61", 54),
         ("CANCVT", "23 01", 36), ("CANCVT", "23 21", 36), ("CANCVT", "23 40", 36), ("CANSRS", "80 00", 64),
         ("IDAS", "A8 0A", 10), ("IDAS", "A8 00", 8), ("IDAS", "A8 52", 11),
-        ("CANFI", "26 12", 54), ("CANSRS", "80 08", 32),
+        ("CANFI", "26 12", 54), ("CANSRS", "80 08", 32), ("CANSRS", "80 04", 56),
     ].into_iter().map(|(system, did, size)| {
         let input = format!("packet {system} 62 {did}{}", " 00".repeat(size));
         json!({"name":format!("{system} {}",did.replace(' ', "")), "input":input,
@@ -118,6 +118,17 @@ pub fn examples() -> Value {
     }).collect();
     samples.push(json!({"name":"IDAS frames","input":"packet IDAS 18DAF1B0#100B62A800000000 18DAF1B0#210030000000",
         "sample":"Synthetic A800 response in two ISO-TP frames.", "result":"ECU-ID5 is the fifth data byte. This example contains 48."}));
+    samples.push(json!({"name":"Camera temperature","input":"packet IDAS 18DAF1B0#037F2278 18DAF1B0#0662A830000014 / 18DAF1B0#0662A8300000FB",
+        "sample":"Synthetic pending reply followed by A830 and a second reading.", "result":"CAM_TEMP uses signed degrees Celsius. The sample changes from 20 to −5."}));
+    let cvt = |error| {
+        let mut data = [0; 39];
+        data[..3].copy_from_slice(&[0x62, 0x23, 0x40]);
+        data[26..30].copy_from_slice(&[0x40, 132, 33, error]);
+        crate::hexfmt::hex_spaced_upper(&data)
+    };
+    samples.push(json!({"name":"CVT follow-up","input":format!("packet CANCVT {} / {}", cvt(0), cvt(48)),
+        "sample":"Synthetic paired 2340 readings with mode 132.", "result":"The feedback flag was already set. The second reading shows the follow-up error."}));
+    let shaft = crate::pat::PatReply { ppid: 0x12, payload: vec![0; 20] }.frame().expect("fixed INFO71 sample");
     json!([
         {"title":"ECM/PCM reset","format":"reset · simulated warning accepted or declined, shift position, rpm, km/h","input":"reset declined P 0 0","cases":[
             example("Declined", "Data loss warning declined", reset(false, Some(true), 0, 0)),
@@ -145,7 +156,8 @@ pub fn examples() -> Value {
             example("Read failed", "First status unavailable", hood(None, Some(1))),
             example("Both zero", "Both status readings returned zero", hood(Some(0), Some(0))),
             example("Second active", "First status zero, second status nonzero", hood(Some(0), Some(1)))]},
-        {"title":"Element A/T","format":"pat · complete INFO71 reply, including length and checksum. Separate hex bytes with spaces. Paste a cycle with | between frames or compare B6 / E1. Use > between up to eight 21, B5 or B6 frames of the same group.","input":"pat 05 05 71 10 75","cases":[
+        {"title":"Element A/T","format":"pat · complete INFO71 reply, including length and checksum. Separate hex bytes with spaces. Paste a cycle with | between frames or compare B6 / E1. Use > between up to eight 12, 21, B5 or B6 frames of the same group.","input":"pat 05 05 71 10 75","cases":[
+            editable("Shaft speeds", &format!("pat {}", crate::hexfmt::hex_spaced_upper(&shaft))),
             editable("ATF sample", "pat 05 0F 71 21 14 13 14 14 14 14 00 00 A0 38 0B"),
             checked("Empty", "pat 05 05 71 10 75"),
             checked("Bad sum", "pat 05 05 71 10 74"),

@@ -124,6 +124,8 @@ pub struct SimEcu {
     pub dtcs: Vec<[u8; 4]>,   // (hi, mid, failure_type, status)
     /// Availability mask for `19 01/02` replies (default 0xFF; the recorded car's masks are 0xCE/0xCA/0x4A).
     pub dtc_availability: u8,
+    /// When true, `0x19` returns NRC `0x11` (`serviceNotSupported`), matching HDS `DTC_READ_NOT_SUPPORTED = 1`.
+    pub refuse_dtc_read: bool,
     /// DIDs this ECU refuses with `7F 22 <nrc>` (the recorded car's refusal map, e.g. 0x2682 -> 0x33).
     pub refuse_dids: BTreeMap<u16, u8>,
     /// Shared live plant when this scripted ECU is the Accord digital twin (None for all older profiles).
@@ -196,6 +198,7 @@ impl SimEcu {
             values: BTreeMap::new(),
             dtcs: dtcs.to_vec(),
             dtc_availability: 0xFF,
+            refuse_dtc_read: false,
             refuse_dids: BTreeMap::new(),
             twin: None,
             preserve_existing_dids: false,
@@ -716,6 +719,7 @@ impl SimEcu {
                     None => Reply::One(nrc(0x22, 0x31)),
                 }
             }
+            0x19 if self.refuse_dtc_read => Reply::One(nrc(sid, 0x11)),
             0x19 if req.len() == 3 && req[1] == 0x02 => {
                 let mut out = vec![0x59, 0x02, self.dtc_availability];
                 for d in self.dtcs.iter().filter(|d| d[3] & req[2] != 0) {
@@ -882,9 +886,9 @@ fn accord(static_idle: bool) -> Vec<SimEcu> {
 /// The recorded car on the J2534 path: which database systems the PCM (PGM-FI and CVT), the SRS and the meter are.
 const J2534_CAR: &[(u32, &[&str])] = &[(0x0E, &["CANFI", "CANCVT"]), (0x53, &["CANSRS"]), (0x60, &["CAN_METER"])];
 
-pub const PROFILE_NAMES: [&str; 23] = [
+pub const PROFILE_NAMES: [&str; 24] = [
     "accord2015", "accord2015-ram", "accord2015-ram-locked", "accord2015-io", "accord2015-write", "accord2015-write-cvt",
-    "accord2015-write-meter", "accord2015-write-pad", "accord2015-write-eps", "accord2015-write-eps-clear", "accord2015-write-epb-sep", "accord2015-write-edps", "accord2015-write-abs-sensor", "accord2015-stored", "accord2015-sticky", "drive", "idas", "evps", "accord2015-gd101", "accord2015-gd101-j2534",
+    "accord2015-write-meter", "accord2015-write-pad", "accord2015-write-eps", "accord2015-write-eps-clear", "accord2015-write-epb-sep", "accord2015-write-edps", "accord2015-write-abs-sensor", "accord2015-stored", "accord2015-sticky", "drive", "idas", "evps", "sbw-dct", "accord2015-gd101", "accord2015-gd101-j2534",
     "accord2015-gd101-j2534-replay", "accord2015-twin", "empty",
 ];
 
@@ -1063,6 +1067,14 @@ pub fn profile(name: &str) -> Result<Vec<SimNode>, String> {
             let mut e = SimEcu::new(0x10, "CANFI", &[(0x2600, &[1]), (0x3000, &[1]), (0xF190, b"1HGCR2F3XFA000000")], &codes);
             e.also = vec!["CANEVPS".into()];
             scripted(vec![e, SimEcu::new(0x28, "CANABS", &[(0x4000, &[1])], &[])])
+        }
+        // Issue #33: HDS marks CANSBW and CANDCT with DTC_READ_NOT_SUPPORTED = 1 (0x19 -> NRC 0x11 on the 2018 Grace i-DCD).
+        "sbw-dct" => {
+            let mut sbw = SimEcu::new(0x0B, "CANSBW", &[(0x30A0, &[1])], &[]);
+            sbw.refuse_dtc_read = true;
+            let mut dct = SimEcu::new(0x1C, "CANDCT", &[(0x3020, &[1])], &[]);
+            dct.refuse_dtc_read = true;
+            scripted(vec![sbw, SimEcu::new(0x0E, "CANFI", &[(0x2600, &[1])], &[]), dct])
         }
         // Local captured PCM profile (loaded from profiles/ when present).
         "accord2015-gd101" => simcapture::load("accord2015_gd101", &[(0x0E, &["CANFI", "CANCVT"])], false)?.into_iter().map(SimNode::Captured).collect(),

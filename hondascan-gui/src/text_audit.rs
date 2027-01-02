@@ -477,7 +477,8 @@ Item {
         onCheck: (line, token) => showResult(token, "Checked " + line)
         groups: [{title:"CVT learning", input:"cvt 90 32 10 130 200 ?", format:"Mode and elapsed seconds", cases:[{name:"Abort",result:"Stopped"},{name:"Stored",result:"Read back"}]},
                  {title:"Camera aiming", input:"camera dynamic 540060AA", format:"HDS internal words", cases:[{name:"Short reply",result:"Incomplete"},{name:"States",input:"camera states static",result:"Buffers"}]},
-                 {title:"Service packets", input:"packet IDAS 62 A8 30 00 00 00", cases:[{name:"IDAS A830",input:"packet IDAS 62 A8 30 00 00 00"}]}]
+                 {title:"Service packets", input:"packet IDAS 62 A8 30 00 00 00", cases:[{name:"IDAS A830",input:"packet IDAS 62 A8 30 00 00 00"}]},
+                 {title:"Element A/T", input:"pat 05 19 71 12 00", cases:[{name:"Shaft speeds",input:"pat 05 19 71 12 00"}]}]
     }
     TestCase {
         name: "ServiceExamples"; when: windowShown
@@ -519,6 +520,12 @@ Item {
             verify(!pair.enabled)
             mouseClick(findChild(panel, "checkReadings"))
             compare(panel.answer, "Checked " + input.text)
+            mouseClick(findChild(panel, "serviceGroup3"))
+            const append = findChild(panel, "appendPat")
+            waitForRendering(panel)
+            verify(append.visible && append.enabled && append.implicitWidth < input.width)
+            mouseClick(append)
+            compare(input.text, "pat 05 19 71 12 00 > 05 19 71 12 00")
         }
     }
 }

@@ -183,6 +183,15 @@ impl Database {
     pub fn has_dtc(&self, system: &str, code: &str) -> bool {
         self.query_one("SELECT 1 FROM dtc WHERE system=? AND sae=? LIMIT 1", params![system, code.to_uppercase()], |r| r.get::<_, i64>(0)).is_some()
     }
+
+    /// False when HDS marks the system with `DTC_READ_NOT_SUPPORTED = 1` (e.g. `CANSBW`, `CANDCT`).
+    pub fn dtc_read_supported(&self, system: &str) -> bool {
+        system.is_empty()
+            || self
+                .system(system)
+                .and_then(|s| s.props.get("DTC_READ_NOT_SUPPORTED").and_then(Value::as_i64))
+                != Some(1)
+    }
 }
 
 fn system_row(r: &Row) -> rusqlite::Result<System> {

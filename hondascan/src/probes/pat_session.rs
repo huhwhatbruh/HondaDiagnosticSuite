@@ -417,7 +417,7 @@ fn drive<L: DiagHLink, W: Write>(
         // Separate comparisons use only adjacent cycles and a single validated
         // reply per PPID. Never fill gaps in the current cycle's own summary.
         let mut current = std::collections::HashMap::new();
-        for ppid in [0x21, 0xb5, 0xb6] {
+        for ppid in [0x12, 0x21, 0xb5, 0xb6] {
             let mut matches = readings[first_reading..].iter().filter(|r| r.service == "info71" && r.ppid == ppid);
             let Some(frame) = matches.next().and_then(|r| r.rx.as_ref()) else { continue };
             if matches.next().is_some() { continue; }

@@ -4,18 +4,19 @@ pub fn selected(system: &str, did: u32, symbol: &str) -> bool {
     matches!(
         (system, did, symbol),
         ("CANFI", 0x2610 | 0x2620, "NE" | "VSP" | "TW" | "ABSTH")
-            | ("CANFI", 0x2612 | 0x2622, "TH-1" | "TH-2" | "RELTHW")
-            | ("CANFI", 0x2660, "IDLBLC" | "SCS")
-            | ("CANFI", 0x2661, "IALSTAT" | "ATNP")
+            | ("CANFI", 0x2612 | 0x2622, "TH-1" | "TH-2" | "RELTHW" | "THICMD")
+            | ("CANFI", 0x2660, "IDLBLC" | "IDLING" | "SCS")
+            | ("CANFI", 0x2661, "IALSTAT" | "TRGIDL" | "ATNP")
             | ("CANCVT", 0x2301 | 0x2311, "TW" | "VSP" | "NEW")
             | ("CANCVT", 0x2321 | 0x2331, "SCS" | "ATPP" | "ATPN" | "ATPD" | "BRKSW")
-            | ("CANCVT", 0x2340, "PBFBSS" | "PCLNMODE" | "PCLNERR")
+            | ("CANCVT", 0x2340, "PBFBSS" | "PCLNMODE" | "PCLNERR" | "PCLNERMD")
             | ("CANSRS", 0x8000, "SRSEQPVAR8")
+            | ("CANSRS", 0x8004, "PUHWLSTATUS" | "PUHLPCSSTATUS" | "PUHCPCSSTATUS" | "PUHRPCSSTATUS" | "PUHLCPCSSTATUS" | "PUHRCPCSSTATUS")
             | ("CANSRS", 0x8008, "PUHNLDTCT" | "PUHNLWARN" | "PUHNRDTCT" | "PUHNRWARN"
                 | "TCSTATLC" | "TCSTATLP" | "TCSTATRC" | "TCSTATRP")
             | ("IDAS", 0xA800, "ECU-ID5")
             | ("IDAS", 0xA852, "Direction")
-            | ("IDAS", 0xA830, "CAM_AIM_METHOD")
+            | ("IDAS", 0xA830, "CAM_AIM_METHOD" | "CAM_TEMP")
             | ("IDAS", 0xA80A, "AIMSTATRADAR2")
     )
 }

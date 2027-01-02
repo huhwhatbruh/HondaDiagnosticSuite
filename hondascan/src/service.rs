@@ -485,6 +485,12 @@ impl Service {
 
     pub fn dtcs(&mut self, address: i64, system: &str) -> Result<Value, ServiceError> {
         let ecu = self.ecu_of(address, system);
+        if !self.db.dtc_read_supported(&ecu.system) {
+            return Err(ServiceError {
+                kind: "Unsupported".into(),
+                message: "DTC reading is not supported by this system (HDS DTC_READ_NOT_SUPPORTED)".into(),
+            });
+        }
         let honda = HondaEcu { address: ecu.address, system_type: ecu.system_type.clone(), system: ecu.system.clone(), rule: String::new(), probes: HashMap::new() };
         let found = self.ecus.clone();
         let (avail, recs) = match self.hc()?.read_own_dtcs(&honda, 0xFF, found.iter().map(|e| (e.address, e.system_type.as_str(), e.system.as_str()))) {

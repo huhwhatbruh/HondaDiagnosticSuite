@@ -122,11 +122,11 @@ fn element(words: &[&str]) -> ResultText {
         let first = pat::parse_info71_reply(&bytes(before)?, None).map_err(|_| FORMAT)?;
         let second =
             pat::parse_info71_reply(&bytes(after)?, Some(first.ppid)).map_err(|_| FORMAT)?;
-        if !matches!(first.ppid, 0x21 | 0xb5 | 0xb6)
+        if !matches!(first.ppid, 0x12 | 0x21 | 0xb5 | 0xb6)
             || first.payload.len() != second.payload.len()
             || first.payload.is_empty()
         {
-            return Err("Compare two complete readings of the same 21, B5 or B6 group.");
+            return Err("Compare two complete readings of the same 12, 21, B5 or B6 group.");
         }
         let mut report = format!("Before · {}\nAfter · {}", element(before)?, element(after)?);
         // EAT-P018 row 12083 links only B5/B6 fields. Ignore unrelated bits.
@@ -177,9 +177,10 @@ fn element(words: &[&str]) -> ResultText {
     match (r.ppid, r.payload.len()) {
         (0x00, 5) => Ok(format!("A/T ID {}", p.ecu_id().ok_or(FORMAT)?)),
         (0x21, 10) => Ok(format!(
-            "ATF {:.0} °C · sensor {:.3} V. Observed thermal relationship on EAT-P018.",
+            "ATF {:.0} °C · sensor {:.3} V · VSP {:.0} km/h (unverified on EAT-P018). Observed thermal relationship on EAT-P018.",
             p.atf_temperature_c().ok_or(FORMAT)?,
-            p.atf_voltage_v().ok_or(FORMAT)?
+            p.atf_voltage_v().ok_or(FORMAT)?,
+            p.vehicle_speed_kmh().ok_or(FORMAT)?
         )),
         (0xb5, 32) => Ok(format!(
             "{} · Third pressure switch {}. Engaged gear is unverified.",
@@ -391,6 +392,7 @@ fn service_payload(system: &str, words: &[&str]) -> Result<(Option<u32>, Vec<u8>
         "Use one complete ordered response from the selected ECU. Omit requests and flow control.";
     let mut rx = crate::probes::profile_from_capture::Reassembly::default();
     let mut source = None;
+    let mut started = false;
     for (i, word) in words.iter().enumerate() {
         let (id, data) = word.split_once('#').ok_or(BAD)?;
         if id.len() != 8
@@ -419,9 +421,15 @@ fn service_payload(system: &str, words: &[&str]) -> Result<(Option<u32>, Vec<u8>
             .step_by(2)
             .map(|j| u8::from_str_radix(&data[j..j + 2], 16).map_err(|_| BAD))
             .collect::<Result<Vec<_>, _>>()?;
-        if (i == 0 && frame[0] >> 4 > 1) || (i > 0 && frame[0] >> 4 != 2) {
+        // A pending response to ReadDataByIdentifier may precede the data.
+        // The address is pinned above, including for every pending frame.
+        if !started && frame.starts_with(&[3, 0x7f, 0x22, 0x78]) {
+            continue;
+        }
+        if (!started && frame[0] >> 4 > 1) || (started && frame[0] >> 4 != 2) {
             return Err(BAD);
         }
+        started = true;
         if let Some(payload) = rx.feed(&frame) {
             if i + 1 != words.len() {
                 return Err(BAD);
@@ -514,6 +522,20 @@ pub(crate) fn review(line: &str, live: &LiveData) -> ResultText {
         }
         rows.push(row);
     }
+    // HDS can_signal_parts CANCVT 2340, EAT_SOL_TST CVT_SCFL.
+    // The second sample is user-supplied. It does not prove an ignition cycle.
+    if let ("CANCVT", 0x2340, Some(next)) = (system, did, &second) {
+        let after = &next[3..];
+        if payload[23] & after[23] & 0x40 != 0 {
+            rows.push("PBFBSS was already set. These readings cannot establish a new save.".into());
+        }
+        if payload[24] == 132 {
+            rows.push(format!(
+                "Abort follow-up · PCLNERMD {} · PCLNERR {}. A later error value cannot reverse the recorded abort.",
+                after[25], after[26]
+            ));
+        }
+    }
     if rows.is_empty() {
         return Err("No service readings for this group.");
     }
@@ -586,7 +608,15 @@ mod tests {
             decode(&["18DAF1B0#0662A83000010055"]).unwrap().1,
             [98, 168, 48, 0, 1, 0]
         );
+        let pending = "18DAF1B0#037F227855555555";
+        assert_eq!(decode(&[pending, pending, a, b]), decode(&[a, b]));
         for bad in [
+            vec![pending],
+            vec![pending, b],
+            vec![a, pending, b],
+            vec!["18DAF153#037F2278", a, b],
+            vec!["18DAF1B0#037F3178", a, b],
+            vec!["18DAF1B0#037F2231", a, b],
             vec![a],
             vec![b],
             vec![a, b, b],
@@ -636,6 +666,10 @@ mod tests {
             data[i + 2] = value;
             crate::hexfmt::hex_spaced_upper(&crate::diagh::build(5, &data).unwrap())
         };
+        let speed = frame(0x12, 20, 17, 10);
+        let pair = inspect(&format!("pat {speed} > {speed}")).unwrap();
+        assert!(pair.contains("Unverified") && pair.contains("Nc countershaft"));
+        assert!(inspect(&format!("pat {speed} > {}", frame(0x12, 19, 0, 0))).is_err());
         let b6 = frame(0xb6, 32, 6, 10);
         let b5 = frame(0xb5, 32, 1, 2);
         let mut changed = vec![0x71, 0xb5];
